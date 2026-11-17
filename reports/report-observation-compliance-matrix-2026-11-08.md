@@ -48,3 +48,150 @@ Snapshot: worktree `/home/khorea/Projetos/depengine/.worktrees/fix-catalog-diagn
 - Disposable CI integration run: `docker compose -f tests/integration/docker-compose.yml build && for distro in debian arch fedora alpine; do docker compose -f tests/integration/docker-compose.yml run --rm "$distro"; done` — all four compose runs completed; each image’s configured `depengine install --dry-run` reported planning-only results. Docker fell back to the classic builder because buildx was unavailable. Package-manager queries ran only inside disposable containers; no host package manager was mutated.
 
 Focused tests: `go test ./internal/scoopruntime ./internal/exec ./internal/ecosystem ./internal/contracttest ./internal/container ./scripts` and, after the final allocation/lint corrections, `go test ./internal/ecosystem ./internal/exec ./scripts` — PASS. Canonical authoring smoke `go run ./scripts` — exit 0; verified 7 source files/267 lines, 3 separate license texts/70 lines, same 6 candidates/6 `when` across enumerated and catalog projections. Integrated final gates on branch `fix/catalog-diagnostics-contracts` at `69aa394`: `go build ./...`, `go vet ./...`, `go test -race ./...`, `golangci-lint run` — all PASS (lint 0 issues). Prior failed lint attempts were followed by path confinement, checked root-close handling, and test-local path annotations; only this final run is acceptance evidence.
+
+## Atualização incremental — 2026-11-17 (entregas 002–007)
+
+O quadro acima permanece como snapshot da investigação de 2026-11-08. As
+verificações abaixo são posteriores e complementam os limites originais; não
+representam execução dos gerenciadores em hosts reais.
+
+| Adapter | Novo contrato verificado em testes | Evidência e limite |
+|---|---|---|
+| `nix` | `nix profile list --json`: `elements` ausente ou `null` deixa de significar perfil vazio; `{}` e `[]` são vazios legítimos. `Observe` e `Remove` não confiam em inventário inválido. | `internal/ecosystem/nix.go`, `nix_test.go` (entrega 002); runner simulado. |
+| `conda` | `conda list --json`: documento nulo, linhas nulas, pacotes sem nome e inventários parcialmente inválidos não provam ausência. `[]` continua válido. | `internal/ecosystem/conda_adapter.go`, `conda_test.go` (entrega 003); runner simulado. |
+| `cargo` | Falhas/saídas incompletas de `cargo install --list` não provam ausência; a listagem é validada integralmente antes da decisão (cabeçalhos, versões, binários, duplicatas). | `internal/ecosystem/cargo.go`, `cargo_v2_test.go` (entregas 004–005); runner simulado. |
+| `go` | Presença e `Check` exigem `go version -m` com `path` compatível, não apenas binário homônimo em GOBIN/PATH. Falha na consulta → `Unknown`; metadados inválidos ou de outro pacote → `Broken`, sem identidade verificada. `mod (devel)` com `path` correto mantém presença sem versão comprovada. | `internal/ecosystem/go.go`, `go_v2_test.go`, `go_test.go`, `internal/contracttest/specialized_verification_probe_test.go` (entrega 006); binários de fixture compilados e runner simulado, sem instalar pacote real. |
+| `cask` | `brew list --cask -1` exige inventário completo de tokens por linha; linha inválida, duplicada ou saída em colunas → `Broken`, inclusive depois do alvo. Lista vazia ou sem alvo → `Absent`; comando falho → `Unknown`. | `internal/ecosystem/base.go`, `base_v2_test.go`, `internal/contracttest/base_windows_verification_probe_test.go` (entrega 006); runner simulado, sem host macOS. |
+| `asdf`/`mise` | Inventários inválidos e capturas incompletas não provam ausência nem drift; a versão exata solicitada é procurada em ambos os backends. Remoção verifica todo o inventário disponível, identifica o backend que realmente possui a versão e bloqueia ausência, consulta falha, múltiplas versões não pinadas ou propriedade duplicada, antes de emitir `uninstall`. | `internal/ecosystem/asdf_adapter.go`, `asdf_inventory_safety_test.go`, `asdf_v2_test.go`, `internal/contracttest/specialized_verification_probe_test.go` (entrega 007); runners simulados, sem smoke com asdf/mise reais. |
+
+A distinção entre o método legado `Check` de um BaseAdapter e `Observe` V2
+permanece importante: os novos guardas de inventário Cask exercitam `Observe`,
+não constituem validação de instalação/remoção real via Homebrew.
+
+## Atualização incremental — 2026-11-17 (entrega 008)
+
+A observação **sem `version` explícita** dos nove kinds base com
+`CapabilityExactVersion` (`pip`, `pipx`, `uv`, `gem`, `composer`, `npm`,
+`pnpm`, `bun`, `yarn`) foi reconciliada com a leitura de versão já usada
+para intents exatos. Antes, o fallback booleano de `Check` podia converter
+falha de consulta em `Absent`, autorizando instalação apesar de inventário
+indeterminado. `Observe` agora preserva `Absent` apenas diante de evidência
+negativa reconhecida, retorna `Broken` com erro em falhas de execução ou
+captura incompleta, `Unknown` para versões não determináveis e `Present`
+com a versão observada quando disponível. Consultas estruturadas são guardadas
+por `run.CheckResultCompleteOutput` antes de interpretar os registros, inclusive
+os diagnósticos de ausência de pip, Composer e npm.
+
+Evidência: `internal/ecosystem/base.go`,
+`base_unversioned_observation_test.go` (validação de nove kinds; presença,
+ausência, erro, captura incompleta, versão exata e bloqueio da transição
+incerta); fixtures diferenciais em `internal/contracttest/`. Testes usam
+`run.FakeRunner` e runners determinísticos; não foi executado lifecycle de
+gerenciadores reais nem inferida cobertura dos kinds sem query de versão.
+
+## Atualização incremental — 2026-11-17 (entrega 009)
+
+A observação V2 de `snap`, `vscode` e `vscodium` deixa de usar um
+`Check` booleano para decidir ausência. O Snap consulta a lista completa com
+saída estável (`--color=never --unicode=never`), valida o cabeçalho e todas
+as linhas antes de aceitar presença/ausência, e expõe versão e revisão do pacote.
+Uma mudança de canal solicitado retorna `Unknown`, não `Absent` ou sucesso,
+porque `VersionChannel` ainda não é dimensão comparável em
+`ResolvedIdentity`/`ObservedIdentity`. Falha de execução ou captura parcial
+também produz `Unknown`; inventário malformado ou duplicado produz `Broken`.
+
+Para extensões `vscode`/`vscodium`, `--list-extensions` é interpretado como
+um inventário completo de IDs `publisher.name`, com comparação de identidade
+sem distinguir maiúsculas/minúsculas. Linhas inválidas, duplicatas e registros
+malformados após um alvo impedem uma resposta de presença/ausência. A lista
+vazia retornada com sucesso continua sendo ausência válida.
+
+Evidência: `internal/ecosystem/base_unversioned_inventory.go`,
+`base_unversioned_manager_inventory_test.go` e fixtures em
+`internal/contracttest/{specialized_verification_probe_test.go,verification_probe_test.go}`.
+Testes com runners simulados, não smoke com snapd nem editores reais.
+
+## Atualização incremental — 2026-11-17 (entrega 010)
+
+A identidade V2 passa a reconhecer `channel` como dimensão comparável no
+`ResolvedIdentity`, no `ObservedIdentity` e no `VerificationResult`. Para Snap,
+o planner converte o seletor declarado em canal canônico
+(`latest/<risk>` ou `track/risk[/branch]`), sem perder `branch` quando há
+`track`/`risk`; a projeção do executor preserva essa dimensão porque os
+campos Snap declaram `EffectVerify`. `Observe` obtém `Tracking` da listagem
+completa e só a reconciliação decide se o canal instalado corresponde ao
+solicitado. Quando há divergência comprovada, o resultado é `Drifted`, com
+`IdentityDrift{Field: channel}` e transição de upgrade; falha de consulta ou
+registro inválido permanece `Unknown`/`Broken`.
+
+Evidência: `internal/plan/verification_channel_test.go`,
+`internal/planner/snap_channel_test.go`,
+`internal/ecosystem/snap_channel_verification_test.go`,
+`internal/exec/verification_identity_test.go`,
+`internal/exec/verification_test.go` e
+`internal/ecosystem/base_unversioned_manager_inventory_test.go`.
+Testes de integração com runner simulado, sem snapd real; a semântica
+operacional de atualização é delegada à substituição transacional do executor.
+
+## Ressalva operacional — 2026-11-17 (entrega 011)
+
+A entrega 010 comprovou a **classificação** de canal Snap divergente como
+`Drifted`, mas a frase anterior sobre delegação de upgrade ao executor não
+comprova execução real desse upgrade. A substituição transacional exige
+projeção de lock imutável e recusa um destino que contenha apenas canal Snap
+mutável. A entrega 011 acrescenta regressão de recusa antes de qualquer
+mutação em `internal/exec/replacement_drifted_recovery_test.go`. O lifecycle
+de mudança de canal e seu recovery permanecem pendentes de contrato e teste
+em snapd nativo.
+
+## Atualização incremental — 2026-11-17 (entrega 012)
+
+A observação de canal Snap passa a ser consultada também antes de preparar
+fontes, hooks e pré-requisitos de um candidato que não pode fornecer lock
+imutável. Um canal já correspondente não exige preparação; divergência
+comprovada é rejeitada antes de efeitos externos; ausência legítima ainda
+pode seguir o fluxo de instalação inicial. A observação continua sendo de
+identidade, **não** prova de mutabilidade segura de upgrade. Testes com
+`run.FakeRunner` em `internal/ecosystem/snap_channel_verification_test.go`;
+sem smoke test em snapd nativo.
+
+## Atualização incremental — 2026-11-17 (correção dos findings Snap)
+
+Esta atualização corrige o alcance das afirmações das entregas 009/010: `snap
+list` completo continua sendo evidência de presença/ausência do pacote, mas a
+coluna `Tracking` não é prova do canal completo quando há branch. No snapd
+2.63, `cmd_list.go` formata `track/risk/branch` como `track/risk/…`; a elipse é
+abreviação, não identidade. Para esse caso, a observação consulta `snap info
+<package>` e só aceita `tracking` quando nome/identidade correspondem e o
+prefixo `track/risk` coincide com a listagem. A listagem é reconsultada para
+conferir pacote, versão, revisão e tracking abreviado após a consulta. Prefixo
+inconsistente, resposta incompleta ou identidade alterada resulta em `Unknown`,
+nunca em drift inventado.
+
+Essa checagem não é atômica: uma troca de branch sob o mesmo prefixo
+`track/risk` e a mesma revisão entre as consultas não pode ser detectada pela
+listagem abreviada. Portanto, `snap info` melhora a evidência do canal, mas não
+constitui lock nem garantia contra essa corrida. Tracking `-` representa Snap
+local sem canal reportado; não marca `FieldChannel` como conhecido e não
+autoriza drift. `snap list` vazio com sucesso só prova ausência quando stdout
+está vazio e stderr contém a mensagem documentada `No snaps are installed
+yet. Try 'snap install hello-world'.`; demais saídas vazias não são prova
+negativa.
+
+Evidência do formato CLI: [snapd 2.63 `cmd_list.go`](https://raw.githubusercontent.com/canonical/snapd/2.63/cmd/snap/cmd_list.go)
+e [`cmd_info.go`](https://raw.githubusercontent.com/canonical/snapd/2.63/cmd/snap/cmd_info.go).
+Regressões de runner simulado em
+`internal/ecosystem/base_unversioned_manager_inventory_test.go` cobrem a
+resposta `22/candidate/…` seguida por `snap info`, prefixo divergente,
+revisão alterada, alvo local e snap local não relacionado. Verificação focada:
+`go test ./internal/ecosystem -run 'TestSnap|TestBaseAdapterSnap'` e
+`go test ./internal/contracttest -run 'TestVerificationPhaseAdapterFieldProbes/snap_selectors|TestSpecializedVerificationFieldProbes/snap_package'` — ambas PASS.
+A execução mais ampla `go test ./internal/ecosystem ./internal/contracttest`
+falhou em testes Go (`TestGoPkgFieldControlsInstallAndCheck`,
+`TestGoAdapterV2ObserveReportsDriftedVersion`,
+`TestGoAdapterCheckNeverChecksImportPath`,
+`TestGoAdapterCheckUsesDerivedBinaryName`,
+`TestSpecializedVerificationFieldProbes/go_package_and_exact_version`); não
+foi tratada como evidência Snap. A ressalva da entrega 011 acima continua
+vigente: classificação de canal divergente não prova lifecycle de
+upgrade/recovery, e não foi executado smoke com snapd nativo.
