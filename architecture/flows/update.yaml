@@ -2,59 +2,47 @@ archmap: 2
 doc: flow
 id: update
 verified:
-  revision: "5f9030cfe516079d2cec9d88b0164f9fa39b2a72"
-  verified_on: "2026-10-07"
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
 trigger: "Operator runs depengine update to refresh reproducibility pins without applying installations."
 steps:
   - from: operator
     to: cli
-    action: "Invokes update with schema, profile, lock, frozen-lockfile, and dry-run options."
+    action: "Invokes update with schema, manifest, catalog, profile, lock, frozen-lockfile, and dry-run options."
     confidence: inferred
   - from: cli
     to: configuration
-    action: "Loads effective schema/manifest and target facts, snapshots intent metadata, and filters tools for the requested profile."
-    evidence: ["internal/app/update.go:51-90"]
+    action: "Loads the effective layered schema and target facts, snapshots intent metadata, and filters tools for the requested profile."
+    evidence: ["internal/app/update.go:88", "internal/app/update.go:150-170"]
     confidence: confirmed
   - from: cli
     to: state-and-lock
-    action: "Refreshes v2 projection entries for selected tools and retained entries whose intent metadata is missing or drifted, then builds the v2 lock with NewUniversal; v1 uses explicit legacy resolution and merge."
-    evidence: ["internal/app/update.go:91-201", "internal/app/universal_lock.go:20-151", "internal/lock/universal.go:13-74", "internal/lock/lock.go:320-344"]
-    symbols:
-      - name: runUpdate
-        path: internal/app/update.go
-        role: "Chooses profile refresh behavior and constructs/saves the versioned lock."
-      - name: resolveUniversalLockDocument
-        path: internal/app/universal_lock.go
-        role: "Resolves exact v2 projection candidates through the executor's read-only resolution path."
-    confidence: confirmed
-  - from: state-and-lock
-    to: adapters
-    action: "V2 projection resolution uses the executor lock-candidate API and AdapterV2 resolution; lock-v1 retains its dedicated legacy resolver path."
-    evidence: ["internal/app/universal_lock.go:20-56", "internal/exec/lock_resolution.go:64-100", "internal/lock/lock.go:320-344"]
+    action: "Loads the previous lock, including its v2 projection when present, and chooses the v2 or legacy path from coverage and profile constraints."
+    evidence: ["internal/app/update.go:140", "internal/app/update.go:150-170"]
     confidence: confirmed
   - from: cli
     to: reconciliation
-    action: "When projection coverage can be proven, resolves one exact immutable plan per covered tool through the executor's read-only explanation path and captures source revisions."
-    evidence: ["internal/app/update.go:150-168", "internal/app/universal_lock.go:19-89", "internal/source/manager.go:47-88"]
-    symbols:
-      - name: resolveUniversalLockDocument
-        path: internal/app/universal_lock.go
-        role: "Adapter-neutral v2 projection builder; no installer is invoked."
+    action: "Resolves one exact immutable plan per covered tool through the executor's read-only resolution path and captures source revisions."
+    evidence: ["internal/app/universal_lock.go:26-92"]
+    confidence: confirmed
+  - from: state-and-lock
+    to: adapters
+    action: "V2 projection resolution uses the executor lock-candidate API and AdapterV2; lock v1 retains its dedicated legacy resolver."
+    evidence: ["internal/exec/lock_resolution.go:88-162", "internal/lock/lock.go:458-595"]
     confidence: confirmed
   - from: cli
     to: state-and-lock
-    action: "Builds and verifies the universal LockDocument against the exact full install closure, persists it as lock v2 when safe, then writes the lock unless dry-run is active."
-    evidence: ["internal/app/universal_lock.go:82-105", "internal/plan/lock.go:827-878", "internal/plan/lock.go:999-1015", "internal/lock/universal.go:9-40", "internal/app/update.go:156-181"]
-    symbols:
-      - name: VerifyResolvedPlanAgainstLock
-        path: internal/plan/lock.go
-        role: "Exact install-closure coverage gate."
-      - name: SetProjection
-        path: internal/lock/universal.go
-        role: "Persists the validated projection and promotes the lock format to v2."
+    action: "Builds the all-or-nothing LockDocument, verifies exact install-closure coverage, attaches recipe digests, constructs lock v2, and saves it unless dry-run is active."
+    evidence: ["internal/plan/lock.go:863-912", "internal/plan/lock.go:1070-1100", "internal/lock/universal.go:17-35", "internal/lock/universal.go:52-73", "internal/app/update.go:171-258"]
+    confidence: confirmed
+  - from: cli
+    to: state-and-lock
+    action: "Records an update journal entry and warns about installed versions that no longer match the refreshed pins."
+    evidence: ["internal/app/update.go:268-315"]
     confidence: confirmed
 failure_modes:
   - "Resolution failure aborts refresh before writing a partial lock."
   - "Missing or drifted v2 metadata for a retained profiled tool requires its projection entry to be refreshed."
   - "A profile update over v1 or a missing lock does not promote to v2 because full install-closure coverage cannot be proven."
+  - "Catalog-sourced tools combined with a missing or v1 lock fail closed because recipe identity cannot be pinned by legacy keys."
   - "Universal projection resolution, immutability, identity, or coverage failure aborts before a v2 projection is persisted."

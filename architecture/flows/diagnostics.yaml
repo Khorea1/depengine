@@ -1,0 +1,43 @@
+archmap: 2
+doc: flow
+id: diagnostics
+verified:
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
+trigger: "Operator runs audit, doctor, validate, or check to inspect consistency without mutating the host."
+steps:
+  - from: operator
+    to: cli
+    action: "Selects a diagnostic command and its schema, manifest, catalog, format, and strictness options."
+    confidence: inferred
+  - from: cli
+    to: configuration
+    action: "Loads host facts and effective layers for audit/doctor, or parses and resolves layers with an empty fact map for validate so host placeholders remain literal."
+    evidence: ["internal/app/audit.go:106-172", "internal/app/doctor.go:164-186", "internal/app/validate_check.go:66-215"]
+    confidence: confirmed
+  - from: cli
+    to: state-and-lock
+    action: "Loads tracked state and the lockfile, validating projection readability before using either as evidence."
+    evidence: ["internal/app/audit.go:106-205"]
+    confidence: confirmed
+  - from: cli
+    to: reconciliation
+    action: "Reuses the read-only status reconciliation for audit, or runs the executor's desired-state check for one tool."
+    evidence: ["internal/app/status.go:103-126", "internal/exec/explain.go:279-363"]
+    confidence: confirmed
+  - from: reconciliation
+    to: adapters
+    action: "Observes concrete targets through AdapterV2 without invoking install or removal."
+    evidence: ["internal/exec/resolution.go:116-152", "internal/exec/adapter.go:49-78"]
+    confidence: confirmed
+  - from: cli
+    to: operator
+    action: "Aggregates findings with stable codes, remediation hints, and an exit code; strict mode promotes warnings to failure."
+    evidence: ["internal/app/audit.go:106-172"]
+    confidence: inferred
+failure_modes:
+  - "A missing schema and no schema recorded in state is reported with remediation and exit code 2."
+  - "An unreadable or undecodable lockfile is reported as an error finding rather than silently ignored."
+  - "State probe failure is reported as an error instead of being treated as missing tools."
+  - "Host detection failure in doctor is reported as a problem instead of guessed facts."
+  - "validate does not gather host facts, so it validates literal placeholders rather than a host-specialized schema."

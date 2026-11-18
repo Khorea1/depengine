@@ -2,9 +2,9 @@ archmap: 2
 doc: flow
 id: install
 verified:
-  revision: "5f9030cfe516079d2cec9d88b0164f9fa39b2a72"
-  verified_on: "2026-10-07"
-trigger: "Operator runs depengine install with a schema/manifest selection."
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
+trigger: "Operator runs depengine install with a schema/manifest/catalog selection."
 steps:
   - from: operator
     to: cli
@@ -12,41 +12,47 @@ steps:
     confidence: inferred
   - from: cli
     to: configuration
-    action: "Loads target facts, parses the schema/manifest, and validates the effective configuration."
-    evidence: ["internal/app/install.go:366-382", "internal/app/helpers.go:117-160"]
+    action: "Loads host facts, resolves catalog/manifest/project layers, validates the effective schema, and presents layer warnings."
+    evidence: ["internal/app/install.go:466", "internal/app/helpers.go:179-242", "internal/config/catalog.go:310-367"]
     confidence: confirmed
   - from: cli
     to: state-and-lock
-    action: "Loads lock semantics, including the v2 universal projection when present, and snapshots pre-install state before mutation."
-    evidence: ["internal/app/install.go:385-420"]
+    action: "Loads lock semantics, applies the v2 universal projection when present, validates an optional offline bundle, and snapshots pre-install state before mutation."
+    evidence: ["internal/app/install.go:500-550"]
     confidence: confirmed
   - from: cli
     to: reconciliation
-    action: "Builds/configures the executor and starts reconciliation for the selected tools."
-    evidence: ["internal/app/install.go:203-233", "internal/app/install.go:427-431"]
+    action: "Builds the executor with host-specific adapters and starts reconciliation for the selected tools."
+    evidence: ["internal/app/install.go:225-262", "internal/app/install.go:558"]
     confidence: confirmed
   - from: reconciliation
     to: state-and-lock
     action: "Recovers durable replacement transactions first, then preparation transactions, before any new host mutation; already-reconciled commits are recorded as terminal results for the run."
-    evidence: ["internal/exec/run.go:95-150", "internal/exec/preparation.go:674-796"]
+    evidence: ["internal/exec/run.go:100-122", "internal/exec/run.go:128-148", "internal/exec/preparation.go:679-700"]
     confidence: confirmed
   - from: reconciliation
     to: planning
-    action: "Computes dependency execution order and builds/validates static candidate intent before concrete resolution or host mutation."
-    evidence: ["internal/exec/run.go:517-548", "internal/exec/capability.go:51-76", "internal/exec/attempt.go:77-95"]
+    action: "Computes dependency execution order and builds/validates host-independent candidate intent before concrete resolution or host mutation."
+    evidence: ["internal/exec/execute.go:125-135", "internal/planner/intent.go:16-70"]
     confidence: confirmed
   - from: reconciliation
     to: adapters
-    action: "Resolves candidate identity, observes the host, and executes the chosen method through AdapterV2."
-    evidence: ["internal/exec/resolution.go:57-78", "internal/exec/resolution.go:105-131", "internal/exec/attempt.go:401-457", "internal/exec/adapter.go:49-78"]
+    action: "Resolves candidate identity, observes the host, and executes the chosen method through AdapterV2; native batch installation remains an optimization with per-tool verification."
+    evidence: ["internal/exec/resolution.go:29-76", "internal/exec/resolution.go:116-152", "internal/exec/batch.go:24-133", "internal/exec/adapter.go:49-78"]
     confidence: confirmed
   - from: reconciliation
     to: state-and-lock
-    action: "Persists reconciled installation state under the state lock."
-    evidence: ["internal/exec/state.go:96-135"]
+    action: "Persists reconciled installation state and ownership under the state lock."
+    evidence: ["internal/exec/state.go:102-143"]
+    confidence: confirmed
+  - from: cli
+    to: state-and-lock
+    action: "Records one journal entry per install outcome, reconciles recorded versions with lock pins, and returns the aggregate exit status."
+    evidence: ["internal/app/install.go:563-575", "internal/app/journal.go:182-186", "internal/app/install.go:587-681"]
     confidence: confirmed
 failure_modes:
-  - "Schema/manifest parse or validation failure stops before executor mutation begins."
+  - "Schema/manifest/catalog parse or validation failure stops before executor mutation begins."
   - "Candidate resolution/compatibility failure can reject one method and allow normal fallback to another candidate."
+  - "An unreconciled durable preparation or replacement transaction stops the run before unrelated new mutation can proceed."
   - "State-lock or state-save failure makes persistence failure explicit instead of silently claiming success."
-  - "An unreconciled durable preparation transaction stops the run before unrelated new mutation can proceed."
+  - "Journal append failure is logged but never converts a completed mutation into a reported failure."

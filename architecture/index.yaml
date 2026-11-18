@@ -2,20 +2,20 @@
 archmap: 2
 doc: index
 verified:
-  revision: "5f9030cfe516079d2cec9d88b0164f9fa39b2a72"
-  verified_on: "2026-10-07"
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
 
 project:
   id: depengine
   name: "Depengine"
-  summary: "Cross-platform declarative CLI that resolves, installs, observes, and locks development-tool dependencies."
+  summary: "Cross-platform declarative CLI that resolves, installs, observes, exports, and locks development-tool dependencies."
   languages: ["Go", "TOML"]
   source:
     branch: master
 
 scope:
   exhaustive: false
-  fallback: "If no unit or flow matches, use symbol-aware navigation (Serena when available), then direct code search before concluding a capability is absent."
+  fallback: "If no unit or flow matches, use symbol-aware navigation (LSP/Serena when available), then direct code search before concluding a capability is absent."
 
 externals:
   operator:
@@ -33,48 +33,58 @@ externals:
 
 units:
   cli:
-    summary: "Cobra command surface and composition root; translates user intent into configuration, lock, graph, and executor operations."
+    summary: "Cobra command surface and composition root; groups manage/inspect/export commands and translates intent into configuration, lock, graph, executor, and export operations."
   configuration:
-    summary: "Owns host fact/classification semantics plus schema/manifest parsing and validation, materializing target-aware configuration for downstream planning."
+    summary: "Owns host facts plus catalog/manifest/schema layering, validation, provenance, and the offline vocabulary projection."
   planning:
-    summary: "Represents desired/resolved plans and dependency graphs, including validation and projections used before host mutation."
+    summary: "Builds host-independent candidate intent, orders dependencies, and represents immutable resolved plans, verification outcomes, and lock projections."
   reconciliation:
-    summary: "Generic execution engine that resolves candidates, isolates per-run host/method/source state, recovers durable transactions, observes or mutates the host, verifies outcomes, and persists state."
+    summary: "Generic execution engine that recovers durable transactions, resolves candidates, isolates per-run state, observes or mutates the host, verifies outcomes, and persists state."
   adapters:
-    summary: "Method-specific AdapterV2 backends for native/ecosystem packages, Git, HTTP/releases, containers, OS installer/package formats, and local artifacts."
+    summary: "Method-specific AdapterV2 backends for native/ecosystem packages, Git, HTTP/releases, containers, OS installer formats, local artifacts, and package sources."
   state-and-lock:
-    summary: "Persists installed-tool state, preparation/replacement journals, compatibility-only legacy v1 pins, and the v2 universal LockDocument projection used for frozen reproducibility."
+    summary: "Persists installed-tool state, ownership, preparation/replacement journals, snapshots, the append-only audit journal, and v1/v2 lock documents."
+  export:
+    summary: "Derives portable artifacts from state and lock: CycloneDX/SPDX SBOMs and deterministic offline bundles consumed by frozen installs."
 
 flows:
   install:
-    summary: "Install path from schema loading through executor reconciliation, adapter mutation, and persisted state."
+    summary: "Install path from layered schema loading through executor recovery, reconciliation, adapter mutation, journaling, and persisted state."
   status:
-    summary: "Read-only status path comparing tracked state and desired schema with observations from the host."
+    summary: "Read-only status path comparing tracked state and desired schema with observations from the host, using the v2 projection when present."
   update:
-    summary: "Lock refresh path that resolves mutable selectors into the canonical projection and preserves versioned compatibility behavior."
+    summary: "Lock refresh path that resolves mutable selectors into the canonical v2 projection, records recipe digests, and preserves v1 compatibility rules."
   upgrade:
     summary: "Lock-target upgrade path that reconciles v2 target identity (with v1 version-pin compatibility) and delegates exact replacement, WAL, recovery, and state finalization to the executor."
+  remove:
+    summary: "Tracked-tool removal path that verifies the recorded target, accepts drift, releases shared ownership, and persists state without touching unverifiable targets."
+  diagnostics:
+    summary: "Read-only consistency surface (audit, doctor, validate, check) that reconciles layers, lock, state, and host identity and reports remediation."
   desired-state-observation:
     summary: "Shared read-only path from static candidate intent through concrete resolution, host observation, and desired-state verification."
 
 views:
   system-context:
-    summary: "System boundary around the CLI, host, remote services, package managers, and adapter/execution seams."
+    summary: "System boundary around the CLI, host, remote services, package managers, and adapter/execution/export seams."
   core-pipeline:
-    summary: "Primary internal pipeline from command/configuration through planning, reconciliation, and durable state."
+    summary: "Primary internal pipeline from command/configuration through planning, reconciliation, durable state, and export."
   execution:
     summary: "Executor-to-adapter execution boundary and the external host/network/package-manager systems it can touch."
   reproducibility:
-    summary: "Configuration, planning, adapter resolution, and state/lock units that establish repeatable installs."
+    summary: "Configuration, planning, adapter resolution, state/lock, and export units that establish repeatable installs."
   install-flow:
     summary: "Ordered install scenario rendered directly from the confirmed/inferred flow steps."
+  remove-flow:
+    summary: "Ordered removal scenario showing target verification, drift/absence handling, ownership release, and persistence."
+  diagnostics-flow:
+    summary: "Ordered read-only audit scenario showing layer, lock, state, and host reconciliation with remediation."
 
 relations:
   - from: operator
     to: cli
     kind: calls
     via: "command line"
-    evidence: ["main.go:41-43"]
+    evidence: ["main.go:30-51"]
     confidence: confirmed
 
 glossary:
@@ -82,3 +92,9 @@ glossary:
   resolved-plan: "Concrete executable identity produced from a candidate before mutation; lower layers must not silently re-resolve it."
   observation: "Read-only statement of host presence and identity used to reconcile desired and actual tool state."
   lock-projection: "Immutable adapter-neutral LockDocument persisted in depengine.lock v2; it pins one exact selected plan identity per covered tool and is consumed fail-closed."
+  recipe: "One canonical TOML catalog entry addressed by tool name and stored as <root>/<name>.toml."
+  recipe-digest: "Canonical digest of recipe bytes before host placeholder expansion; lock v2 records it to detect content drift."
+  catalog-layer: "Optional lowest-priority configuration layer resolved by name for project-declared tools and their requires closure."
+  journal: "Append-only, redacted audit record of mutations beside the state file; it is not a transaction log."
+  offline-bundle: "Deterministic directory of locked artifact payloads validated against a v2 projection; the lock remains the authority."
+  verification-state: "satisfied/absent/drifted/unknown/broken classification of desired versus observed identity."

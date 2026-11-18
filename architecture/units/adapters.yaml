@@ -2,8 +2,8 @@ archmap: 2
 doc: unit
 id: adapters
 verified:
-  revision: "5f9030cfe516079d2cec9d88b0164f9fa39b2a72"
-  verified_on: "2026-10-07"
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
 type: subsystem
 paths:
   - internal/ecosystem/
@@ -23,15 +23,36 @@ paths:
   - internal/artifact/
   - internal/integrity/
   - internal/downloadcache/
+  - internal/deb/
+  - internal/scoopruntime/
+  - internal/containerref/
 tech: ["Go"]
 status: active
 invariants:
-  - text: "Every method backend implements one plan-aware AdapterV2 contract for resolution, observation, install, removal, availability, and compatibility."
+  - text: "Every method backend implements one plan-aware AdapterV2 contract for resolution, observation, install, removal, availability, host compatibility, and removal capability."
     confidence: confirmed
     evidence: ["internal/exec/adapter.go:49-78"]
-  - text: "Dedicated platform-installer adapters opt into installer artifact transport through a typed HTTPAdapter construction option; installer permission is not hidden inside MethodCandidate.Config."
+  - text: "Dedicated platform-installer adapters opt into installer artifact transport through typed HTTPAdapter constructors; installer permission is not hidden inside MethodCandidate.Config."
     confidence: confirmed
-    evidence: ["internal/httpdownload/adapter.go:24-45", "internal/msi/adapter.go:20-33", "internal/pkg/adapter.go:24-38", "internal/dmg/adapter.go:24-38", "internal/windowsinstaller/adapter.go:25-43"]
+    evidence: ["internal/httpdownload/adapter.go:51-60", "internal/msi/adapter.go:28-29", "internal/pkg/adapter.go:31-32", "internal/dmg/adapter.go:31-32", "internal/windowsinstaller/adapter.go:36"]
+  - text: "Native manager knowledge is owned by internal/native; observation uses structured per-package queries plus a database sentinel, and absence is accepted only when that sentinel proves the database healthy."
+    confidence: confirmed
+    evidence: ["internal/native/dpkg_observe.go:37-80", "internal/native/rpm_observe.go:40-79", "internal/exec/native_adapter.go:620-661"]
+  - text: "Ecosystem adapters must prove installed identity from complete manager output; truncated inventories or unparseable build info become unknown/broken rather than absent or satisfied."
+    confidence: confirmed
+    evidence: ["internal/ecosystem/base.go:275-402", "internal/run/runner.go:613-624", "internal/ecosystem/go.go:354-380"]
+  - text: "Scoop package and bucket operations share one runtime boundary that owns command construction, output decoding, capability checks, and repository layout."
+    confidence: confirmed
+    evidence: ["internal/scoopruntime/runtime.go:1-40", "docs/design/adr-006-scoop-runtime-boundary.md:14-40"]
+  - text: "Container identity is split into an untagged repository and a mutable tag; a locked digest overrides the requested tag for planning, observation, execution, and removal."
+    confidence: confirmed
+    evidence: ["internal/containerref/ref.go:1-63", "internal/config/model.go:383-386"]
+  - text: "Container observation falls back to the manager's image/digest inventory when inspect fails; failed inventory probes stay unknown, and a pinned digest must match an inventory row exactly."
+    confidence: confirmed
+    evidence: ["internal/container/adapter.go:104-176"]
+  - text: "GitHub release methods require an explicit repo and asset selector and resolve them into a concrete release asset URL rather than a generic HTTP source."
+    confidence: confirmed
+    evidence: ["internal/ghrelease/resolver.go:272-350"]
 relations:
   - from: adapters
     to: host-os
@@ -48,3 +69,16 @@ relations:
     kind: spawns
     via: "native and ecosystem manager CLIs"
     confidence: inferred
+symbols:
+  - name: NativeByManagerAdapter
+    path: internal/exec/native_adapter.go
+    role: "AdapterV2 implementation that delegates manager-specific observation and installation to internal/native."
+  - name: ObserveDpkgResults
+    path: internal/native/dpkg_observe.go
+    role: "Authoritative dpkg presence classification with a database-health sentinel."
+  - name: ObserveRpmResults
+    path: internal/native/rpm_observe.go
+    role: "Authoritative RPM presence classification with a database-health sentinel."
+  - name: observeSpecializedInventory
+    path: internal/ecosystem/base.go
+    role: "Manager inventory observation that rejects incomplete output."

@@ -2,51 +2,69 @@ archmap: 2
 doc: unit
 id: cli
 verified:
-  revision: "5f9030cfe516079d2cec9d88b0164f9fa39b2a72"
-  verified_on: "2026-10-07"
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
 type: cli
 paths:
   - main.go
   - internal/app/
   - internal/i18n/
   - internal/term/
+  - internal/log/
+  - cmd/
 entrypoints:
   - main.go
   - internal/app/cli.go
+  - internal/app/bootstrap.go
 tech: ["Go", "Cobra"]
 status: active
 invariants:
+  - text: "main only installs adapters, builds the root command, normalizes arguments, and translates typed ExitError values into process exit codes; command behavior stays in internal/app."
+    confidence: confirmed
+    evidence: ["main.go:30-51", "internal/app/bootstrap.go:17-38", "internal/app/helpers.go:25-31"]
+  - text: "Every command is constructed once in newRootCmd and grouped as manage, inspect, or export, so help, completion, and flag parsing derive from that single declaration."
+    confidence: confirmed
+    evidence: ["internal/app/cli.go:40-102"]
   - text: "The CLI composes adapters and executor options but method-specific mutation behavior remains behind the adapter seam."
     confidence: confirmed
-    evidence: ["internal/app/bootstrap.go:16-34", "internal/app/install.go:201-235"]
+    evidence: ["internal/app/bootstrap.go:17-38", "internal/app/install.go:225-262"]
+  - text: "Human-oriented output, structured logging, and machine JSON share one CLI surface: machine formats are explicit per command and are never inferred from locale."
+    confidence: confirmed
+    evidence: ["internal/log/logger.go:1-20", "internal/app/machine.go:24-40", "internal/app/cli.go:21-38"]
 relations:
   - from: cli
     to: configuration
     kind: calls
-    via: "in-process"
-    evidence: ["internal/app/helpers.go:117-160"]
+    via: "in-process loadProject and layer resolution"
+    evidence: ["internal/app/helpers.go:179-242", "internal/app/install.go:466"]
     confidence: confirmed
   - from: cli
     to: planning
     kind: calls
-    via: "in-process graph commands"
-    evidence: ["internal/app/graph_why.go:142-143"]
+    via: "in-process graph and why projections"
+    evidence: ["internal/app/graph_why.go:20-68", "internal/app/graph_why.go:193-243"]
     confidence: confirmed
   - from: cli
     to: reconciliation
     kind: calls
     via: "exec.Executor"
-    evidence: ["internal/app/install.go:203-233", "internal/app/install.go:427-431", "internal/app/status.go:89-94"]
+    evidence: ["internal/app/install.go:558", "internal/app/status.go:103-126", "internal/app/upgrade.go:385", "internal/app/remove.go:314-351"]
     confidence: confirmed
   - from: cli
     to: adapters
     kind: configures
-    via: "adapter registration/composition"
-    evidence: ["internal/app/bootstrap.go:16-34", "internal/app/install.go:201-220"]
+    via: "adapter registration and composition"
+    evidence: ["internal/app/bootstrap.go:17-38", "internal/app/install.go:225-262"]
     confidence: confirmed
   - from: cli
     to: state-and-lock
     kind: calls
-    via: "lock/state APIs"
-    evidence: ["internal/app/install.go:416-420", "internal/app/update.go:198-201"]
+    via: "state, lock, journal, and snapshot APIs"
+    evidence: ["internal/app/install.go:500-575", "internal/app/journal.go:182-186", "internal/app/undo.go:108-165"]
+    confidence: confirmed
+  - from: cli
+    to: export
+    kind: calls
+    via: "bundle export and sbom commands"
+    evidence: ["internal/app/bundle.go:24-78", "internal/app/sbom.go:37-104"]
     confidence: confirmed

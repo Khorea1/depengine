@@ -2,8 +2,8 @@ archmap: 2
 doc: view
 id: core-pipeline
 verified:
-  revision: "6bb3223"
-  verified_on: "2026-10-01"
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
 kind: structure
 elements:
   - cli
@@ -11,4 +11,5 @@ elements:
   - planning
   - reconciliation
   - state-and-lock
-relation_kinds: [calls, configures, depends-on, writes]
+  - export
+relation_kinds: [calls, configures, depends-on, writes, reads]

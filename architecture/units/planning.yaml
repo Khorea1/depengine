@@ -2,8 +2,8 @@ archmap: 2
 doc: unit
 id: planning
 verified:
-  revision: "5f9030cfe516079d2cec9d88b0164f9fa39b2a72"
-  verified_on: "2026-10-07"
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
 type: subsystem
 paths:
   - internal/plan/
@@ -13,9 +13,37 @@ paths:
 tech: ["Go"]
 status: active
 invariants:
-  - text: "A resolved install plan must preserve the static candidate intent before it can proceed to mutation."
+  - text: "A selected candidate first becomes a validated, host-independent plan intent; concrete versions, revisions, digests, and placement are enriched only by adapter resolution."
     confidence: confirmed
-    evidence: ["internal/exec/resolution.go:29-54", "internal/exec/resolution.go:55-72"]
+    evidence: ["internal/planner/intent.go:16-70", "internal/plan/plan.go:311-340", "internal/exec/resolution.go:29-76"]
   - text: "A universal LockDocument is an immutable adapter-neutral projection of resolved plans; exact candidate identity and install-closure coverage are validated fail-closed before it is consumed."
     confidence: confirmed
-    evidence: ["internal/plan/lock.go:372-479", "internal/plan/lock.go:599-620", "internal/exec/resolution.go:31-63"]
+    evidence: ["internal/plan/lock.go:357-368", "internal/plan/lock.go:498-539", "internal/plan/lock.go:863-912", "internal/plan/lock.go:1070-1100"]
+  - text: "Desired-state reconciliation is a closed vocabulary: satisfied, absent, drifted, unknown, and broken are distinct, and presence alone never proves satisfaction when identity fields are known."
+    confidence: confirmed
+    evidence: ["internal/plan/verification.go:16-28", "internal/plan/verification.go:118-207"]
+  - text: "Dependency order is derived from declared requires edges; cycles are rejected with the participating tools rather than silently broken."
+    confidence: confirmed
+    evidence: ["internal/graph/sort.go:37-51", "internal/graph/sort.go:60-149", "internal/graph/builder.go:44-128"]
+  - text: "Method-kind contracts are the single source of field semantics, required/exclusive fields, capabilities, scope, environment, artifact, checksum, and package metadata."
+    confidence: confirmed
+    evidence: ["internal/methodkind/methodkind.go:60-85", "internal/methodkind/capability.go:6-32", "internal/methodkind/methodkind.go:574-586"]
+  - text: "Catalog admission and import share the same declarative predicate, so executable surfaces are rejected identically before a recipe can enter the catalog."
+    confidence: confirmed
+    evidence: ["internal/planner/declarative.go:60-92", "internal/app/catalog_recipe.go:13", "internal/app/import.go:297"]
+symbols:
+  - name: BuildCandidateIntent
+    path: internal/planner/intent.go
+    role: "Builds the deterministic, host-independent portion of a selected candidate's plan."
+  - name: VerifyResolvedPlanAgainstLock
+    path: internal/plan/lock.go
+    role: "Fail-closed comparison of an already-resolved plan against the immutable lock identity."
+  - name: BuildLockDocument
+    path: internal/plan/lock.go
+    role: "All-or-nothing projection of resolved plans into one deterministic lock document."
+  - name: Reconcile
+    path: internal/plan/verification.go
+    role: "Classifies desired identity versus observation into the shared verification result."
+  - name: Lookup
+    path: internal/methodkind/methodkind.go
+    role: "Resolves a method kind or alias to its contract."

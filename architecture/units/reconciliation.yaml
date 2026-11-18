@@ -2,8 +2,8 @@ archmap: 2
 doc: unit
 id: reconciliation
 verified:
-  revision: "b2e35cb9f3e96d65182cc53889e1f443be76173b"
-  verified_on: "2026-10-07"
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
 type: subsystem
 paths:
   - internal/exec/
@@ -14,29 +14,115 @@ status: active
 invariants:
   - text: "Candidate resolution and observation are read-only phases; host mutation receives a mutation runner that blocks subprocess execution during dry-run."
     confidence: confirmed
-    evidence: ["internal/exec/resolution.go:29-78", "internal/exec/executor.go:296-302"]
+    evidence: ["internal/exec/resolution.go:29-76", "internal/exec/resolution.go:116-152", "internal/exec/executor.go:300-308"]
   - text: "The executor depends on the AdapterV2 contract rather than importing concrete adapter packages as execution policy."
     confidence: confirmed
-    evidence: ["internal/exec/adapter.go:49-78", "internal/exec/executor.go:194-201"]
+    evidence: ["internal/exec/adapter.go:49-78", "internal/exec/executor.go:21-59"]
   - text: "Each Execute call owns a fresh runContext containing effective clan, native manager, method order, source manager, report/failure state, and dependency bookkeeping; run-specific host/source observations are not retained on Executor."
     confidence: confirmed
-    evidence: ["internal/exec/run.go:25-67", "internal/exec/execute.go:72-103"]
+    evidence: ["internal/exec/run.go:26-62", "internal/exec/execute.go:96-143"]
   - text: "Durable replacement transactions are recovered before preparation transactions and before any new host mutation; ambiguous external outcomes remain fail-closed until observation justifies a specific recovery transition."
     confidence: confirmed
-    evidence: ["internal/exec/run.go:95-150", "internal/exec/preparation.go:674-796"]
+    evidence: ["internal/exec/run.go:100-122", "internal/exec/run.go:128-148", "internal/exec/preparation.go:679-700"]
+  - text: "Candidate preparation separates read-only probes from mutating prepare/commit work behind a durable journal whose transitions must remain an exact ordered prefix of the persisted preparation plan."
+    confidence: confirmed
+    evidence: ["internal/exec/preparation.go:173-230", "internal/state/preparation.go:13-43", "internal/plan/preparation.go:116-150", "docs/design/adr-002-transactional-preparation.md:12-40"]
+  - text: "Destructive upgrades run through a durable replacement state machine that records prior/desired identity and resource claims before removal, and commits verified state while the WAL remains active."
+    confidence: confirmed
+    evidence: ["internal/exec/replacement.go:19-205", "internal/state/replacement.go:40-94", "internal/state/replacement.go:120-150"]
+  - text: "Native batch installation is an optimization only: per-tool presence, fallback, verification, and reporting remain the executor's responsibility."
+    confidence: confirmed
+    evidence: ["internal/exec/batch.go:24-133", "internal/exec/batch.go:198-244"]
+  - text: "Installs that contend on the same package manager serialize on an executor-local manager lock rather than racing the manager's own database."
+    confidence: confirmed
+    evidence: ["internal/exec/managerlock.go:31-57"]
+  - text: "Lifecycle hooks are candidate-local transition events gated by arbitrary-code authorization; a pre-hook failure aborts before mutation and a post-hook failure never triggers implicit compensation."
+    confidence: confirmed
+    evidence: ["internal/exec/hooks.go:101-151", "internal/plan/lifecycle.go:119-140", "docs/design/adr-003-hook-lifecycle.md:14-30"]
+  - text: "Observed installed identity is projected through the method contract, so an adapter cannot claim verification for fields its method does not define."
+    confidence: confirmed
+    evidence: ["internal/exec/verification.go:61-87", "internal/exec/verification_identity.go:15-120"]
+  - text: "Subprocess logging and user-facing errors pass through the shared redaction boundary, and declared secret environment names are omitted from child contexts so secrets are neither streamed nor persisted."
+    confidence: confirmed
+    evidence: ["internal/run/redact.go:76-85", "internal/run/logging.go:89-117", "internal/run/runner.go:45-60", "internal/exec/execute.go:100"]
+symbols:
+  - name: recoverReplacementTransactions
+    path: internal/exec/run.go
+    role: "Recovers interrupted remove/install replacement state before any preparation or graph mutation."
+  - name: recoverPreparationTransactions
+    path: internal/exec/preparation.go
+    role: "Recovers source/preparation transactions after replacement recovery and before graph mutation."
+  - name: replaceCandidate
+    path: internal/exec/replacement.go
+    role: "Executor replacement state machine for remove/install/verify/commit."
+  - name: ExecuteResolvedUpgradeCandidate
+    path: internal/exec/resolved_candidate.go
+    role: "Executes a locked target without fallback and requires the tracked state captured at discovery."
+components:
+  resolution:
+    summary: "Read-only candidate selection, concrete resolution, observation, and verification against the resolved target."
+    type: package
+    paths:
+      - internal/exec/resolution.go
+      - internal/exec/capability.go
+      - internal/exec/attempt.go
+      - internal/exec/verification.go
+      - internal/exec/verification_identity.go
+      - internal/exec/environment_target.go
+      - internal/exec/explain.go
+    invariants:
+      - text: "Resolution enriches the static intent and validates that the concrete plan still preserves it; observation then probes exactly the resolved target."
+        confidence: confirmed
+        evidence: ["internal/exec/resolution.go:29-76", "internal/exec/resolution.go:116-152"]
     symbols:
-      - name: recoverReplacementTransactions
-        path: internal/exec/run.go
-        role: "Recovers interrupted remove/install replacement state before any preparation or graph mutation."
-      - name: recoverPreparationTransactions
-        path: internal/exec/preparation.go
-        role: "Recovers source/preparation transactions after replacement recovery and before graph mutation."
+      - name: ResolveAndVerifyCandidate
+        path: internal/exec/verification.go
+        role: "Canonical resolve-then-verify path shared by status, upgrade, remove, and check."
+      - name: CheckDesiredState
+        path: internal/exec/explain.go
+        role: "Read-only desired-state check used by the check command."
+  transactions:
+    summary: "Recovery ordering, preparation journals, replacement WAL, and state persistence."
+    type: module
+    paths:
+      - internal/exec/run.go
+      - internal/exec/preparation.go
+      - internal/exec/replacement.go
+      - internal/exec/state.go
+    invariants:
+      - text: "Every persisted transaction transition is written before the host mutation it authorizes, and state writes use the shared locked-state boundary."
+        confidence: confirmed
+        evidence: ["internal/exec/state.go:102-143", "internal/state/preparation.go:13-43"]
+  native-adapter:
+    summary: "Executor-owned adapter for native managers, with manager-specific observation and installation behavior."
+    type: adapter
+    paths:
+      - internal/exec/native_adapter.go
+    invariants:
+      - text: "Native manager knowledge is owned by internal/native; the executor's NativeByManagerAdapter implements AdapterV2 and routes manager-specific observation through structured native parsers."
+        confidence: confirmed
+        evidence: ["internal/exec/native_adapter.go:463-470", "internal/exec/native_adapter.go:620-661", "internal/native/dpkg_observe.go:37-80"]
+    symbols:
+      - name: NativeByManagerAdapter
+        path: internal/exec/native_adapter.go
+        role: "Manager-specific AdapterV2 implementation for native package managers."
+  batch-and-locking:
+    summary: "Native batch planning, manager-lock serialization, and manager index synchronization."
+    type: module
+    paths:
+      - internal/exec/batch.go
+      - internal/exec/managerlock.go
+      - internal/exec/sync.go
+    invariants:
+      - text: "Batch eligibility is decided from resolved candidates and presence checks; anything not proven batch-safe falls back to the per-tool path."
+        confidence: confirmed
+        evidence: ["internal/exec/batch.go:24-133"]
 relations:
   - from: reconciliation
     to: planning
     kind: depends-on
     via: "resolved plan validation and verification"
-    evidence: ["internal/exec/resolution.go:64-72"]
+    evidence: ["internal/exec/resolution.go:29-76", "internal/plan/verification.go:118-207"]
     confidence: confirmed
   - from: reconciliation
     to: adapters
@@ -47,6 +133,18 @@ relations:
   - from: reconciliation
     to: state-and-lock
     kind: writes
-    via: "Executor-owned replacement transaction lifecycle"
-    evidence: ["internal/exec/replacement.go", "internal/state/replacement.go", "internal/plan/replacement.go"]
+    via: "state, preparation, and replacement transaction lifecycle"
+    evidence: ["internal/exec/state.go:102-143", "internal/exec/replacement.go:19-205", "internal/state/replacement.go:40-94"]
+    confidence: confirmed
+  - from: reconciliation
+    to: host-os
+    kind: executes-on
+    via: "run.Runner subprocess and filesystem operations"
+    evidence: ["internal/run/runner.go:613-624"]
+    confidence: confirmed
+  - from: reconciliation.native-adapter
+    to: package-managers
+    kind: spawns
+    via: "manager CLIs through run.Runner"
+    evidence: ["internal/exec/native_adapter.go:620-661", "internal/native/rpm_observe.go:40-79"]
     confidence: confirmed

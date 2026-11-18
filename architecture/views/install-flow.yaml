@@ -2,7 +2,7 @@ archmap: 2
 doc: view
 id: install-flow
 verified:
-  revision: "6bb3223"
-  verified_on: "2026-10-01"
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
 kind: flow
 flow: install

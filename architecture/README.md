@@ -222,7 +222,7 @@ an orphan notes branch everybody else's problem.
 ## Current Depengine pilot
 
 The checked-in model is intentionally small and project-specific. It currently
-models six subsystem units, five high-value flows, and five views:
+models seven subsystem units, seven high-value flows, and seven views:
 
 ```
 units/
@@ -232,12 +232,15 @@ units/
   reconciliation.yaml
   adapters.yaml
   state-and-lock.yaml
+  export.yaml
 
 flows/
   install.yaml
   status.yaml
   update.yaml
   upgrade.yaml
+  remove.yaml
+  diagnostics.yaml
   desired-state-observation.yaml
 
 views/
@@ -246,6 +249,8 @@ views/
   execution.yaml
   reproducibility.yaml
   install-flow.yaml
+  remove-flow.yaml
+  diagnostics-flow.yaml
 ```
 
 This is a pilot, not an attempt to mirror every package. Add components, units,

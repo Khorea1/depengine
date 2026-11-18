@@ -2,8 +2,8 @@ archmap: 2
 doc: flow
 id: status
 verified:
-  revision: "5f9030cfe516079d2cec9d88b0164f9fa39b2a72"
-  verified_on: "2026-10-07"
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
 trigger: "Operator runs depengine status to compare desired, tracked, and observed host state."
 steps:
   - from: operator
@@ -12,23 +12,25 @@ steps:
     confidence: inferred
   - from: cli
     to: state-and-lock
-    action: "Loads shared tracked state and determines the schema path to compare."
-    evidence: ["internal/app/status.go:58-71", "internal/app/status.go:111-124"]
+    action: "Loads shared tracked state without mutation and determines the schema path to compare."
+    evidence: ["internal/app/status.go:70-98", "internal/app/status.go:131-140"]
     confidence: confirmed
   - from: cli
     to: configuration
-    action: "Loads the schema and lock inputs used to classify desired tools."
-    evidence: ["internal/app/status.go:71-73"]
+    action: "Loads the effective schema and lock inputs used to classify desired tools."
+    evidence: ["internal/app/status.go:82-90"]
     confidence: confirmed
   - from: cli
     to: reconciliation
-    action: "Creates a read-only executor context and reconciles desired tools with observations."
-    evidence: ["internal/app/status.go:89-94", "internal/app/status.go:205-225"]
+    action: "Creates a read-only executor context, applies the v2 projection when present, and reconciles desired tools with observations."
+    evidence: ["internal/app/status.go:103-126"]
     confidence: confirmed
   - from: reconciliation
     to: adapters
     action: "Observes concrete targets through the same AdapterV2 seam used by install."
-    evidence: ["internal/exec/resolution.go:105-131", "internal/exec/adapter.go:49-78"]
+    evidence: ["internal/exec/resolution.go:116-152", "internal/exec/adapter.go:49-78"]
     confidence: confirmed
 failure_modes:
   - "If host facts cannot be gathered, affected tracked tools are reported as unknown rather than assumed healthy."
+  - "A configured universal-lock entry that is missing or identity-mismatched fails closed before classification is trusted."
+  - "Broken observation data is reported as broken, not collapsed into absent or drifted."

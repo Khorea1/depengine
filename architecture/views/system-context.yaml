@@ -2,8 +2,8 @@ archmap: 2
 doc: view
 id: system-context
 verified:
-  revision: "6bb3223"
-  verified_on: "2026-10-01"
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
 kind: context
 elements:
   - operator
@@ -11,7 +11,8 @@ elements:
   - reconciliation
   - adapters
   - state-and-lock
+  - export
   - host-os
   - network-services
   - package-managers
-relation_kinds: [calls, configures, writes, spawns, executes-on]
+relation_kinds: [calls, configures, writes, reads, spawns, executes-on]

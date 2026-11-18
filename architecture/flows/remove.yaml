@@ -1,0 +1,48 @@
+archmap: 2
+doc: flow
+id: remove
+verified:
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
+trigger: "Operator runs depengine remove, undo, or forget against tracked tools."
+steps:
+  - from: operator
+    to: cli
+    action: "Selects tracked tools explicitly, by --all, or through undo's snapshot diff."
+    confidence: inferred
+  - from: cli
+    to: configuration
+    action: "Optionally loads schema tools to recover typed reference names for the tracked candidate; an absent schema does not block removal."
+    evidence: ["internal/app/remove.go:224-233"]
+    confidence: confirmed
+  - from: cli
+    to: state-and-lock
+    action: "Loads tracked state under the state lock, or with an unlocked read for dry-run so no lock file is created or state rewritten."
+    evidence: ["internal/app/remove.go:205-220"]
+    confidence: confirmed
+  - from: cli
+    to: reconciliation
+    action: "Reconstructs the tracked candidate and resolves/verifies its exact target through the executor."
+    evidence: ["internal/app/remove.go:314-351"]
+    confidence: confirmed
+  - from: reconciliation
+    to: planning
+    action: "Classifies the target as satisfied, drifted, absent, unknown, or broken before any removal is invoked."
+    evidence: ["internal/app/remove.go:471-527", "internal/plan/verification.go:16-28"]
+    confidence: confirmed
+  - from: reconciliation
+    to: adapters
+    action: "Removes a satisfied or drifted target through the exact adapter and resolved plan; an absent target skips the remover."
+    evidence: ["internal/exec/remove_resolved.go:16-53", "internal/app/remove.go:471-527"]
+    confidence: confirmed
+  - from: cli
+    to: state-and-lock
+    action: "Releases owned sources and prerequisites with refcount semantics, retains root-requested or still-referenced resources, persists state, and records a remove/undo journal entry."
+    evidence: ["internal/app/remove.go:433-456", "internal/app/remove.go:557-620", "internal/app/remove.go:775-784", "internal/app/remove.go:143-148"]
+    confidence: confirmed
+failure_modes:
+  - "An absent target releases state and ownership without invoking the remover."
+  - "Drift is accepted for removal, but unknown or broken verification fails closed."
+  - "A missing removal adapter or unsupported CanRemove leaves the tool tracked and requires manual removal."
+  - "Shared sources and prerequisites are retained until their last owner is removed; root-requested helpers are never garbage-collected automatically."
+  - "A dry-run removal plans the same decisions without taking the lock or rewriting state."

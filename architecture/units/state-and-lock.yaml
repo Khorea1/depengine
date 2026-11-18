@@ -2,8 +2,8 @@ archmap: 2
 doc: unit
 id: state-and-lock
 verified:
-  revision: "5f9030cfe516079d2cec9d88b0164f9fa39b2a72"
-  verified_on: "2026-10-07"
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
 type: subsystem
 paths:
   - internal/state/
@@ -14,43 +14,103 @@ status: active
 invariants:
   - text: "Replacement WAL records prior/desired candidate identity and resource uses before removal; verified installed state and ownership commit while the WAL remains active through the after-upgrade hook boundary."
     confidence: confirmed
-    evidence: ["internal/state/replacement.go:40-91", "internal/state/replacement.go:111-150", "internal/state/replacement.go:179-280"]
+    evidence: ["internal/state/replacement.go:40-94", "internal/state/replacement.go:120-150", "internal/exec/replacement.go:19-205"]
   - text: "A v2 universal lock stores an encoded plan projection; legacy v1 pins may remain compatibility data but do not override v2 operational identity."
     confidence: confirmed
-    evidence: ["internal/lock/universal.go:13-74"]
+    evidence: ["internal/lock/universal.go:17-35", "internal/lock/universal.go:79-90"]
   - text: "Legacy method-specific pins are still refreshed by lock.ResolveLegacyV1 and merged with preserved pins; they remain distinct from the adapter-neutral universal projection."
     confidence: confirmed
-    evidence: ["internal/lock/lock.go:320-491", "internal/app/update.go:130-201"]
-    symbols:
-      - name: ResolveLegacyV1
-        path: internal/lock/lock.go
-        role: "Bounded legacy selector-pin materialization retained alongside lock v2."
-  - text: "Lock v1 is compatibility-only: new selector classes must not extend it, whole-schema update migrates readable v1 input to v2, and the legacy writer remains only for profiled updates that cannot prove complete v2 coverage."
+    evidence: ["internal/lock/lock.go:458-595", "internal/app/update.go:214-260"]
+  - text: "Lock v1 is compatibility-only: catalog-sourced identity cannot be pinned by v1, and a whole-schema update migrates readable v1 input to v2 while profiled updates stay on the legacy path."
     confidence: confirmed
-    evidence: ["internal/lock/lock.go:330-500", "docs/support-boundary.md:20-55", "docs/roadmap.md:145-155"]
+    evidence: ["internal/lock/lock.go:379-395", "internal/app/update.go:150-200", "docs/support-boundary.md:20-55"]
   - text: "Archive payload ownership is persisted as a typed ToolState field; the old underscore Config key is read only as migration compatibility for existing state."
     confidence: confirmed
-    evidence: ["internal/state/state.go:45-85", "internal/exec/state.go:90-140", "internal/app/remove.go:180-240", "internal/app/undo.go:180-245"]
+    evidence: ["internal/state/state.go:76-93", "internal/exec/state.go:71-90"]
   - text: "depengine.lock v2 persists a universal LockDocument projection only when exact full-install-closure coverage can be proven; missing, extra, mutable, or mismatched identities fail closed."
     confidence: confirmed
-    evidence: ["internal/lock/universal.go:51-74", "internal/app/universal_lock.go:20-105", "internal/plan/lock.go:372-479"]
-    symbols:
-      - name: resolveUniversalLockDocument
-        path: internal/app/universal_lock.go
-        role: "Builds the adapter-neutral projection through read-only executor resolution and verifies install-closure coverage."
-      - name: VerifyResolvedPlanAgainstLock
-        path: internal/plan/lock.go
-        role: "Fail-closed exact coverage check before persistence or reuse."
+    evidence: ["internal/plan/lock.go:512-539", "internal/plan/lock.go:1070-1100", "internal/app/universal_lock.go:88-92"]
+  - text: "Recipe content digests are stored only in v2 and are canonical over recipe bytes before host specialization; a v1 lock cannot carry them."
+    confidence: confirmed
+    evidence: ["internal/lock/universal.go:52-73", "internal/config/catalog.go:516-518"]
+  - text: "State, manifest, and lock-projection readers accept exactly one current format version during pre-freeze; unknown or older versions are rejected rather than guessed or silently migrated."
+    confidence: confirmed
+    evidence: ["internal/formatversion/policy.go:1-75", "internal/state/state.go:25-35"]
+  - text: "The mutation journal is append-only, bounded by rotation, redacted before persistence, and best-effort: a failed append never turns a completed host mutation into a reported failure."
+    confidence: confirmed
+    evidence: ["internal/state/journal.go:17-42", "internal/state/journal.go:126-185", "internal/app/journal.go:182-186"]
+  - text: "State snapshots are taken before mutation, and undo removes tools added since the snapshot instead of restoring snapshot state over later deliberate removals."
+    confidence: confirmed
+    evidence: ["internal/state/snapshot.go:35-63", "internal/app/install.go:546-550", "internal/app/undo.go:108-165"]
+symbols:
+  - name: resolveUniversalLockDocument
+    path: internal/app/universal_lock.go
+    role: "Builds the adapter-neutral projection through read-only executor resolution and verifies install-closure coverage."
+  - name: VerifyResolvedPlanAgainstLock
+    path: internal/plan/lock.go
+    role: "Fail-closed exact coverage check before persistence or reuse."
+  - name: ValidateCatalogLockVersion
+    path: internal/lock/lock.go
+    role: "Rejects catalog-sourced tools when no v2 projection can pin them."
+  - name: AppendJournal
+    path: internal/state/journal.go
+    role: "Appends redacted mutation records with rotation."
+components:
+  journal:
+    summary: "Append-only, redacted audit records of install/remove/upgrade/update/undo results."
+    type: package
+    paths:
+      - internal/state/journal.go
+    invariants:
+      - text: "Journal entries use a closed stable result vocabulary and never store secret material; queries filter by tool, command, result, and time window."
+        confidence: confirmed
+        evidence: ["internal/state/journal.go:17-49", "internal/state/journal.go:335-351"]
+  snapshots:
+    summary: "Timestamped state snapshots and state-to-state diffs used by undo and diff."
+    type: package
+    paths:
+      - internal/state/snapshot.go
+      - internal/state/diff.go
+    invariants:
+      - text: "Snapshot files are listed and pruned by count/age, and loading a snapshot never mutates the live state file."
+        confidence: confirmed
+        evidence: ["internal/state/snapshot.go:66-129", "internal/state/snapshot.go:141-170"]
+  transaction-journals:
+    summary: "Persisted preparation and replacement journals that make host mutations recoverable."
+    type: module
+    paths:
+      - internal/state/preparation.go
+      - internal/state/replacement.go
+    invariants:
+      - text: "Preparation and replacement journals are persisted under the state lock before their host mutations and validated against the exact persisted plan on recovery."
+        confidence: confirmed
+        evidence: ["internal/state/preparation.go:13-43", "internal/state/replacement.go:40-94"]
+  lock-format:
+    summary: "Versioned lock envelope, universal projection, legacy pins, and single-version reader policy."
+    type: module
+    paths:
+      - internal/lock/
+      - internal/formatversion/
+    invariants:
+      - text: "The lock envelope accepts v1 and v2, while every other versioned document family uses the exact-version pre-freeze policy."
+        confidence: confirmed
+        evidence: ["internal/lock/lock.go:143-152", "internal/formatversion/policy.go:20-75"]
 relations:
   - from: state-and-lock
     to: adapters
     kind: calls
-    via: "Executor v2 resolver; explicit legacy v1 resolver."
-    evidence: ["internal/app/universal_lock.go:20-56", "internal/exec/lock_resolution.go:64-100", "internal/lock/lock.go:320-344"]
+    via: "executor v2 resolver; explicit legacy v1 resolver"
+    evidence: ["internal/app/universal_lock.go:26-92", "internal/exec/lock_resolution.go:88-120", "internal/lock/lock.go:458-595"]
     confidence: confirmed
   - from: state-and-lock
     to: planning
     kind: depends-on
     via: "universal LockDocument projection"
-    evidence: ["internal/lock/universal.go:51-74", "internal/plan/lock.go:372-479"]
+    evidence: ["internal/lock/universal.go:79-90", "internal/plan/lock.go:512-539"]
+    confidence: confirmed
+  - from: state-and-lock
+    to: host-os
+    kind: writes
+    via: "state, journal, snapshot, and lock files"
+    evidence: ["internal/state/atomic_write.go:11-15", "internal/state/state.go:157-171"]
     confidence: confirmed

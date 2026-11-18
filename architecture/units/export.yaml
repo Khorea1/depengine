@@ -1,0 +1,63 @@
+archmap: 2
+doc: unit
+id: export
+verified:
+  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
+  verified_on: "2026-11-18"
+type: subsystem
+paths:
+  - internal/sbom/
+  - internal/bundle/
+tech: ["Go", "JSON"]
+status: active
+invariants:
+  - text: "SBOM export reports the version already recorded in state first and fills only missing versions from an immutable matching v2 projection; a v1 pin is consulted only for a v1 lock, and unknown versions remain 0.0.0."
+    confidence: confirmed
+    evidence: ["internal/app/sbom.go:37-104", "internal/sbom/export.go:52-120"]
+  - text: "Bundle export requires a readable v2 lock, fixed SHA-256 checksums, and rejects signature-backed artifacts until their sidecar/key material can be carried and verified offline."
+    confidence: confirmed
+    evidence: ["internal/app/bundle.go:41-56", "internal/bundle/bundle.go:172-190"]
+  - text: "Opening a bundle validates the whole deterministic tree (symlinks, traversal, duplicates, unknown entries, corrupt bytes) before returning payload paths; callers must still compare entries with the lock, which remains the authority."
+    confidence: confirmed
+    evidence: ["internal/bundle/bundle.go:17-40", "internal/bundle/bundle.go:40-143"]
+  - text: "A frozen install consumes bundle payloads only for supported download methods and never falls back to the network or download cache for a matching artifact."
+    confidence: confirmed
+    evidence: ["internal/app/install.go:514-545", "internal/httpdownload/adapter.go:34-37"]
+relations:
+  - from: export
+    to: state-and-lock
+    kind: reads
+    via: "state file and v2 lock projection"
+    evidence: ["internal/app/sbom.go:37-50", "internal/app/bundle.go:41-50"]
+    confidence: confirmed
+  - from: export
+    to: planning
+    kind: depends-on
+    via: "LockDocument and artifact identity"
+    evidence: ["internal/bundle/bundle.go:172-190", "internal/plan/lock.go:820-826"]
+    confidence: confirmed
+  - from: export
+    to: network-services
+    kind: calls
+    via: "locked artifact downloads during bundle export"
+    evidence: ["internal/bundle/bundle.go:193-230"]
+    confidence: confirmed
+  - from: export
+    to: host-os
+    kind: writes
+    via: "bundle directory and payload files"
+    evidence: ["internal/bundle/bundle.go:197-215"]
+    confidence: confirmed
+symbols:
+  - name: ExportCycloneDX
+    path: internal/sbom/export.go
+    role: "Maps installed state into CycloneDX components."
+  - name: ExportSPDX
+    path: internal/sbom/export.go
+    role: "Maps installed state into an SPDX document."
+  - name: Open
+    path: internal/bundle/bundle.go
+    role: "Validates an offline bundle tree before any payload is consumed."
+  - name: ArtifactEntries
+    path: internal/bundle/bundle.go
+    role: "Selects lock artifacts that this bundle format can carry and verify offline."
