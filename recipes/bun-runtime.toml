@@ -1,0 +1,12 @@
+recipe_version = 1
+
+# `bun-runtime` distinguishes this tool from JavaScript packages named `bun`.
+# A working Node/npm or pnpm environment is required for these methods.
+[packages.bun-runtime]
+method_only = ["npm", "pnpm"]
+
+[packages.bun-runtime.npm]
+pkg = "bun"
+
+[packages.bun-runtime.pnpm]
+pkg = "bun"

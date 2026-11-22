@@ -1,0 +1,13 @@
+recipe_version = 1
+
+# CLI `sqlite3` ships in `sqlite` on Arch and Homebrew, `sqlite3` on Debian.
+[packages.sqlite3]
+
+[packages.sqlite3.native]
+pkg = "sqlite3"
+pkg_overrides = { pacman = "sqlite" }
+when = { distro_family = ["arch", "debian"] }
+
+[packages.sqlite3.brew]
+pkg = "sqlite"
+when = { os = ["darwin"] }

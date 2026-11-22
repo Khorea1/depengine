@@ -1,0 +1,8 @@
+recipe_version = 1
+
+# The scoped npm package exposes the codex-acp command; no npm alias needed.
+[packages.codex-acp]
+method_only = ["npm"]
+
+[packages.codex-acp.npm]
+pkg = "@agentclientprotocol/codex-acp"

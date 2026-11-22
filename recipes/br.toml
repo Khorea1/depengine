@@ -1,0 +1,9 @@
+recipe_version = 1
+
+# Beads Rust's Cargo installation requires a pinned nightly toolchain.
+# The publisher's Homebrew formula installs the release binary instead.
+[packages.br]
+
+[packages.br.brew]
+pkg = "dicklesworthstone/tap/br"
+when = { os = ["darwin", "linux"] }

@@ -67,3 +67,52 @@ done
 
 The review is complete only for declarative import and static catalog audit.
 No host package installation or remote artifact download is part of this pass.
+
+## Follow-up curation: 12 additional recipes (2026-11-22)
+
+A second review compared the remaining 23 manifest identities against the
+public library, the manifest's exact method tables, publisher instructions and
+public registries. **Twelve** safe declarative subsets were added; **eleven**
+remain private to the operator manifest. No method requiring unpinned release
+artifacts, an installer script, an arbitrary build command or host-specific
+configuration was imported. New recipe names are selectable only by explicit
+project declaration and catalog opt-in.
+
+| Added | Curated method(s) | Supporting primary evidence and trade-offs |
+|---|---|---|
+| `kitty` | native on Linux | [Upstream binary guide](https://sw.kovidgoyal.net/kitty/binary/); excludes macOS cask/DMG and shell installer, since these are not supported by the portable official recipe policy. |
+| `lsd` | native, Cargo | [Publisher installation table](https://github.com/lsd-rs/lsd#installation); Gentoo and WinGet names are explicit. |
+| `nodejs` | native Linux, Homebrew macOS | [Arch package](https://wiki.archlinux.org/title/Node.js) and [Homebrew formula](https://formulae.brew.sh/formula/node); avoids asserting a Windows installer identity. |
+| `sqlite3` | native Arch/Debian, Homebrew macOS | [SQLite download page](https://www.sqlite.org/download.html) and [installation table](https://github.com/exercism/sqlite/blob/main/docs/INSTALLATION.md); `sqlite` for Arch/Homebrew, `sqlite3` for Debian. |
+| `taskwarrior` | native | [Publisher's distribution table](https://taskwarrior.org/download/) distinguishes `task` from `taskwarrior` by manager. No source build. |
+| `matugen` | Arch native, Cargo registry | [Maintainer's registry entry](https://crates.io/crates/matugen) and [Arch extra](https://archlinux.org/packages/extra/x86_64/matugen/). Replaces the manifest's moving Cargo Git candidate. |
+| `buku` | pipx, uv | [Publisher's PyPI installation](https://github.com/jarun/buku#installation); isolated Python methods only. |
+| `gomi` | AUR, Homebrew | [Publisher installation section](https://github.com/babarot/gomi#installation); uses AUR `gomi`, not the older `gomi-bin` binary feed; never sets an `rm` alias. |
+| `bun-runtime` | npm, pnpm | [Bun installation guide](https://bun.com/docs/installation) names the npm package `bun`; existing Node-based package tooling is a prerequisite. No bootstrap installer. |
+| `codex-acp` | scoped npm | [Published scoped package](https://www.npmjs.com/package/@agentclientprotocol/codex-acp) documents `npm install -g`; uses the actual publisher package rather than the manifest's npm alias. |
+| `br` | publisher Homebrew tap | [Beads Rust installation](https://github.com/Dicklesworthstone/beads_rust#installation); `brew install dicklesworthstone/tap/br`. Cargo requires a pinned nightly; rolling prebuilt assets lack literal pinned checksums here. |
+| `omp` | `oh-my-pi-bin` AUR, publisher Homebrew tap | [AUR package](https://aur.archlinux.org/packages/oh-my-pi-bin), [publisher's tap](https://github.com/can1357/homebrew-tap); no remote shell scripts or mutable assets. |
+
+**Still not promoted (11 identities):**
+
+| Candidate(s) | Reason / next evidence required |
+|---|---|
+| `hypr` | Manifest aliases `hypr` to Hyprland, but [Hypr](https://github.com/hyprwm/Hypr) is also a distinct Xorg window manager; must resolve the portable tool identity instead of silently changing what `hypr` means. |
+| `memy` | Manifest installs a moving Cargo Git source; review crates.io publication or pin a reviewed source revision before shipping. |
+| `arc`, `dms`, `glide-bin` | AUR-specific package or environment identity needs independent project/publisher review; catalog must not assume the operator's Arch environment. |
+| `rdrview`, `zpaq` | AUR-only, comparatively old or niche distributions; verify current upstream maintenance and compatibility first. |
+| `audio-share` | PipeWire/glibc runtime boundary and custom unit setup; rolling GitHub assets use `sha256:auto`, so require pinned, verified hashes to widen beyond a host-specific AUR recipe. |
+| `ctpv` | AUR fork and manual privileged build have different ownership; avoid promoting a source install whose custom `sudo make install` cannot satisfy catalog safety policy. |
+| `paru-helper`, `yay-helper` | AUR helper bootstrap/ownership cycles: do not assume the AUR adapter can bootstrap its own installer. |
+
+### Verification boundary
+
+For all 12 additions, `catalog audit` and `import --dry-run --json` validate
+syntax, static safety policy, candidate labels and recipe digests. The
+repository's recipe-library tests also check public/built-in parity and forbid
+executable fields or moving artifact checksums. The evidence above confirms
+publisher-declared methods, **not** installation tests on those hosts.
+
+The source dotfiles manifest remains unchanged. This report supersedes the
+"not promoted in this pass" table for the second review; that earlier table
+remains an accurate record of the first (five-recipe) adoption.

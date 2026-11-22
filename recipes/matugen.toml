@@ -1,0 +1,12 @@
+recipe_version = 1
+
+# Prefer the published crates.io package over an unpinned Cargo Git build.
+[packages.matugen]
+method_only = ["native", "cargo"]
+
+[packages.matugen.native]
+pkg = "matugen"
+when = { distro_family = ["arch"] }
+
+[packages.matugen.cargo]
+pkg = "matugen"

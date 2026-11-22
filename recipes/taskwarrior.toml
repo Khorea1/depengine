@@ -1,0 +1,10 @@
+recipe_version = 1
+
+# Taskwarrior's CLI is `task`, with differing native package identities.
+[packages.taskwarrior]
+method_only = ["native"]
+
+[packages.taskwarrior.native]
+pkg = "taskwarrior"
+pkg_overrides = { pacman = "task", dnf = "task", brew = "task", port = "task", xbps = "task", emerge = "task" }
+when = { os = ["linux", "darwin", "freebsd", "openbsd"] }
