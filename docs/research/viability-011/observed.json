@@ -1,0 +1,51 @@
+{
+  "baseline_sha256": "2026ba1fc9d730731e9848cf427732e7f12142c659ffca3367e84c7e200356ff",
+  "source": "Go tests with temporary overlays; no package manager installations",
+  "tests": [
+    "TestViability011FailedInstallAfterMutationMustNotFallback",
+    "TestViability011GenericInstallErrorMustDefaultToUnknownEffects",
+    "TestViability011ResolutionErrorKeepsPreMutationFallback"
+  ],
+  "runs": {
+    "baseline_contract": {
+      "exit": 1,
+      "passes": [
+        "TestViability011ResolutionErrorKeepsPreMutationFallback"
+      ],
+      "failures": [
+        "TestViability011FailedInstallAfterMutationMustNotFallback",
+        "TestViability011GenericInstallErrorMustDefaultToUnknownEffects"
+      ]
+    },
+    "prototype_contract": {
+      "exit": 0,
+      "passes": [
+        "TestViability011FailedInstallAfterMutationMustNotFallback",
+        "TestViability011GenericInstallErrorMustDefaultToUnknownEffects",
+        "TestViability011ResolutionErrorKeepsPreMutationFallback"
+      ],
+      "failures": []
+    },
+    "baseline_suite": {
+      "exit": 0,
+      "passes": [],
+      "failures": []
+    },
+    "prototype_suite": {
+      "exit": 1,
+      "passes": [],
+      "failures": [
+        "TestBatchDoesNotChangeMethodSelection",
+        "TestExecutorFallback",
+        "TestExecutorRunsPreinstallPerCandidateFallback",
+        "TestExecutorFallbackPreinstallDoneTiedToCommittingTransition",
+        "TestExecutorRollsBackAddedSourcesBeforeFallback",
+        "TestExecutorReordersMethodsByExpandedOrder",
+        "TestInstallAvailabilityFailureKeepsFallback"
+      ]
+    }
+  },
+  "expected_red_green": true,
+  "prototype_is_production_ready": false,
+  "note": "A passing targeted prototype does not certify the full executor: see prototype_suite failures."
+}

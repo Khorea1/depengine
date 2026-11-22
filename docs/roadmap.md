@@ -7,6 +7,7 @@ comparative decision gate in
 has evidence. The first
 [reproducible observations](research/2026-11-22-viability-experiments-009.md)
 and the [controlled lifecycle demonstration](research/2026-11-22-viability-demonstration-010.md)
+plus the [fallback correctness spike](research/2026-11-22-fallback-contract-spike-011.md)
 are partial and do not lift the freeze. Correctness/security fixes remain
 admissible. The historical
 backlog below is **not** authorization to resume feature work.
