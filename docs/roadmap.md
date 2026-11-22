@@ -6,6 +6,7 @@ comparative decision gate in
 [the viability review](research/2026-11-22-product-viability-review.md)
 has evidence. The first
 [reproducible observations](research/2026-11-22-viability-experiments-009.md)
+and the [controlled lifecycle demonstration](research/2026-11-22-viability-demonstration-010.md)
 are partial and do not lift the freeze. Correctness/security fixes remain
 admissible. The historical
 backlog below is **not** authorization to resume feature work.
