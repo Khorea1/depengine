@@ -1,0 +1,81 @@
+package exec
+
+// This file belongs to a temporary viability laboratory, not the production tree.
+// The tests assert proposed safety semantics and intentionally fail on the
+// delivery-010 baseline until the post-install error contract is corrected.
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/Khorea1/depengine/internal/platform"
+	"github.com/Khorea1/depengine/internal/run"
+)
+
+func TestViability011FailedInstallAfterMutationMustNotFallback(t *testing.T) {
+	mutated := false
+	first := &terminalResolveAdapter{testMockAdapter: testMockAdapter{
+		kindValue: "github",
+		installFunc: func(string) error {
+			mutated = true // models visible external side effect before nonzero exit
+			return errors.New("exit status 19 after mutating the host")
+		},
+	}}
+	fallbackCalls := 0
+	fallback := &terminalResolveAdapter{testMockAdapter: testMockAdapter{kindValue: "cargo", stateful: true, installFunc: func(string) error { fallbackCalls++; return nil }}}
+	ex := New()
+	WithRunner(&run.FakeRunner{})(ex)
+	WithAdapters(first, fallback)(ex)
+	WithFacts(&platform.Facts{OS: "linux", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
+	report, err := ex.Execute(context.Background(), terminalTwoMethodSchema("github", "cargo"), "linux")
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !mutated {
+		t.Fatal("first installer was not invoked")
+	}
+	got := report.Tools[0]
+	if got.Status != StatusFailed || len(got.Methods) != 1 || fallbackCalls != 0 {
+		t.Fatalf("unsafe fallback: status=%v method=%s attempts=%d fallback_installs=%d; want failed/one/no fallback", got.Status, got.Method, len(got.Methods), fallbackCalls)
+	}
+}
+
+func TestViability011GenericInstallErrorMustDefaultToUnknownEffects(t *testing.T) {
+	first := &terminalResolveAdapter{testMockAdapter: testMockAdapter{
+		kindValue:   "github",
+		installFunc: func(string) error { return errors.New("connection reset by peer") },
+	}}
+	fallbackCalls := 0
+	fallback := &terminalResolveAdapter{testMockAdapter: testMockAdapter{kindValue: "cargo", stateful: true, installFunc: func(string) error { fallbackCalls++; return nil }}}
+	ex := New()
+	WithRunner(&run.FakeRunner{})(ex)
+	WithAdapters(first, fallback)(ex)
+	WithFacts(&platform.Facts{OS: "linux", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
+	report, err := ex.Execute(context.Background(), terminalTwoMethodSchema("github", "cargo"), "linux")
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	got := report.Tools[0]
+	if got.Status != StatusFailed || len(got.Methods) != 1 || fallbackCalls != 0 {
+		t.Fatalf("untyped install error must fail closed: status=%v method=%s attempts=%d fallback_installs=%d", got.Status, got.Method, len(got.Methods), fallbackCalls)
+	}
+}
+
+func TestViability011ResolutionErrorKeepsPreMutationFallback(t *testing.T) {
+	first := &terminalResolveAdapter{testMockAdapter: testMockAdapter{kindValue: "github"}, resolveErr: errors.New("API unavailable")}
+	fallbackCalls := 0
+	fallback := &terminalResolveAdapter{testMockAdapter: testMockAdapter{kindValue: "cargo", stateful: true, installFunc: func(string) error { fallbackCalls++; return nil }}}
+	ex := New()
+	WithRunner(&run.FakeRunner{})(ex)
+	WithAdapters(first, fallback)(ex)
+	WithFacts(&platform.Facts{OS: "linux", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
+	report, err := ex.Execute(context.Background(), terminalTwoMethodSchema("github", "cargo"), "linux")
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	got := report.Tools[0]
+	if got.Status != StatusInstalled || got.Method != "cargo" || first.installs != 0 || fallbackCalls != 1 {
+		t.Fatalf("pre-mutation fallback lost: status=%v method=%q first=%d fallback=%d", got.Status, got.Method, first.installs, fallbackCalls)
+	}
+}
