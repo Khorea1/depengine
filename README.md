@@ -250,9 +250,10 @@ boundaries and the full execution flow, see [architecture](docs/architecture.md)
 
 A project starts with `schema.toml`. Two optional layers can add or override
 tools: a personal manifest for your machine, and a catalog of reusable recipes.
-The binary embeds only one recipe, `golang`. Community recipes, including
-Neovim, live in the Git-versioned [`recipes/`](recipes/) directory and require
-an explicit import or `--catalog` selection. The collection is indexed in
+The binary embeds only one recipe, `golang`. The project-maintained library,
+including Neovim, lives in the Git-versioned [`recipes/`](recipes/) directory
+and requires an explicit import or `--catalog` selection. Independent catalogs
+can use the same format, but no community registry exists. The collection is indexed in
 [`recipes/README.md`](recipes/README.md) and covers every portable method
 family without duplicate method entries.
 
@@ -316,6 +317,12 @@ depengine import recipes/nvim.toml
 depengine validate --catalog "$(pwd)/recipes"
 ```
 
+Run `depengine catalog audit --catalog "$(pwd)/recipes"` before publishing or
+adopting a catalog directory. It validates all local TOML recipes (including
+shadowed ones) without executing methods or contacting upstreams. See the
+[authoring and community distribution guide](recipes/CONTRIBUTING.md) for
+revision pinning, review and trust boundaries.
+
 The Git directory is not an automatic catalog source. An import copies a
 reviewed file into the user catalog; `--catalog` selects a directory explicitly.
 Neovim is not embedded, so it must be opted into this way. A `[tools.nvim]`
@@ -338,6 +345,8 @@ behavior.
 | `depengine init` | Create `schema.toml` |
 | `depengine tutorial` | Run a guided, read-only first walkthrough |
 | `depengine import <recipe.toml>` | Validate and add a recipe to the catalog |
+| `depengine catalog list` | List effective catalog recipes and their sources |
+| `depengine catalog audit` | Audit all local catalog recipes, including shadowed files |
 | `depengine validate` | Validate configuration without installing |
 | `depengine install` | Install declared tools |
 | `depengine check <tool>` | Check one tool |

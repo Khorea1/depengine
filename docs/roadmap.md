@@ -119,6 +119,22 @@ Work on the current execution model comes before adding more installer types.
   [`design/adr-009-catalog-layout.md`](design/adr-009-catalog-layout.md) and
   the `dep-ixd` epic.
 
+### Recipe lifecycle: official and independent catalogs
+
+- [x] Provide static batch auditing of all local TOML recipes, including
+  shadowed files, with deterministic JSON diagnostics and no remote execution.
+- [x] Document repeatable authoring, maintenance, contribution, Git-revision
+  distribution, canonical digest comparison, and explicit adoption for both
+  official and independent recipe repositories.
+- [ ] Evaluate practical authoring aids (for example an opt-in scaffold and
+  contextual diagnostics) against real contribution friction before adding a
+  new CLI abstraction.
+- [ ] Introduce publisher identity/attestation only after an authenticated
+  trust model is accepted; an offline audit and a Git revision do not establish
+  publisher identity. Track with `dep-ygh.5` and its prerequisites.
+- [ ] Establish an ongoing review process for version/checksum freshness and
+  independently verified platform coverage of the official recipe library.
+
 ## P2: installer coverage
 
 - [x] Reject installer-script payloads in download-backed methods. `http` and

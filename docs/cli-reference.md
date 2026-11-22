@@ -80,6 +80,25 @@ Explore catalog recipes
 |---|---|---|---|
 | `-h, --help` | local | `false` | help for catalog |
 
+## `depengine catalog audit [flags]`
+
+Statically validate every TOML recipe in catalog roots, including shadowed entries. Never execute candidates, contact remote sources or authenticate publishers. Embedded recipes are checked by the project's tests.
+
+Examples:
+
+```sh
+  depengine catalog audit --catalog "$(pwd)/recipes"
+  depengine catalog audit --catalog "$(pwd)/recipes" --json
+```
+
+| Flag | Scope | Default | Description |
+|---|---|---|---|
+| `--catalog <stringArray>` | local | `[]` | path to a recipe catalog root (repeatable; default: platform config dir/depengine/catalog) |
+| `--format <string>` | local | `text` | output format: text or json |
+| `-h, --help` | local | `false` | help for audit |
+| `--json` | local | `false` | shorthand for --format=json |
+| `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
+
 ## `depengine catalog list [flags]`
 
 List reachable recipes in configured roots, with the first occurrence of each name winning. Validate recipes without probing the host or changing files.

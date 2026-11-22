@@ -1440,6 +1440,17 @@ digest will detect changed content; run a whole-schema `depengine update`
 when intentionally adopting the new recipe. A declaration with no matching
 recipe still behaves as before.
 
+For maintenance and publication, `depengine catalog audit --catalog <absolute-dir>`
+independently checks every `*.toml` recipe in each selected filesystem root,
+**including shadowed files**, without accessing the host's package managers or
+remote sources. It reports invalid files and safety violations together, with
+`--json` providing per-file canonical digests, candidates, warnings and errors;
+it exits 2 on any failure. It audits filesystem recipes only, not the embedded
+fallback (which is covered by project tests). No successful audit verifies
+publisher identity, remote availability, or a checksum's provenance. See
+[`recipes/CONTRIBUTING.md`](../recipes/CONTRIBUTING.md) for official and
+independent community publication workflows.
+
 A recipe uses the personal-manifest grammar with `recipe_version` instead of
 `schema_version` and exactly one entry under `[packages]`:
 

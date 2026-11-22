@@ -52,6 +52,15 @@ Examples:
 .B "depengine catalog [flags]"
 Explore catalog recipes
 .TP
+.B "depengine catalog audit [flags]"
+Statically validate every TOML recipe in catalog roots, including shadowed entries. Never execute candidates, contact remote sources or authenticate publishers. Embedded recipes are checked by the project's tests.
+.PP
+Examples:
+.nf
+  depengine catalog audit \-\-catalog "$(pwd)/recipes"
+  depengine catalog audit \-\-catalog "$(pwd)/recipes" \-\-json
+.fi
+.TP
 .B "depengine catalog list [flags]"
 List reachable recipes in configured roots, with the first occurrence of each name winning. Validate recipes without probing the host or changing files.
 .PP
@@ -360,6 +369,22 @@ new bundle directory to create Scope: local. Default: .
 .TP
 .B "\-h, \-\-help"
 help for catalog Scope: local. Default: false.
+.SS "depengine catalog audit flags"
+.TP
+.B "\-\-catalog <stringArray>"
+path to a recipe catalog root (repeatable; default: platform config dir/depengine/catalog) Scope: local. Default: [].
+.TP
+.B "\-\-format <string>"
+output format: text or json Scope: local. Default: text.
+.TP
+.B "\-h, \-\-help"
+help for audit Scope: local. Default: false.
+.TP
+.B "\-\-json"
+shorthand for \-\-format=json Scope: local. Default: false.
+.TP
+.B "\-\-no\-catalog"
+disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
 .SS "depengine catalog list flags"
 .TP
 .B "\-\-catalog <stringArray>"
