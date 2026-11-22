@@ -26,4 +26,3 @@ Finished or superseded reports move to
 | `report-spike-oci-resolver-2026-11-08.md` | dep-avu.8: avaliação de candidato para resolução de digest OCI |
 | `report-spike-codecs-2026-11-08.md` | dep-avu.9: avaliação independente de leitores XZ e Zstandard |
 | `report-audit-method-metadata-2026-11-08.md` | dep-avu.10: inventário de metadados de métodos e consumidores |
-| `audit-worktree-inventory-2026-10-19.md` | Quais worktrees locais já estavam integradas em `master` e quais carregam trabalho real não integrado; inclui as rodadas de 2026-10-19 e 2026-10-25, esta última com `fix/beads-front-b` classificada como superseded e o trabalho de `fix/front-a-artifacts` encerrado nos PRs #165/#166 |
