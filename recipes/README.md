@@ -95,6 +95,24 @@ of being silently shown as installable. This explicit discovery command scans
 catalog directories; ordinary project resolution still only looks up requested
 names.
 
+## Audit the recipe library
+
+```sh
+depengine catalog audit --catalog "$(pwd)/recipes"
+depengine catalog audit --catalog "$(pwd)/recipes" --json
+```
+
+The audit checks **all** local TOML recipes, including files shadowed by earlier
+roots, and fails on unsafe or invalid entries. It reports source, canonical
+digest, candidates, declared-origin warnings and errors in JSON. It does not
+fetch artifacts or authenticate publishers. An absent platform-default catalog
+is an empty audit; explicit catalog roots must exist.
+
+For creation, maintenance, review and distribution through official or
+independent community Git repositories, see
+[`CONTRIBUTING.md`](CONTRIBUTING.md). The same offline audit command works for
+both; no central registry is needed.
+
 ## Using a recipe
 
 A project still declares the tool in `schema.toml`. Then choose one of these
@@ -173,6 +191,10 @@ executable in place; Windows replacement remains manual.
 | A recipe name resolves to the wrong file | Rename the file to the exact package name, or import the correct recipe. |
 
 ## Contributing
+
+See [the recipe lifecycle guide](CONTRIBUTING.md) for the full creation,
+audit, review and independent Git distribution workflow.
+
 
 ### Recipe rules
 
