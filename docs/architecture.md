@@ -1,7 +1,7 @@
 # Architecture
 
-This page explains how depengine is split internally. For user-facing setup,
-start with the [README](../README.md).
+depengine separates configuration parsing, graph ordering, and execution into
+distinct packages. For user-facing setup, start with the [README](../README.md).
 
 The main path is:
 

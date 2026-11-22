@@ -18,14 +18,14 @@ already contains `schema_version = 1`. See
 
 **On this page:**
 
-- [Naming a tool](#naming-a-tool) — simple names, per-manager names, ecosystem buckets
-- [Custom sources](#custom-sources) — git forks, manual builds, HTTP artifacts
-- [Method reference](#method-reference) — one-line syntax for every method
-- [Hooks & dependencies](#hooks--dependencies) — hooks before installation, tool-to-tool `requires`
-- [Platform targeting](#platform-targeting) — `when` conditions, multi-method fallback
-- [Method control](#per-tool-method-control) — `method_prefer`, `method_only`
-- [Placeholders](#placeholders) — `{arch}`, `{os}`, `{latest}`, and more
-- [Manifest merge rules](#manifest-merge-rules) — how schema + personal manifest combine
+- [Naming a tool](#naming-a-tool): simple names, per-manager names, ecosystem buckets
+- [Custom sources](#custom-sources): git forks, manual builds, HTTP artifacts
+- [Method reference](#method-reference): one-line syntax for every method
+- [Hooks & dependencies](#hooks--dependencies): hooks before installation, tool-to-tool `requires`
+- [Platform targeting](#platform-targeting): `when` conditions, multi-method fallback
+- [Method control](#per-tool-method-control): `method_prefer`, `method_only`
+- [Placeholders](#placeholders): `{arch}`, `{os}`, `{latest}`, and more
+- [Manifest merge rules](#manifest-merge-rules): how schema + personal manifest combine
 
 ---
 
@@ -128,8 +128,8 @@ prettier = { node = true }     # ≡ { npm = "prettier", pnpm = "prettier", bun 
 > # ≡ { pip = "organize-tool", pipx = "organize-tool", uv = "organize-tool" }
 > ```
 >
-> `python = false` does not expand — the engine treats `python` as an
-> unknown method and errors on `validate`. `all = true` does not exist —
+> `python = false` does not expand: the engine treats `python` as an
+> unknown method and errors on `validate`. `all = true` does not exist:
 > too imprecise, risks installing the wrong package from the wrong
 > ecosystem.
 
@@ -193,7 +193,7 @@ ctpv = { git = { url = "https://github.com/NikitaIvanovV/ctpv", build = [{ run =
 | `branch` | no | Branch to clone; mutually exclusive with `tag` and `rev` |
 | `tag` | no | Tag to clone; mutually exclusive with `branch` and `rev` |
 | `rev` | no | Exact Git revision/commit to fetch and check out detached |
-| `depth` | no | Non-negative clone/fetch depth as an integer or numeric string — `1` is the default; `0` requests full history |
+| `depth` | no | Non-negative clone/fetch depth as an integer or numeric string: `1` is the default; `0` requests full history |
 | `submodules` | no | Run `git submodule update --init --recursive` after the selected revision is checked out |
 | `extract_to` | no | Directory to copy build artifacts into |
 | `artifact` | no | File or directory inside the clone to copy to `extract_to`; defaults to the clone root |
@@ -411,7 +411,7 @@ A raw file becomes `install_dir/<tool>`. An archive is extracted into
 `install_dir/<tool>`, not directly into the shared parent. `remove` deletes only
 that owned child. Archive installs reserve `.depengine-local-artifact.sha256`
 at the archive root as a transactional provenance marker; an archive containing
-that path is rejected. `Check` uses the marker to ensure the installed directory
+that path is rejected. `Check` uses the marker to confirm the installed directory
 came from the currently resolved vendored bytes. Without `signature_path` the
 adapter uses only Go's standard-library filesystem and archive support; it
 does not perform network I/O or invoke a subprocess. With `signature_path`
@@ -484,13 +484,13 @@ available.
 | `repo` | yes | `"owner/repo"` (or a full `https://github.com/owner/repo` URL) |
 | `asset` | yes | Filename pattern matched against the release's real asset names (see placeholders below) |
 | `release` | no | Named release tag to resolve instead of the latest release (e.g. `"nightly"` for a project's rolling pre-release). Defaults to `"latest"`. Mutually exclusive with `branch`. |
-| `branch` | no | Literal branch name, for projects that tag a release identically to a branch (e.g. an `"unstable"` rolling build). **Does not query git branches/commits** — it resolves through the same GitHub release-by-tag API as `release`, while recording branch intent. Mutually exclusive with `release`. |
+| `branch` | no | Literal branch name, for projects that tag a release identically to a branch (e.g. an `"unstable"` rolling build). **Does not query git branches/commits**: it resolves through the same GitHub release-by-tag API as `release`, while recording branch intent. Mutually exclusive with `release`. |
 | `secret_ref` | no | Typed env-backed Bearer credential reference for GitHub release API resolution and GitHub asset download |
 
 Every other field (`checksum`, `checksum_url`, `checksum_file_format`,
 `signature_url`, `signing_key`, `extract_to`, `binary`, `sudo_required`,
 `strip_components`, `entrypoints`, `link_dir`) has
-the exact same meaning as on `http` — once the asset is resolved, `github`
+the exact same meaning as on `http`: once the asset is resolved, `github`
 downloads/verifies/extracts it exactly like `http` would.
 For `repo` + `asset`, checksum and detached-signature metadata remains attached to
 the resolved asset and is verified before extraction or installation mutates the
@@ -509,15 +509,15 @@ valid only with `kind = "github"`.
 
 `asset` supports three placeholders resolved by GitHub release asset matching
 (they are not part of the regular placeholder table below, and are never
-expanded to a single fixed value ahead of time — see the note at the end of
+expanded to a single fixed value ahead of time: see the note at the end of
 the [Placeholders](#placeholders) section):
 
-- **`{arch_any}`** — matches any known spelling of the machine's
+- **`{arch_any}`**: matches any known spelling of the machine's
   architecture (e.g. on `x86_64`, also matches `amd64` or `x64` in the asset
   name).
-- **`{os_any}`** — matches any known spelling of the machine's OS (e.g. on
+- **`{os_any}`**: matches any known spelling of the machine's OS (e.g. on
   `darwin`, also matches `macos` or `osx`).
-- **`{version}`** — the resolved release tag, matched with or without a
+- **`{version}`**: the resolved release tag, matched with or without a
   leading `v` (covers both `v1.2.3` tags and `1.2.3`-named assets).
 
 If no asset in the release matches the pattern, `depengine install` fails
@@ -548,7 +548,7 @@ the principal method field and inside distribution overrides, matched
 with RE2, case-insensitively and anchored by depengine as `^(?:...)`. `{version}`,
 `{arch_any}`, and `{os_any}` expand to the same escaped groups as in literal
 patterns; everything else is regex. Invalid expressions, zero matches, and
-multiple matches are all errors — never heuristics, ordering, or scoring.
+multiple matches are all errors: never heuristics, ordering, or scoring.
 The full contract lives in [`github-distributions`](specs/github-distributions.md).
 
 ---
@@ -569,7 +569,7 @@ tag     = "latest"
 
 | Field | Required | Description |
 |-------|----------|--------------|
-| `manager` | yes | `"docker"` or `"podman"` — picks which binary to drive. Not auto-detected: both can be installed on the same host at once, so guessing which one a given tool wants isn't safe. |
+| `manager` | yes | `"docker"` or `"podman"`: picks which binary to drive. Not auto-detected: both can be installed on the same host at once, so guessing which one a given tool wants isn't safe. |
 | `source` | yes | The image reference (registry/repo), without the tag. |
 | `tag` | no | Defaults to `"latest"`. |
 | `digest` | no | Immutable `sha256:<64 hex>` identity; mutually exclusive with `tag`. |
@@ -631,7 +631,7 @@ desktop = true
 | Field | Required | Description |
 |-------|----------|--------------|
 | `url` or `repo` + `asset` | yes | Exactly one artifact source. `repo` + `asset` supports `{version}`, `{arch_any}` and `{os_any}`. Latest releases, implicit or written as `release = "latest"`, are pinned in `depengine.lock`; installation then resolves the asset only within that pinned release, and a `{latest}` placeholder in a literal `url` is pinned the same way. Explicit `release` and `branch` values are left unchanged and are not pinned. |
-| `install_dir` | no | Destination directory. Defaults to `~/.local/bin` (user-scope). There is no separate `system = true` boolean — pointing this at a system path (e.g. `/usr/local/bin`) is how a system-wide install is requested, and `sudo_required` is derived from the path the same way `http` derives it from `extract_to`. |
+| `install_dir` | no | Destination directory. Defaults to `~/.local/bin` (user-scope). There is no separate `system = true` boolean: pointing this at a system path (e.g. `/usr/local/bin`) is how a system-wide install is requested, and `sudo_required` is derived from the path the same way `http` derives it from `extract_to`. |
 | `binary` | no | Final executable name. Defaults to the tool's name. |
 | `scope` | no | Portable installation scope: `"user"` (default) or `"system"`. When set, supplies platform-native install root defaults (`~/.local/share/depengine/tools/<tool>` for user scope) while the adapter creates a PATH link in `~/.local/bin`. |
 | `desktop` | no | When `true`, also writes `~/.local/share/applications/<binary>.desktop` (a minimal, valid launcher pointing at the installed binary). Always user-scope, regardless of `install_dir`. |
@@ -646,7 +646,7 @@ authenticate GitHub release API discovery. `extract_to` is intentionally not acc
 `install_dir` is the AppImage destination contract and accepting both would make
 `extract_to` appear configurable while the adapter overrides it.
 
-`Check` looks for `install_dir/<binary>` — the resolved *stable* name, not
+`Check` looks for `install_dir/<binary>`: the resolved *stable* name, not
 the downloaded filename. `Remove` deletes that file and, if `desktop` was
 set, its `.desktop` entry.
 
@@ -658,7 +658,7 @@ set, its `.desktop` entry.
 checksum, signature, retry, and cache semantics as `http`/`appimage`, then does
 the one thing neither of those can:
 hand the file to Android's own package installer via `termux-open` (from
-the `termux-api` package — needs the companion **Termux:API** app installed
+the `termux-api` package. It needs the companion **Termux:API** app installed
 too). Runs entirely inside [Termux](https://termux.dev/); see
 [`is_android`](#platform-targeting) for how to gate a candidate to it.
 
@@ -687,11 +687,11 @@ depengine-owned cache directory named `<tool>.apk`; it's never meant to end
 up on `PATH`.
 
 **What "installed" means here:** success means "handed to the Android
-package installer", not "installed" — a human still has to tap through the
+package installer", not "installed": a human still has to tap through the
 installer's prompt, asynchronously and outside depengine's process.
 `Check` can only confirm the `.apk` was downloaded and dispatched before
 (same file-existence logic as `appimage`), never that the app is actually
-present on the system — Termux has no reliable `pm list packages` without
+present on the system: Termux has no reliable `pm list packages` without
 root/adb. There is no automated `Remove`, for the same reason: deleting the
 cached `.apk` would not uninstall the app and would misleadingly suggest it
 did.
@@ -770,7 +770,7 @@ unauthenticated.
 `pkgutil --check-signature` before installation unless `allow_untrusted =
 true` explicitly opts into an untrusted package (never infer that on the
 user's behalf). Installation runs the fixed `installer -pkg … -target /`
-argv through the elevation seam — never a shell. Removal is unsupported by
+argv through the elevation seam: never a shell. Removal is unsupported by
 contract: Installer packages can run arbitrary scripts outside their
 receipt, so depengine does not claim reversible removal.
 
@@ -950,7 +950,7 @@ interpreter can be selected explicitly through `run`.
 ```toml
 zathura-pdf-mupdf = { requires = ["zathura"], pacman = "zathura-pdf-mupdf" }
 ```
-A dependency can be gated per-platform with `requires_when` — useful when a
+A dependency can be gated per-platform with `requires_when`: useful when a
 dep is only needed for some `when`-gated methods:
 
 ```toml
@@ -1089,15 +1089,15 @@ post_install = { cmd = "fc-cache -fv", when = { target_family = ["unix"] } }
 A method's `when` clause can specify **multiple platform dimensions**. The
 engine evaluates all non-empty fields against the detected system facts:
 
-- **AND between fields** — when `arch` + `libc` + `os` are specified, all three
+- **AND between fields**: when `arch` + `libc` + `os` are specified, all three
   must match.
-- **OR within a field** — `arch = ["x86_64", "aarch64"]` is satisfied by
+- **OR within a field**: `arch = ["x86_64", "aarch64"]` is satisfied by
   either.
-- **Empty fields are ignored** — a condition with only `arch` set doesn't
+- **Empty fields are ignored**: a condition with only `arch` set doesn't
   require libc matching.
 - **Nil / absent `when` always matches.**
 - **`distro_family`** is the resolved *clan* (e.g. Ubuntu → `debian`), not
-  the raw distro ID — use `distro_id` for exact-distro matching.
+  the raw distro ID: use `distro_id` for exact-distro matching.
 
 | Field | Type | Comparison | Example values |
 |-------|------|------------|-----------------|
@@ -1116,7 +1116,7 @@ engine evaluates all non-empty fields against the detected system facts:
 | `init_system` | `string[]` | Exact (case-insensitive) | `systemd`, `openrc`, `runit`, `sysvinit` |
 | `is_wsl` | `bool` | Three-state | `true` needs a positive detection; `false` needs a conclusive negative; an inconclusive probe matches neither |
 | `is_container` | `bool` | Three-state | Same rule as `is_wsl` |
-| `is_android` | `bool` | Three-state | Detected via Termux env vars. Needed because `os` reports `linux` on Termux — `os = ["android"]` never matches there |
+| `is_android` | `bool` | Three-state | Detected via Termux env vars. Needed because `os` reports `linux` on Termux: `os = ["android"]` never matches there |
 
 Version conditions compare numeric and textual runs rather than applying SemVer
 rules, because OS release identifiers are not uniformly SemVer. Numeric runs
@@ -1176,10 +1176,10 @@ matching contract is in
 ```
 
 ```toml
-# Termux-specific asset — `os = ["android"]` won't match here, use is_android.
-# The .apk's filename is a direct function of the release tag (no "v" prefix
-# mismatch — see the {version} caveat under the Android method above), so a
-# plain `url` with {latest} is enough; no `github` candidate needed.
+# Termux-specific asset: `os = ["android"]` won't match here, use is_android.
+# The .apk filename is a direct function of the release tag (there is no "v"
+# prefix mismatch; see the {version} caveat under the Android method above), so
+# a plain `url` with {latest} is enough; no `github` candidate needed.
 [tools.obsidian]
   [tools.obsidian.android]
   url  = "https://github.com/obsidianmd/obsidian-releases/releases/download/{latest}/obsidian-{latest}-android.apk"
@@ -1240,14 +1240,14 @@ Override the preference for a single tool with `method_prefer` (prefix) or
 # Try cargo first, fall back to the default order:
 myapp = { method_prefer = ["cargo"], cargo = true }
 
-# Only use these methods, in this order — no fallback:
+# Only use these methods, in this order: no fallback:
 legacy = { method_only = ["aur", "git"], aur = { pkg = "legacy" }, git = { url = "..." } }
 ```
 
 - **`method_prefer`** prepends the listed methods before the global
   `method_prefer`; methods not listed are still tried as fallbacks.
 - **`method_only`** restricts the tool to exactly these methods, in this
-  order — the global `method_prefer` is ignored for this tool.
+  order: the global `method_prefer` is ignored for this tool.
 - Both live at tool level (same level as `requires`, `tags`, `post_install`),
   not inside a method block.
 
@@ -1274,13 +1274,13 @@ Native `{arch}` and `{os}` facts expand in every eligible method-config string,
 including `repo` + `asset` methods and their paths or nested configuration.
 GitHub's `{arch_any}` and `{os_any}` tokens remain intact for asset matching.
 
-- **Unknown name** — a typo like `{archh}` isn't in the table below, so it's
+- **Unknown name**: a typo like `{archh}` isn't in the table below, so it's
   left untouched by `Expand` and flagged as `W_UNKNOWN_PLACEHOLDER`. This
   also catches typos outside the `{lowercase_snake_case}` charset, such as
-  `{Arch}`, `{ARCH}`, or `{arch-name}` — placeholder names are matched
+  `{Arch}`, `{ARCH}`, or `{arch-name}`: placeholder names are matched
   case-sensitively, so any of those are "unknown" even though `{arch}` is
   valid.
-- **Wrong owner or field** — adapter-owned tokens only have meaning in the
+- **Wrong owner or field**: adapter-owned tokens only have meaning in the
   locations shown below. In particular, asset-matching tokens in a literal
   `url` are not generic substitutions and remain unresolved.
 
@@ -1301,11 +1301,11 @@ GitHub's `{arch_any}` and `{os_any}` tokens remain intact for asset matching.
 | `{confidence}` | Native host facts | any method | `high`, `medium` |
 | `{is_wsl}` / `{is_container}` | Native host facts | any method | `true`, `false`, `unknown` |
 | `{is_android}` | Native host facts | any method | `true`, `false` |
-| `{pkg}` | Adapter-owned — substituted at install time | **`native` only** (or a manager name used directly as `kind`, e.g. `kind = "apt"`) | package name |
-| `{latest}` | Adapter-owned — resolved via GitHub API | Literal `url` in `git`, `http`, `appimage`, `android`, or `msi` | `v1.2.3` |
-| `{version}` | Adapter-owned — matched against a resolved GitHub release tag | `asset` in `github`, `http`, `appimage`, `android`, or `msi` when using `repo` + `asset` | matches `v1.2.3` or `1.2.3` |
-| `{arch_any}` | Adapter-owned — matched (not substituted) against real asset names | Same `repo` + `asset` methods, `asset` field only | matches `x86_64`/`amd64`/`x64`, etc. |
-| `{os_any}` | Adapter-owned — matched (not substituted) against real asset names | Same `repo` + `asset` methods, `asset` field only | matches `darwin`/`macos`/`osx`, etc. |
+| `{pkg}` | Adapter-owned: substituted at install time | **`native` only** (or a manager name used directly as `kind`, e.g. `kind = "apt"`) | package name |
+| `{latest}` | Adapter-owned: resolved via GitHub API | Literal `url` in `git`, `http`, `appimage`, `android`, or `msi` | `v1.2.3` |
+| `{version}` | Adapter-owned: matched against a resolved GitHub release tag | `asset` in `github`, `http`, `appimage`, `android`, or `msi` when using `repo` + `asset` | matches `v1.2.3` or `1.2.3` |
+| `{arch_any}` | Adapter-owned: matched (not substituted) against real asset names | Same `repo` + `asset` methods, `asset` field only | matches `x86_64`/`amd64`/`x64`, etc. |
+| `{os_any}` | Adapter-owned: matched (not substituted) against real asset names | Same `repo` + `asset` methods, `asset` field only | matches `darwin`/`macos`/`osx`, etc. |
 
 The native host-fact placeholders are expanded for every method kind.
 The remaining tokens are field-specific: `{pkg}` belongs to native commands,
@@ -1322,7 +1322,7 @@ fastfetch = { http = { url = "https://github.com/fastfetch-cli/fastfetch/release
 # Matching placeholders belong to repo+asset, never a literal URL:
 yq = { github = { repo = "mikefarah/yq", asset = "yq_{os_any}_{arch_any}" } }
 
-# WRONG: {pkg} on an http method is never substituted — it ships as a
+# WRONG: {pkg} on an http method is never substituted: it ships as a
 # literal "{pkg}" in the URL. {pkg} only works on a native method:
 # broken:  sometool = { http = { url = "https://example.com/{pkg}.deb" } }
 # correct: sometool = { apt = "sometool-bin" }  # native, {pkg} substituted internally

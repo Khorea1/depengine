@@ -7,6 +7,7 @@ depengine is a distro-agnostic dependency installer written in Go. Projects decl
 Primary sources of truth:
 
 - `README.md`: user-facing behavior.
+- `GLOSSARY.md`: shared domain vocabulary and term distinctions.
 - `docs/architecture.md`: package boundaries and execution flow.
 - `docs/schema-reference.md` and `docs/specs/`: schema and compatibility contracts.
 - `docs/support-boundary.md`: supported artifact/lockfile boundaries.

@@ -261,7 +261,7 @@ conditions, so a catalog layer receives candidates in host-independent order.
 - Acceptance test for the implementation: for the same tools, lookup and the
   eager path yield deep-equal candidates (modulo `TargetArch` and `TargetOS`),
   equal `MethodsHash` and equal `SourceHash`, at 1 000 and 100 000 entries.
-  The spike compared 20 tools out of generated catalogs and is easy to recreate.
+  The spike compared 20 tools out of generated catalogs and can be recreated.
 - The ADR-007 invariance test runs on catalog-sourced tools.
 - A frozen install fails when a catalog recipe's digest differs from the lock.
 - A recipe with a hook, a command-typed field or an arbitrary-code plan is

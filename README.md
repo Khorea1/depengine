@@ -603,6 +603,7 @@ exit codes (`0` success, `1` tool failure, `2` schema error, `3` runtime error).
 | [`docs/support-boundary.md`](docs/support-boundary.md) | What depengine can and cannot guarantee |
 | [`docs/security.md`](docs/security.md) | Trust, arbitrary code, checksums, credentials |
 | [`docs/compatibility.md`](docs/compatibility.md) | File-format version policy |
+| [`GLOSSARY.md`](GLOSSARY.md) | Shared domain vocabulary and term distinctions |
 | [`docs/architecture.md`](docs/architecture.md) | Internal packages and execution flow |
 | [`docs/development.md`](docs/development.md) | Where project notes and design records belong |
 | [`docs/testing.md`](docs/testing.md) | Property tests, fuzzing, security checks and reproduction |

@@ -52,7 +52,7 @@ requires_when = { unzip = { target_family = ["unix"] } }
 ```
 
 is currently exposed to the graph renderer as an ordinary `requires` edge.
-This loses the fact that the edge is guarded by host facts.
+This hides that the edge is guarded by host facts.
 
 There is also a deliberate semantic difference between:
 

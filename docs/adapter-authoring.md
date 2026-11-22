@@ -19,7 +19,7 @@ Use this checklist when adding or changing an installation adapter. It is a revi
 
 - [ ] `Observe` is read-only. It reports actual host state, not what the adapter expects to be true after an install.
 - [ ] Use `plan.Observation.Presence` deliberately: `PresenceAbsent` means the target was successfully checked and is absent; `PresenceUnknown` means evidence is insufficient; `PresenceBroken` means the target or its state is unusable; `PresencePresent` means a target exists. Probe errors are errors, not evidence of absence.
-- [ ] Populate `KnownFields` only for identity fields that the probe really observed. Leave unobserved identity dimensions unknown rather than filling them from the request or defaults.
+- [ ] Populate `KnownFields` only for identity fields that the probe observed. Leave unobserved identity dimensions unknown rather than filling them from the request or defaults.
 - [ ] Keep diagnostics useful but safe to display. See `plan.Observation`, `plan.VerificationState`, and the reconciliation path in `internal/plan/verification.go`; unknown is not an alias for absent and broken state must not be silently adopted.
 
 ## Resolution
@@ -41,7 +41,7 @@ Use this checklist when adding or changing an installation adapter. It is a revi
 - [ ] Make observation and other checks safely repeatable and read-only. Define the target identity used to recognize an already-completed operation so repeated invocation does not install a duplicate or act on a different target.
 - [ ] Keep prerequisite/source preparation within the executor's existing transactional preparation path (`internal/exec/attempt.go`, `internal/state/preparation.go`, and `internal/plan/preparation.go`). Do not implement a private journal or treat prepared state as committed installation state.
 - [ ] In state-tracked execution, preserve WAL fail-closed recovery: commit intent is persisted before adapter mutation; when the outcome is uncertain, leave it unresolved for recovery rather than rolling it back, retrying it, or reporting success. Recovery observation must determine committed, not-applied, or unresolved state. Library callers with `schemaPath` empty use best-effort preparation without a durable journal or restart recovery; do not assume the tracked-state guarantee applies there.
-- [ ] In state-tracked execution, a recovered commit confirmed by reconciliation is terminal for that candidate; do not execute the adapter again. Keep the stable candidate-intent transaction identity intact—do not key recovery on a mutable resolved release.
+- [ ] In state-tracked execution, a recovered commit confirmed by reconciliation is terminal for that candidate; do not execute the adapter again. Keep the stable candidate-intent transaction identity intact; do not key recovery on a mutable resolved release.
 
 ## Parsing and errors
 

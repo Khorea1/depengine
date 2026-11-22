@@ -398,7 +398,7 @@ implicit project catalogs. The Git checkout is a publication source, not a
 new lookup backend or a silently trusted remote registry.
 
 The public library is the source of truth for the embedded `golang` recipe;
-tests ensure the canonical digest and bytes match. `nvim` remains a public
+tests verify the canonical digest and bytes match. `nvim` remains a public
 recipe only, not a built-in dependency policy. `depengine` is neither public
 recipe data nor an embedded default: `self update` builds it from source and
 swaps the executable atomically, and the generic Git upgrade path quarantines a

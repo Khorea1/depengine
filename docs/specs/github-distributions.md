@@ -70,7 +70,7 @@ parser, validator, and JSON Schema.
    distribution before command workflows proceed, including variants that do not
    match the current host. Elevation preflight likewise specializes first, then
    considers only the selected candidate and its effective destinations.
-6. Layer merge: `distributions` is atomic — a layer redefining it replaces the
+6. Layer merge: `distributions` is atomic; a layer redefining it replaces the
    whole list (no index merge, no `when` matching). Common fields keep normal
    merge rules; distribution overrides apply only after the merge.
 7. Failure classes: ineligibility (no distribution, unsupported host) allows

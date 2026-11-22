@@ -95,7 +95,7 @@ method_prefer = ["native", "cargo", "github", "http"] # preferred prefix; defaul
 | Chocolatey exact/source/arch | `nvim = { choco = { pkg = "neovim", version = "0.10.4", source = "https://community.chocolatey.org/api/v2/", architecture = "x64", prerelease = true } }` |
 | Flatpak remote/branch/scope | `spotify = { flatpak = { pkg = "com.spotify.Client", remote = "flathub", branch = "stable", scope = "user" } }` |
 | Ecosystem bucket | `ruff = { python = true }` |
-| Full block | multiple methods + `when` + hooks — see [schema-reference.md#platform-targeting](schema-reference.md#platform-targeting) |
+| Full block | multiple methods + `when` + hooks; see [schema-reference.md#platform-targeting](schema-reference.md#platform-targeting) |
 
 Details: [schema-reference.md#naming-a-tool](schema-reference.md#naming-a-tool).
 
@@ -119,7 +119,7 @@ when = { distro_family = ["arch"] }
 
 ```toml
 myapp  = { method_prefer = ["cargo"], cargo = true }   # try cargo first, fall back
-legacy = { method_only = ["aur", "git"], aur = { pkg = "legacy" }, git = { url = "..." } }  # only these methods are tried — no native fallback
+legacy = { method_only = ["aur", "git"], aur = { pkg = "legacy" }, git = { url = "..." } }  # only these methods are tried; no native fallback
 ```
 
 Details: [schema-reference.md#per-tool-method-control](schema-reference.md#per-tool-method-control).
