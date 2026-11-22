@@ -24,6 +24,39 @@ publisher identities or certify third-party catalogs.
    origins, release selectors, checksums and platform coverage. Recalculate
    the canonical digest and describe compatibility changes for consumers.
 
+### Aqua-backed recipes via mise
+
+For a CLI distributed by the [Aqua registry](https://github.com/aquaproj/aqua-registry),
+prefer delegating release-asset/platform selection to the existing mise `aqua`
+backend when that matches the project's security requirements. This avoids
+maintaining a parallel matrix of hard-coded URLs and checksums:
+
+```sh
+# Works offline, prints a declarative recipe for review:
+depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --version v14.1.1
+# Consult mise's current registry, resolve one concrete version and write a new recipe:
+depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --latest --output recipes/ripgrep.toml
+# Periodically inspect updates; no recipe is modified:
+depengine catalog check-updates --catalog "$(pwd)/recipes" --json
+```
+
+`--latest` requires mise (and possibly network); pass `--version` to scaffold
+offline. `catalog new` does not verify that the publisher or package exists,
+that a platform is supported, or that an install works. It never overwrites a
+file: generate to stdout, review, then merge desired changes yourself. Run the
+normal static audit and preview before contributing. `check-updates` reports
+exact-string differences from `mise latest`; it does not infer semver equality,
+mutate catalogs, or upgrade tools. Query failures are reported as unknown.
+
+**Trust boundary:** depengine does not parse or authenticate the Aqua registry
+or reproduce its checksum/signature logic. It delegates those operations to
+mise, according to the installed mise version, registry selection and
+verification settings. An exact `version` and recipe digest do **not** lock
+Aqua registry content, downloaded bytes or dependencies in `depengine.lock`.
+Do not claim a frozen, verified artifact without separate evidence. Avoid
+silently replacing checksum-pinned HTTP methods with an Aqua method during
+curation; review the changed trust policy and platform coverage explicitly.
+
 ## Audit before submitting or using
 
 Run from a checkout of **any** recipe repository (official or independent):

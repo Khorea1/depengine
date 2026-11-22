@@ -99,6 +99,25 @@ Examples:
 | `--json` | local | `false` | shorthand for --format=json |
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 
+## `depengine catalog check-updates [flags]`
+
+Check only recipes explicitly using the Aqua backend through mise latest. Never modify recipes or install tools; failed queries are reported, not interpreted as missing versions.
+
+Examples:
+
+```sh
+  depengine catalog check-updates --catalog "$(pwd)/recipes"
+  depengine catalog check-updates --catalog "$(pwd)/recipes" --json
+```
+
+| Flag | Scope | Default | Description |
+|---|---|---|---|
+| `--catalog <stringArray>` | local | `[]` | path to a recipe catalog root (repeatable; default: platform config dir/depengine/catalog) |
+| `--format <string>` | local | `text` | output format: text or json |
+| `-h, --help` | local | `false` | help for check-updates |
+| `--json` | local | `false` | shorthand for --format=json |
+| `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
+
 ## `depengine catalog list [flags]`
 
 List reachable recipes in configured roots, with the first occurrence of each name winning. Validate recipes without probing the host or changing files.
@@ -118,6 +137,25 @@ Examples:
 | `-h, --help` | local | `false` | help for list |
 | `--json` | local | `false` | shorthand for --format=json |
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
+
+## `depengine catalog new <name> [flags]`
+
+Scaffold a declarative recipe for mise's Aqua backend. Without --output, print TOML for review. --latest queries the version through mise and pins it in the recipe; never installs tools or changes global mise configuration.
+
+Examples:
+
+```sh
+  depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --version 14.1.1
+  depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --latest --output recipes/ripgrep.toml
+```
+
+| Flag | Scope | Default | Description |
+|---|---|---|---|
+| `--from <string>` | local | `` | Aqua registry package: aqua:owner/repo |
+| `-h, --help` | local | `false` | help for new |
+| `--latest` | local | `false` | query mise latest and record the resulting concrete version |
+| `--output <string>` | local | `` | new <name>.toml path; never overwrite an existing file |
+| `--version <string>` | local | `` | exact publisher version to record in the recipe |
 
 ## `depengine check <tool> [flags]`
 

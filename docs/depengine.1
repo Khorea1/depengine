@@ -61,6 +61,15 @@ Examples:
   depengine catalog audit \-\-catalog "$(pwd)/recipes" \-\-json
 .fi
 .TP
+.B "depengine catalog check\-updates [flags]"
+Check only recipes explicitly using the Aqua backend through mise latest. Never modify recipes or install tools; failed queries are reported, not interpreted as missing versions.
+.PP
+Examples:
+.nf
+  depengine catalog check\-updates \-\-catalog "$(pwd)/recipes"
+  depengine catalog check\-updates \-\-catalog "$(pwd)/recipes" \-\-json
+.fi
+.TP
 .B "depengine catalog list [flags]"
 List reachable recipes in configured roots, with the first occurrence of each name winning. Validate recipes without probing the host or changing files.
 .PP
@@ -69,6 +78,15 @@ Examples:
   depengine catalog list
   depengine catalog list \-\-catalog "$(pwd)/recipes"
   depengine catalog list \-\-json
+.fi
+.TP
+.B "depengine catalog new <name> [flags]"
+Scaffold a declarative recipe for mise's Aqua backend. Without \-\-output, print TOML for review. \-\-latest queries the version through mise and pins it in the recipe; never installs tools or changes global mise configuration.
+.PP
+Examples:
+.nf
+  depengine catalog new ripgrep \-\-from aqua:BurntSushi/ripgrep \-\-version 14.1.1
+  depengine catalog new ripgrep \-\-from aqua:BurntSushi/ripgrep \-\-latest \-\-output recipes/ripgrep.toml
 .fi
 .TP
 .B "depengine check <tool> [flags]"
@@ -385,6 +403,22 @@ shorthand for \-\-format=json Scope: local. Default: false.
 .TP
 .B "\-\-no\-catalog"
 disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
+.SS "depengine catalog check\-updates flags"
+.TP
+.B "\-\-catalog <stringArray>"
+path to a recipe catalog root (repeatable; default: platform config dir/depengine/catalog) Scope: local. Default: [].
+.TP
+.B "\-\-format <string>"
+output format: text or json Scope: local. Default: text.
+.TP
+.B "\-h, \-\-help"
+help for check\-updates Scope: local. Default: false.
+.TP
+.B "\-\-json"
+shorthand for \-\-format=json Scope: local. Default: false.
+.TP
+.B "\-\-no\-catalog"
+disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
 .SS "depengine catalog list flags"
 .TP
 .B "\-\-catalog <stringArray>"
@@ -401,6 +435,22 @@ shorthand for \-\-format=json Scope: local. Default: false.
 .TP
 .B "\-\-no\-catalog"
 disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
+.SS "depengine catalog new flags"
+.TP
+.B "\-\-from <string>"
+Aqua registry package: aqua:owner/repo Scope: local. Default: .
+.TP
+.B "\-h, \-\-help"
+help for new Scope: local. Default: false.
+.TP
+.B "\-\-latest"
+query mise latest and record the resulting concrete version Scope: local. Default: false.
+.TP
+.B "\-\-output <string>"
+new <name>.toml path; never overwrite an existing file Scope: local. Default: .
+.TP
+.B "\-\-version <string>"
+exact publisher version to record in the recipe Scope: local. Default: .
 .SS "depengine check flags"
 .TP
 .B "\-\-catalog <stringArray>"

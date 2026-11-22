@@ -130,12 +130,11 @@ func installAsdf(ctx context.Context, rn run.Runner, pkg, version string) error 
 	return run.CheckResult(rn.Run(ctx, "asdf", "set", "--home", pkg, version), "asdf: set --home")
 }
 
+// installMise installs the requested version without mutating the operator's
+// global mise.toml. A depengine schema is install intent, not mise activation
+// configuration; callers may activate the installed tool with mise exec/use.
 func installMise(ctx context.Context, rn run.Runner, pkg, version string) error {
-	spec := pkg + "@" + version
-	if err := run.CheckResult(rn.Run(ctx, "mise", "install", spec), "mise: install"); err != nil {
-		return err
-	}
-	return run.CheckResult(rn.Run(ctx, "mise", "use", "-g", spec), "mise: global set")
+	return run.CheckResult(rn.Run(ctx, "mise", "install", pkg+"@"+version), "mise: install")
 }
 
 func asdfPluginListed(stdout []byte, pkg string) bool {

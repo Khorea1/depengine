@@ -43,8 +43,17 @@ tool versions in the shell, and it does not build its own package universe.
 The overlap is smaller than the shared vocabulary suggests.
 
 depengine can run `asdf` through either the `asdf` or the `mise` binary when
-present. A project can keep using one of them for version-managed runtimes
-while depengine installs the rest of its tool set.
+present. For an explicit `asdf.backend = "aqua"`, mise reads the Aqua registry,
+chooses supported release artifacts and applies its configured verification
+policy. `depengine catalog new --from aqua:owner/repo` scaffolds this declaration
+without duplicating Aqua's metadata format; `catalog check-updates` queries
+versions through mise. depengine still owns candidate selection and tracked
+state, not shell activation: `mise install` does not run `mise use -g`.
+
+This composition is not a substitute for an immutable Aqua registry/asset lock
+inside depengine: only recipe content is pinned by the catalog digest. Keep
+artifact trust and registry selection in the operator's mise configuration,
+and use mise's own activation mechanism to run the installed tools.
 
 Homebrew is a native method. `brew` goes through depengine's package-manager
 registry with the same fallback and state model as any other native manager; it
