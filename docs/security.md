@@ -10,6 +10,7 @@ Hooks and build commands execute arbitrary code. String commands use a shell;
 still has the permissions of the depengine process.
 
 Execution paths marked as arbitrary code require the explicit permission gate.
+depengine stops before running them unless you pass `--allow-arbitrary-code`.
 
 `--dry-run` does not run install adapters or hooks and does not write state,
 lockfiles, package-source changes, or cache entries. Planning may still perform
@@ -42,7 +43,7 @@ and is exactly as trusted as that directory.
 
 A catalog recipe is declarative, not automatically safe. `depengine import`
 rejects lifecycle hooks, command-typed fields and plans that require arbitrary
-code (using the same predicate as the execution gate). It additionally rejects
+code (using the same predicate as the execution gate). It also rejects
 `secret_ref`, `checksum_secret_ref`, `signature_secret_ref` and credential
 references on declared package sources. Shared recipes cannot select an
 operator's environment credentials or silently forward them to a publisher.

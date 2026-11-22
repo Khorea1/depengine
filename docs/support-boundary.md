@@ -1,55 +1,82 @@
 # Support boundaries
 
 depengine can describe many ways to install a tool, but those methods do not
-all provide the same reproducibility or lifecycle guarantees.
+all provide the same reproducibility or lifecycle guarantees. This page lists
+what each kind of method can and cannot promise.
+
+## Short version
+
+- A method accepts only the fields its adapter can carry through planning and
+  execution.
+- A lock pins only what its format and the method can represent. A native
+  package name or a presence-only check is not a version pin.
+- Checksums cover the downloaded artifact. An archive checksum does not prove
+  the bytes of each extracted file.
+- depengine records what it installed, but it does not arbitrate conflicting
+  installs across projects.
+- Hooks, build commands, and vendor installers are arbitrary code with limited
+  observation and removal semantics.
 
 ## What depengine checks
 
-A method only accepts fields it knows how to carry through planning and
-execution. For example, a `version`, `scope`, `registry`, `channel`, revision,
-or digest is rejected when the adapter cannot honor it.
+A method rejects fields it cannot honor. For example, a `version`, `scope`,
+`registry`, `channel`, revision, or digest is rejected when the adapter cannot
+carry it through planning and execution.
 
 Package-manager and ecosystem adapters use their native concepts. File and
-archive adapters track concrete paths, checksums, and entrypoints so depengine
+archive adapters track concrete paths, checksums, and entrypoints, so depengine
 can tell what it owns and remove it safely.
 
-For HTTP and GitHub **raw file** installations with a literal checksum and a
-known destination (`extract_to` or a scoped placement), the observation path
-now hashes the installed file against the **resolved artifact checksum** before
-reporting it present. A mismatch is `broken` and prevents `already` from
-rewriting the global state; if the file location is only inferred from `PATH`,
-a pinned raw payload is `unknown` rather than assumed satisfied. Without a
-literal checksum, presence-only behavior is retained. An `*:auto` checksum
-is not a stable installed-file pin until concrete resolution supplies one.
-Archive checksums apply to the downloaded archive, **not** to an extracted
-binary: presence and the archive ownership marker alone cannot prove the
-original archive's bytes or per-project ownership. These checks do not
-implement a cross-project claim ledger, prove the publisher's identity, or
-serialize independent schemas mutating the same physical resource.
+### Raw files
+
+For HTTP and GitHub raw-file installs with a literal checksum and a known
+destination (`extract_to` or a scoped placement), `Observe` hashes the installed
+file against the resolved artifact checksum before reporting it present. A
+mismatch is `broken`; depengine will not report `already` or rewrite the global
+state. If the file location is only inferred from `PATH`, a pinned raw payload
+is `unknown`, not assumed satisfied.
+
+Without a literal checksum, observation stays presence-only. A checksum written
+as `<algo>:auto` is not a stable installed-file pin until concrete resolution
+supplies a value.
+
+### Archives
+
+An archive checksum applies to the downloaded archive, not to an extracted
+binary. Presence plus the archive ownership marker cannot prove the original
+archive's bytes or per-project ownership. These checks do not implement a
+cross-project claim ledger, prove the publisher's identity, or serialize
+independent schemas that mutate the same physical resource.
+
+### Missing, broken, and unknown targets
 
 For HTTP methods with a known file destination, `Observe` distinguishes a
 missing target (`absent`) from an inaccessible or uninspectable target
-(`unknown`). A dangling or unresolvable symlink occupying the final target is
-`broken`, not `absent`. This applies even when the artifact has no literal
-checksum. These results prevent an unsafe install fallback but do not provide
-physical ownership evidence; archive entrypoints and PATH-only methods still
-have their own, less complete observation boundaries.
+(`unknown`). A dangling or unresolvable symlink at the final target is `broken`,
+not `absent`. This applies even without a literal checksum. These results stop
+an unsafe install fallback, but they are not physical ownership evidence.
+Archive entrypoints and PATH-only methods have their own, less complete
+observation boundaries.
+
+### Ecosystem package names
 
 The npm, pnpm, Bun, and Yarn adapters accept scoped registry package names. They
-also accept npm alias specs such as `omp@npm:@oh-my-pi/pi-coding-agent`; install
-keeps the alias spec, while presence, exact-version checks, and removal use the
-local alias name (`omp`) reported by the package manager.
+also accept npm alias specs such as `omp@npm:@oh-my-pi/pi-coding-agent`. Install
+keeps the alias spec; presence, exact-version checks, and removal use the local
+alias name (`omp`) reported by the package manager.
+
+### Hooks and installer scripts
 
 Hooks, build commands, opaque vendor installers, and similar escape hatches are
 less observable. depengine cannot infer complete ownership, rollback behavior,
 or desired state from an arbitrary command.
 
 Installer scripts are outside the managed method model. `http` and `github`
-download payloads but never execute them, so a `.sh`, `.ps1`, `.bat`, or
-similar installer-script URL is rejected before planning. Declare a native
-package or the underlying managed artifact instead. Running such a script from
-a hook remains possible only with the explicit arbitrary-code authorization,
-but it provides no observation or removal semantics.
+download payloads but never execute them, so a `.sh`, `.ps1`, `.bat`, or similar
+installer-script URL is rejected before planning. Declare a native package or
+the underlying managed artifact instead. A hook can still run such a script with
+explicit arbitrary-code authorization, but that path provides no observation or
+removal semantics.
 
 ## Reproducibility
 
@@ -221,7 +248,7 @@ Legacy lock v1 covers each selector class as follows:
 | `sdkman` or `asdf` version | No | The lock records no resolved version. |
 | Selectorless kinds (`cask`, `mas`, `aur`, `apm`, `vscode`, ...) | No | There is no selector for the lock to pin. |
 | Artifact method with no `checksum` | No | Downloaded content is unpinned. |
-| Explicit literal selector (`release`, `branch`, `version`, `rev`, or `digest`) | No — fixed by the schema | The same literal value is requested on every run, so the lock adds no constraint of its own. It also records nothing about where a mutable request such as a git `branch` or an exact package `version` resolved. |
+| Explicit literal selector (`release`, `branch`, `version`, `rev`, or `digest`) | No; fixed by the schema | The same literal value is requested on every run, so the lock adds no constraint of its own. It also records nothing about where a mutable request such as a git `branch` or an exact package `version` resolved. |
 | Candidate host package sources (`sources = [...]`) | Declaration identity plus Git-backed source revision preflight | Lock v1 hashes source `kind`/`name`/credential-free `url` and an optional Brew/Scoop `revision`; frozen validation rejects declaration drift. A declared revision is compared with the local source HEAD at preflight. For a locked Brew tap revision, Homebrew auto-update is disabled on that package-install child process. This does not pin tap formula content, dependencies, or artifacts, and does not prevent a concurrent external `brew update`; PPA/COPR publication state and signing-key trust remain unpinned. |
 
 For Debian, Mint, and Termux native installs, package observation proves only
@@ -244,31 +271,35 @@ closed rather than treating the package as absent. Other package managers retain
 their own observation contracts until independently evidenced.
 
 For the legacy lock v1 subset, `depengine install --frozen-lockfile` fails
-closed when the lockfile is missing, unreadable, or written for an unsupported
-lock version; when a tool's method identity is absent from the lock — the tool
-was added to the schema after the lock was written; when the stored method
-kind/label ordering no longer matches the schema; or when a required supported
-pin is missing. Required pins currently include repo-backed latest GitHub
-releases, `{latest}` URL templates, implicit local-artifact digests, resolved
-`*:auto` checksums, concrete commits for direct-Git or Cargo-Git branch/tag
-selectors, immutable digests for mutable container tags, and concrete versions
-for plain unversioned npm, pnpm, and Yarn Classic packages. Candidate host
-sources additionally require their stored source-identity hash to be present and to match the schema. Frozen mode
-does not perform checksum TOFU to
-create a missing auto-checksum pin. Remote `*:auto` checksums are materialized
-by a normal non-frozen install; `depengine update` alone does not download the
-remote payload needed to compute that digest.
+closed when:
+
+- the lockfile is missing, unreadable, or written for an unsupported version;
+- a tool's method identity is absent from the lock, for example because the
+  tool was added after the lock was written;
+- the stored method kind and label order no longer match the schema;
+- a required supported pin is missing.
+
+Required pins currently include repo-backed latest GitHub releases, `{latest}`
+URL templates, implicit local-artifact digests, resolved `*:auto` checksums,
+concrete commits for direct-Git or Cargo-Git branch/tag selectors, immutable
+digests for mutable container tags, and concrete versions for plain unversioned
+npm, pnpm, and Yarn Classic packages. Candidate host sources also require their
+stored source-identity hash to be present and match the schema.
+
+Frozen mode does not perform checksum TOFU to create a missing auto-checksum
+pin. Remote `*:auto` checksums are materialized by a normal non-frozen install;
+`depengine update` alone does not download the remote payload needed to compute
+that digest.
 
 Frozen validation follows the effective install closure after
 `--only`/`--skip`/`--profile` filtering. Dependencies pulled into that
 closure are still validated, while deliberately omitted tools do not make a
 partial/profile install fail frozen validation.
 
-`depengine update` is the operation that accepts changed method or package-source
-identity. It
-re-resolves the lockable selectors for every tool in scope — the whole schema,
-or only tools matching `--profile` — and refreshes those pins and their stored
-identity hashes. Pins the fresh resolution cannot recompute, such as an
+`depengine update` accepts a changed method or package-source identity. It
+re-resolves the lockable selectors for every tool in scope, either the whole
+schema or only tools matching `--profile`, and refreshes those pins and their
+stored identity hashes. Pins the fresh resolution cannot recompute, such as an
 already-materialized `*:auto` checksum, are carried over from the existing
 lock instead of being dropped, as are the pins and identities of tools
 excluded by `--profile`, provided the existing lock is readable. A `--profile`

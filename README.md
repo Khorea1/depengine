@@ -10,19 +10,17 @@
   <img src="https://img.shields.io/badge/go-1.27-blue" alt="Go 1.27">
 </p>
 
-depengine reads a `schema.toml`, chooses an install method available on the
-current machine, and tries the configured fallbacks until one works. It can use
-native package managers, language package managers, GitHub releases, direct
-downloads, Git builds, Flatpak, and other adapters.
+depengine reads a `schema.toml`, chooses an install method that works on the
+current machine, and falls back to the next configured method when one fails.
+It can use native package managers, language package managers, GitHub releases,
+direct downloads, Git builds, Flatpak, and other adapters.
 
-It ships as a single Go executable with no separately installed depengine
-runtime. Release builds use `CGO_ENABLED=0`, so Linux artifacts do not acquire
-libc dependencies through cgo; platform binaries still use the operating
-system's normal kernel/system interfaces. Host detection is native Go on every
-supported platform: depengine reads standard OS metadata directly and, when
-useful, runs narrowly scoped read-only probes such as `uname`, `sw_vers`,
-`ldd`/`getconf`, or `cmd.exe` through the shared runner boundary. A POSIX shell
-is not required for host detection.
+It ships as one Go executable, with no separate depengine runtime. Linux has the
+most coverage; macOS and Windows run the main test suite in CI, and Windows
+supports winget, Scoop, Chocolatey, file locking, and state handling. See
+[Platform notes](#platform-notes) for build and host-detection details.
+
+New here? Jump to [Quick start](#quick-start).
 
 ```sh
 depengine init --add "zsh,bat,nvim,ruff"
@@ -31,23 +29,20 @@ depengine install
 depengine status
 ```
 
-Linux has the broadest integration coverage. macOS and Windows run the Go test
-suite on native CI runners. Windows supports winget, Scoop, Chocolatey, file
-locking, and state handling, but its package-manager lifecycle coverage is
-still lighter than Linux.
-
 ## Installing depengine
 
-Use the artifacts published on the project's [GitHub Releases
-page](https://github.com/Khorea1/depengine/releases). Release tags produce
-platform archives plus supported native package artifacts, a SHA-256 checksum
-file, and keyless cosign material. Install the matching artifact for your
-platform and place `depengine` on `PATH`. Building from a source checkout with
-the pinned Go toolchain is also supported.
+Pick the path that matches what you have:
 
-For an initial **source** installation on Linux or macOS (without an existing
-`depengine` executable), download and inspect the repository's standalone
-bootstrap script, then run it with Git and a compatible Go toolchain installed:
+- **Published release (recommended):** download the archive for your platform
+  from [GitHub Releases](https://github.com/Khorea1/depengine/releases), verify
+  the checksum, and put `depengine` on `PATH`.
+- **Source bootstrap (Linux/macOS):** use the standalone script below when you
+  have Git and Go but no depengine binary yet.
+- **Build from a checkout:** run `go build -o depengine .` with the pinned Go
+  toolchain.
+
+Release tags also publish native package artifacts and keyless cosign material.
+The bootstrap path is intentionally separate because it needs Git and Go:
 
 ```sh
 curl -fsSLo ./install-source.sh \
@@ -56,44 +51,43 @@ sh ./install-source.sh --bin-dir "$HOME/.local/bin"
 # Optionally choose a specific tag or commit with --ref.
 ```
 
-The script clones a temporary checkout, builds using the checkout's `go.mod`,
-checks that the result starts, and stages a new executable in the destination
-directory before an atomic rename. Build/clone failures leave the existing
-executable in place. It does **not** register the bootstrap in depengine's
-managed state; use `depengine self update` afterwards for atomic Unix upgrades.
-Windows replacement remains manual. Put the chosen destination on `PATH`; avoid
-running unreviewed remote scripts as root.
+The script clones a temporary checkout, builds with that checkout's `go.mod`,
+checks that the result starts, and stages the new executable before an atomic
+rename. A failed clone or build leaves the current executable in place. The
+bootstrap is not recorded in depengine state; use `depengine self update` for
+later Unix upgrades. On Windows, replace the executable manually. Put the
+destination on `PATH`, and avoid running unreviewed remote scripts as root.
 
-Version-suffixed module installation such as
-`go install github.com/Khorea1/depengine@vX.Y.Z` is **not** a supported
-distribution path. The main module intentionally contains `replace` directives
-for transitive `gopkg.in` sources, and the Go tool rejects `go install
-pkg@version` when the providing module contains `replace` directives. Use a
-published release artifact or build from a checkout instead.
+`go install github.com/Khorea1/depengine@vX.Y.Z` is not supported. The main
+module contains `replace` directives, and the Go tool rejects versioned
+installs for modules that use them. Use a release artifact, the bootstrap
+script, or a local checkout instead.
 
-After bootstrapping, update the executable from source with the built-in
-self-update path:
+### Update depengine
+
+After the first install, rebuild and replace the running executable from source
+with:
 
 ```sh
 depengine self update          # rebuild from upstream and swap atomically
 depengine self update --check  # exit 1 when the running revision is behind
 ```
 
-`self update` is driven by its own project-schema recipe. The binary embeds
-that recipe and [`recipes/depengine.toml.example`](recipes/depengine.toml.example)
-is its public, inspectable copy. The command resolves the source and revision,
-expands `{version}` in the recipe's build command, clones and builds in a
-temporary directory, verifies that the result answers `version`, and then
-replaces the running executable with a same-directory atomic rename. A failed
-clone or build leaves the previous executable untouched. It requires `git` and
-a Go toolchain, and it refuses to replace a running executable on Windows. Use
-`--ref` to pin a branch, tag, or commit, `--bin-dir` to choose the destination,
-`--repo` to build from a fork, and `--recipe <path>` to load a different
-single-tool git recipe. It does not write project state or a lockfile; run
-`depengine update` afterwards if a project pins the binary.
+`self update` uses its own project-schema recipe. The binary embeds the recipe,
+and [`recipes/depengine.toml.example`](recipes/depengine.toml.example) is the
+public copy. The command resolves the source and revision, runs the recipe's
+build command, checks that the new binary answers `version`, and then replaces
+the running executable. A failed clone or build leaves the old executable
+alone. It needs Git and Go, and it refuses to replace a running executable on
+Windows.
 
-The same recipe is usable as a normal project-schema fragment when a project
-must track the binary:
+Use `--ref` to pin a branch, tag, or commit; `--bin-dir` to choose the
+destination; `--repo` to build from a fork; and `--recipe <path>` to load a
+different single-tool Git recipe. It does not write project state or a
+lockfile. Run `depengine update` afterwards if the project pins the binary.
+
+When a project must track the binary, the same recipe works as a schema
+fragment:
 
 ```toml
 schema_version = 1
@@ -120,22 +114,18 @@ artifact or the bootstrap script instead.
 
 ## Quick start
 
-Create a project schema:
+Create `schema.toml` in the project root. Start with one tool:
 
 ```toml
 schema_version = 1
 
 [tools]
-simple = ["zsh", "bat", "kitty"]
-
-# Native package names may vary by package manager.
-fd = { apt = "fd-find" }
-
-# Ecosystem buckets expand to several compatible methods.
-ruff = { python = true }
+simple = ["bat"]
 ```
 
-Then validate and install it:
+`simple` declares a tool using its name as the native package name. If a
+manager uses a different name, use an explicit override; [Add more tools](#add-more-tools)
+shows one. Then validate, install, and check what depengine recorded:
 
 ```sh
 depengine validate
@@ -143,24 +133,45 @@ depengine install
 depengine status
 ```
 
+`validate` exits 0 when the file is valid. `install` exits 0 on success, and
+`status` lists the tools depengine recorded, so it is the quickest way to confirm
+what happened.
+
 Commit `schema.toml` with the project. Other contributors can run
-`depengine install` after cloning the repository and get the same declared tool
-set, using the methods available on their machine.
+`depengine install` after cloning and get the same declared tools, using the
+methods available on their machine.
+
+### Add more tools
+
+Native package names often differ by distro, and some tools are easier to get
+from a language package manager. Add those details to the same table:
+
+```toml
+[tools]
+# Native package names may vary by package manager.
+fd = { apt = "fd-find" }
+
+# An ecosystem bucket expands to several compatible methods.
+ruff = { python = true }
+```
+
+If an install fails, run `depengine doctor` first. It reports the host, the
+configuration layers, and the available managers without changing anything.
+The [troubleshooting guide](docs/troubleshooting.md) maps common messages to
+fixes.
 
 For conditions, hooks, dependencies, archives, GitHub assets, checksums, and
 every supported method, see the [`schema.toml` reference](docs/schema-reference.md).
 
 ## Schema, manifest, and catalog
 
-depengine merges project, personal manifest and catalog layers. The binary
-ships a small read-only fallback for `golang` only. Community recipes, including
+A project starts with `schema.toml`. Two optional layers can add or override
+tools: a personal manifest for your machine, and a catalog of reusable recipes.
+The binary embeds only one recipe, `golang`. Community recipes, including
 Neovim, live in the Git-versioned [`recipes/`](recipes/) directory and require
-explicit import or `--catalog` selection. The complete collection is in
-[`recipes/`](recipes/): one importable TOML per tool, indexed in
-[`recipes/README.md`](recipes/README.md). The library covers the portable method
-families (`native`, `aur`, `cargo`, `go`, `npm`/`pnpm`/`bun`, `pipx`/`uv`,
-`gem`, `composer`, `flatpak`, `snap`, `appimage`, `github` and `http`), and every
-recipe avoids duplicate method entries.
+an explicit import or `--catalog` selection. The collection is indexed in
+[`recipes/README.md`](recipes/README.md) and covers every portable method
+family without duplicate method entries.
 
 ```toml
 schema_version = 1
@@ -186,29 +197,30 @@ depengine can merge these layers:
 | `recipes/*.toml` | Public Git-versioned recipe library (opt-in, importable) | Yes |
 | Binary-embedded fallback catalog | Only `golang` (no automatic Neovim recipe) | Shipped with binary |
 
-Project values win when layers set the same field; the personal manifest
+Project values win when layers set the same field, and the personal manifest
 overrides catalog recipes. By default, tools that exist only in the personal
 manifest are ignored. Set `[manifest] allow_new_tools = true` in the manifest
 if you want them added to a project run.
 
-Project schemas use `[tools]`; personal manifests and catalog recipes use
-`[packages]` (a catalog recipe declares exactly one package and uses
-`recipe_version = 1`). Catalog recipes are consulted only for tools the project
-schema declares and for their transitive `requires`.
+Project schemas use `[tools]`. Personal manifests and catalog recipes use
+`[packages]`; a catalog recipe declares exactly one package and uses
+`recipe_version = 1`. depengine consults catalog recipes only for tools the
+project declares and for their transitive `requires`.
 
-The catalog defaults to `$XDG_CONFIG_HOME/depengine/catalog` on Linux,
+The catalog lives under `$XDG_CONFIG_HOME/depengine/catalog` on Linux,
 `~/Library/Application Support/depengine/catalog` on macOS, and
 `%AppData%\depengine\catalog` on Windows. Use `--catalog` (repeatable) or
-`DEPENGINE_CATALOG` to replace the filesystem roots; the embedded fallback
-still participates. Use `--no-catalog` to disable both. Lock v2 pins each
-catalog recipe's content digest, so
-`--frozen-lockfile` fails when a recipe changes; catalog-sourced tools require
-a v2 lock, written by a whole-schema `depengine update`.
+`DEPENGINE_CATALOG` to replace those roots; the embedded fallback still
+participates. Use `--no-catalog` to disable both.
+
+Lock v2 pins each catalog recipe's content digest. `--frozen-lockfile` fails
+when a pinned recipe changes, and catalog-sourced tools require a v2 lock
+written by a whole-schema `depengine update`.
 
 `depengine import <recipe.toml>` validates a recipe before writing it into the
-first catalog root. It rejects hooks, command-typed fields and plans that
-require arbitrary code, requires a checksum for downloaded artifacts, and flags
-`sha256:auto` as trust-on-first-use. The preview shows the recipe digest that a
+first catalog root. It rejects hooks, command-typed fields, and plans that
+require arbitrary code; it also requires a checksum for downloaded artifacts
+and marks `sha256:auto` as trust-on-first-use. The preview shows the digest a
 v2 lock will pin. Import does not verify the recipe's origin.
 
 The repository publishes a [versioned recipe library](recipes/README.md). From
@@ -221,14 +233,15 @@ depengine import recipes/nvim.toml
 depengine validate --catalog "$(pwd)/recipes"
 ```
 
-The Git directory is **not** an automatic catalog source. An import copies a
+The Git directory is not an automatic catalog source. An import copies a
 reviewed file into the user catalog; `--catalog` selects a directory explicitly.
-Neovim is deliberately not embedded and has to be opted into this way. A
-`[tools.nvim]` declaration without an imported/personal recipe uses only its
-project/manifest methods and ordinary native inference, not a hidden embedded
-recipe. Git recipe updates require an explicit re-import or working-tree update.
-Self-management uses `depengine self update` and its own project-schema recipe
-rather than a catalog recipe because source builds are executable and catalog
+Neovim is not embedded, so it must be opted into this way. A `[tools.nvim]`
+declaration without an imported or personal recipe uses only its project and
+manifest methods plus normal native inference, not a hidden recipe. Recipe
+updates require an explicit re-import or a working-tree update.
+
+Self-management uses `depengine self update` with its own project-schema recipe
+instead of a catalog recipe, because source builds execute code and catalog
 recipes stay declarative.
 
 See [manifest merge rules](docs/schema-reference.md#manifest-merge-rules) and
@@ -284,29 +297,37 @@ to Homebrew; MacPorts is an explicit alternative with examples in the
 
 ## Lockfile and dry run
 
-Lock paths are **per schema**, even when several schemas share a directory.
-`schema.toml` continues to use `depengine.lock`; an alternate name such as
-`desktop.toml` uses `desktop.toml.lock`. The mapping depends only on the schema
-filename, not how many schemas happen to be present. `update`, `install`,
-`upgrade`, `status`, `audit`, `doctor` and `sbom` use the same default rule; pass
-`--lock path/to/custom.lock` to select an explicit path on those commands.
-The SBOM uses the schema recorded in state when no `--lock` is supplied.
+A lockfile records how depengine resolved each tool, so another machine can
+replay the same choices. It is optional for a normal install, but
+`--frozen-lockfile` and offline bundles need one.
 
-**Migration:** If you previously used `depengine.toml` or `depends.toml` with
-`depengine.lock`, check which schema generated that lock. Move it to the
-corresponding `<filename>.lock` only when its provenance is known; otherwise
-regenerate with `depengine update --schema <filename>`. Frozen installs **do not
-fall back** to a neighboring legacy lock. When renaming a schema, move its lock
-explicitly or regenerate it. Symlink aliases are treated as separately named
-schema paths unless the same explicit `--lock` is selected. Lockfile isolation
-does **not** arbitrate conflicting global installs. Concurrent `update` and
-non-dry-run `install` operations using the **same lock path** are serialized for
-the full read/resolve/write operation via an OS file lock. A persistent hidden
-sidecar `.<lockfile-name>.depengine-txn` is created alongside that lock; leave it
-in place (and add `.*.depengine-txn` to your Git ignore rules if desired).
-Crashes release the OS lock, while a second invocation may wait for an active
-long-running installation. Separate lock paths are independent, and this does
-not protect global package state across different projects.
+### Lock path
+
+Lock paths are per schema, even when several schemas share a directory.
+`schema.toml` uses `depengine.lock`; an alternate name such as `desktop.toml`
+uses `desktop.toml.lock`. The mapping depends only on the schema filename, not
+on how many schemas are present. `update`, `install`, `upgrade`, `status`,
+`audit`, `doctor`, and `sbom` use the same default; pass
+`--lock path/to/custom.lock` to choose an explicit path. The SBOM uses the
+schema recorded in state when no `--lock` is supplied.
+
+If an older project used `depengine.toml` or `depends.toml`, check which schema
+generated `depengine.lock` before moving it. Rename it to the matching
+`<filename>.lock` only when that provenance is known; otherwise regenerate it
+with `depengine update --schema <filename>`. Frozen installs do not fall back to
+a neighboring legacy lock. When you rename a schema, move its lock explicitly or
+regenerate it. Symlink aliases count as separately named schemas unless they
+share the same explicit `--lock`.
+
+Lockfile isolation does not arbitrate conflicting global installs. Concurrent
+`update` and non-dry-run `install` operations that use the same lock path are
+serialized for the full read/resolve/write operation by an OS file lock. A
+hidden sidecar, `.<lockfile-name>.depengine-txn`, is created next to the lock.
+Leave it in place; add `.*.depengine-txn` to your Git ignore rules if you want it
+ignored. A crash releases the OS lock, and a second invocation may wait for an
+active installation. Separate lock paths are independent.
+
+### What gets pinned
 
 `depengine.lock` v2 stores the immutable projection of each selected resolved
 install plan. `depengine update` fails instead of writing a partial lock when a
@@ -337,8 +358,10 @@ depengine update
 depengine install --frozen-lockfile
 ```
 
+### Dry run
+
 `depengine install --dry-run` plans the operation without running install
-adapters or hooks and without writing state, lock data, package-source changes,
+adapters or hooks. It does not write state, lock data, package-source changes,
 or download-cache entries. Planning may still perform read-only probes and
 network resolution.
 
@@ -425,6 +448,16 @@ completion and validation for `schema.toml`. For Taplo in VS Code:
   "taplo.schema.url": "https://raw.githubusercontent.com/Khorea1/depengine/master/schema/depengine.schema.json"
 }
 ```
+
+## Platform notes
+
+Release builds use `CGO_ENABLED=0`, so Linux artifacts do not link libc through
+cgo. They still use the operating system's normal kernel and system interfaces.
+
+Host detection is native Go on every supported platform. depengine reads
+standard OS metadata directly and may run narrow read-only probes such as
+`uname`, `sw_vers`, `ldd`/`getconf`, or `cmd.exe` through the shared runner. A
+POSIX shell is not required for host detection.
 
 ## Environment variables
 

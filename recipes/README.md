@@ -50,30 +50,39 @@ code (`git` with `build`), reference operator-local files (`local`) or a
 machine-specific image (`container`) belong in a project schema or personal
 manifest, never in a shared declarative recipe.
 
-From a checkout of this repository, inspect the recipe and preview before
-importing it into your user catalog:
+## Using a recipe
+
+A project still declares the tool in `schema.toml`, for example `[tools.nvim]`.
+Then choose one of these paths.
+
+### Import into your user catalog
+
+Inspect the recipe, preview the import, then write it:
 
 ```sh
 depengine import recipes/nvim.toml --dry-run
 depengine import recipes/nvim.toml
 ```
 
-The original bytes are copied to your user catalog; future Git updates are
-**not automatically applied**. To use the entire checked-out directory without
-copying files, pass its **absolute** path when invoking a project command:
+The original bytes are copied to your user catalog. Future Git updates are not
+applied automatically; re-import or update the file to pick them up.
+
+### Use the checkout directly
+
+To use the whole checked-out directory without copying files, pass its absolute
+path when you run a project command:
 
 ```sh
 depengine validate --catalog "$(pwd)/recipes"
 depengine install --catalog "$(pwd)/recipes"
 ```
 
-A project still declares tools in `schema.toml`, e.g. `[tools.nvim]`.
-`--catalog` replaces the default filesystem catalog roots for that invocation
-and only looks up project-requested names (and `requires` dependencies). It
-does not implicitly trust or import files. Use a pinned Git checkout when
-reproducibility matters. `depengine import --expected-digest` can also verify a
-digest obtained independently from a trusted source. The v2 lockfile records
-canonical recipe digests and detects later changes.
+`--catalog` replaces the default filesystem catalog roots for that invocation.
+It only looks up project-requested names and their `requires` dependencies; it
+does not trust or import files implicitly. Use a pinned Git checkout when
+reproducibility matters. `depengine import --expected-digest` can verify a
+digest obtained from a trusted source, and the v2 lockfile records recipe
+digests so later changes are detected.
 
 Release-artifact recipes pin a literal SHA-256 and an explicit release tag.
 When bumping one, update the tag, every asset URL/pattern and every checksum
