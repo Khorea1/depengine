@@ -1,0 +1,15 @@
+# Syntactically based on metapac's documented configuration, NOT executed.
+# The two hosts select distinct group files and enable backend sets.
+enabled_backends = []
+hostname_groups_enabled = true
+
+[hostname_enabled_backends]
+arch-box = ["arch", "cargo"]
+debian-box = ["apt"]
+
+[hostname_groups]
+arch-box = ["arch-group.toml"]
+debian-box = ["debian-group.toml"]
+
+[cargo]
+binstall = false
