@@ -111,12 +111,17 @@ func assertDeclarativeRecipePolicy(t *testing.T, name string, tool *config.Tool)
 	kinds := make(map[string]bool, len(tool.Methods))
 	for _, method := range tool.Methods {
 		kinds[method.Kind] = true
-		if checksum, ok := method.Config["checksum"].(string); ok && strings.HasSuffix(checksum, ":auto") {
+		// Go release metadata is the one reviewed exception to literal
+		// digests in curated recipes: resolution pins the publisher's
+		// concrete per-artifact SHA-256 before a lock or install can use it.
+		goRelease := method.Kind == "http" && method.Config["version_source"] == "go-json" &&
+			method.Config["checksum"] == "sha256:auto" && method.Config["checksum_file_format"] == "json"
+		if checksum, ok := method.Config["checksum"].(string); ok && strings.HasSuffix(checksum, ":auto") && !goRelease {
 			t.Fatalf("%s/%s uses a mutable %q checksum; shared recipes require a literal hash", name, method.Kind, checksum)
 		}
 		if method.Kind == "http" || method.Kind == "github" {
 			checksum, _ := method.Config["checksum"].(string)
-			if !literalSHA256.MatchString(checksum) {
+			if !literalSHA256.MatchString(checksum) && !goRelease {
 				t.Fatalf("%s/%s downloads an artifact without a literal sha256 checksum", name, method.Kind)
 			}
 		}

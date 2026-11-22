@@ -141,7 +141,7 @@ var artifactFields = map[string]Field{
 	"branch":               {Type: String, NonEmpty: true, Effects: EffectResolve},
 	"checksum":             {Type: String, Effects: EffectValidate | EffectExecute},
 	"checksum_url":         {Type: String, Effects: EffectValidate | EffectExecute},
-	"checksum_file_format": {Type: String, Enum: []string{"sha256sum", "bsd", "raw"}, Effects: EffectValidate | EffectExecute},
+	"checksum_file_format": {Type: String, Enum: []string{"sha256sum", "bsd", "raw", "json"}, Effects: EffectValidate | EffectExecute},
 	"signature_url":        {Type: String, Effects: EffectValidate | EffectExecute},
 	"signing_key":          {Type: String, Effects: EffectValidate | EffectExecute},
 }
@@ -415,7 +415,11 @@ var Contracts = finalizeContracts([]Contract{
 		"scope":               artifactScopeField["scope"],
 		"secret_ref":          {Type: SecretRef, Effects: EffectResolve | EffectExecute},
 	}), Requires: map[string][]string{"signature_url": {"signing_key"}}, SourceAlternatives: [][]string{{"repo", "asset"}}, Artifact: githubArtifactContract, Checksum: remoteChecksumContract, MutuallyExclusive: [][]string{{"release", "branch"}}, CanRemove: true, DistributableFields: []string{"asset", "checksum", "checksum_url", "checksum_file_format", "signature_url", "binary", "entrypoints", "strip_components", "extract_to"}},
-	{Kind: "http", DefaultOrder: 36, Capabilities: CapabilityScope, Scopes: artifactScopeContract, Fields: fields(downloadFields, map[string]Field{"portable_executable": {Type: Boolean, Effects: EffectValidate | EffectExecute | EffectVerify}}, artifactScopeField, httpBearerSecretFields), Requires: httpDownloadRequirements, SourceAlternatives: artifactSourceAlternatives, CanRemove: true, Artifact: downloadArtifactContract, Checksum: remoteChecksumContract},
+	{Kind: "http", DefaultOrder: 36, Capabilities: CapabilityScope | CapabilityExactVersion | CapabilityVersionConstraint, Scopes: artifactScopeContract, Fields: fields(downloadFields, map[string]Field{
+		"portable_executable": {Type: Boolean, Effects: EffectValidate | EffectExecute | EffectVerify},
+		"version":             {Type: String, NonEmpty: true, Effects: EffectResolve},
+		"version_source":      {Type: String, Enum: []string{"go-json"}, Effects: EffectResolve},
+	}, artifactScopeField, httpBearerSecretFields), Requires: httpDownloadRequirements, SourceAlternatives: artifactSourceAlternatives, CanRemove: true, Artifact: downloadArtifactContract, Checksum: remoteChecksumContract},
 	{Kind: "deb", Capabilities: CapabilityArbitraryCode | CapabilityExactVersion | CapabilityArchitecture, Fields: fields(artifactFields, pkgField, httpBearerSecretFields, map[string]Field{"version": {Type: String, NonEmpty: true, Effects: EffectResolve | EffectExecute | EffectVerify}, "architecture": {Type: String, NonEmpty: true, Effects: EffectResolve | EffectExecute | EffectVerify}}), Requires: httpDownloadRequirements, SourceAlternatives: artifactSourceAlternatives, Artifact: debArtifactContract, Checksum: remoteChecksumContract, MutuallyExclusive: [][]string{{"url", "repo"}, {"release", "branch"}}, CanRemove: true},
 	{Kind: "msi", DefaultOrder: 37, Fields: fields(artifactFields, httpBearerSecretFields, map[string]Field{
 		"product_name": {Type: String, Required: true, NonEmpty: true, Effects: EffectVerify | EffectExecute},

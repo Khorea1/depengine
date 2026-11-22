@@ -47,7 +47,13 @@ func applyVersionIdentity(identity *plan.ResolvedIdentity, cfg map[string]any, c
 		identity.Channel = snapTrackingChannel(intent.Channel)
 	}
 	if intent.Mode == plan.VersionExact {
-		identity.Version = intent.Value
+		// Go release labels (go1.27 versus the conventional 1.27.0)
+		// must be established by publisher metadata, not by the selector.
+		// Leaving this unknown also lets frozen locks compare the requested
+		// intent without incorrectly rejecting the canonical release label.
+		if !(contract.Kind == "http" && stringValue(cfg, "version_source") == "go-json") {
+			identity.Version = intent.Value
+		}
 	}
 	if intent.Mode == plan.VersionDigest {
 		identity.Digest = intent.Value

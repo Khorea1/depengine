@@ -1,7 +1,9 @@
 recipe_version = 1
 
-# Native packages and a checksum-pinned Go distribution from the dotfiles.
-# Other HTTP platforms are omitted until their checksums are verified.
+# Native packages and version-aware Go distributions. Publisher metadata from
+# go.dev supplies a per-version, per-platform SHA-256 before installation.
+# For a specific version or release line, override version in schema.toml and
+# select the HTTP method: method_only = ["http"].
 [packages.golang]
 method_only = ["native", "aur", "http"]
 
@@ -14,8 +16,12 @@ when = { distro_family = ["arch"] }
 
 [packages.golang.http-linux-x64]
 kind = "http"
-url = "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz"
-checksum = "sha256:7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
+url = "https://go.dev/dl/go{version}.linux-amd64.tar.gz"
+version_source = "go-json"
+version = "latest"
+checksum = "sha256:auto"
+checksum_url = "https://go.dev/dl/?mode=json&include=all"
+checksum_file_format = "json"
 scope = "user"
 strip_components = 1
 entrypoints = { go = "bin/go", gofmt = "bin/gofmt" }

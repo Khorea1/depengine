@@ -463,3 +463,43 @@ signing_key = "ABCD1234"
 		t.Fatalf("ParseProjectSchema() = %v, want accepted auto-checksum sidecars", err)
 	}
 }
+
+func TestHTTPGoVersionSourceValidation(t *testing.T) {
+	base := `schema_version = 1
+[tools.golang.http]
+url = "https://go.dev/dl/go{version}.linux-amd64.tar.gz"
+version_source = "go-json"
+version = "1.27"
+checksum = "sha256:auto"
+checksum_url = "https://go.dev/dl/?mode=json&include=all"
+checksum_file_format = "json"
+`
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"valid stable line", base, ""},
+		{"valid latest", strings.Replace(base, `version = "1.27"`, `version = "latest"`, 1), ""},
+		{"valid exact", strings.Replace(base, `version = "1.27"`, `version = "1.27.0"`, 1), ""},
+		{"reject prerelease", strings.Replace(base, `version = "1.27"`, `version = "1.28rc1"`, 1), "requires latest"},
+		{"reject prefixed version", strings.Replace(base, `version = "1.27"`, `version = "go1.27.4"`, 1), "requires latest"},
+		{"reject wrong checksum format", strings.Replace(base, `checksum_file_format = "json"`, `checksum_file_format = "raw"`, 1), "requires checksum"},
+		{"reject missing version placeholder", strings.Replace(base, "go{version}.linux", "go1.27.linux", 1), "requires {version}"},
+		{"reject no version", strings.Replace(base, `version = "1.27"`+"\n", "", 1), "requires version"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "schema.toml")
+			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := ParseProjectSchema(path, nil)
+			if tc.want == "" && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("error %v, wanted %q", err, tc.want)
+			}
+		})
+	}
+}

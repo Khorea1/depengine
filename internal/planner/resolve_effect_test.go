@@ -50,6 +50,8 @@ var resolveEffectExclusions = map[string]resolveEffectExclusion{
 	"git.url":              {"consumed by the git adapter at clone time", "internal/git/adapter.go"},
 	"native.pkg_overrides": {"resolved from host clan by the native adapter", "internal/exec/native_adapter.go"},
 	"asdf.backend":         {"resolved at runtime into the immutable source identity", "internal/ecosystem/TestAsdfAdapterMiseBackendResolveIdentity"},
+	"http.version_source":  {"selects publisher metadata resolver at runtime", "internal/httpdownload/TestGoVersionMetadataResolvePlan"},
+	"http.version":         {"selects a concrete Go release from publisher metadata at runtime", "internal/httpdownload/TestGoVersionMetadataResolvePlan"},
 }
 
 func TestResolveEffectFieldsMoveStaticIntent(t *testing.T) {
