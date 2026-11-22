@@ -475,7 +475,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -849,7 +850,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -1174,7 +1176,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -2591,7 +2594,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -2818,7 +2822,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -3303,7 +3308,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -3881,7 +3887,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -4198,7 +4205,7 @@
               }
             }
           ],
-          "description": "An HTTP artifact that is downloaded, checked, and extracted. Method capabilities: scope, source-mutation, check, remove, immutable-lock. immutable-lock means a pinnable identity exists; depengine.lock currently pins latest-release references, checksums, local digests, mutable Git branch/tag commits (including cargo --git sources), container tag digests, and versions of plain unversioned npm, pnpm, and Yarn Classic packages.",
+          "description": "An HTTP artifact that is downloaded, checked, and extracted. Method capabilities: exact-version, scope, version-constraint, source-mutation, check, remove, upgrade, immutable-lock. immutable-lock means a pinnable identity exists; depengine.lock currently pins latest-release references, checksums, local digests, mutable Git branch/tag commits (including cargo --git sources), container tag digests, and versions of plain unversioned npm, pnpm, and Yarn Classic packages.",
           "oneOf": [
             {
               "not": {
@@ -4260,7 +4267,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -4378,6 +4386,16 @@
             },
             "url": {
               "minLength": 1,
+              "type": "string"
+            },
+            "version": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "version_source": {
+              "enum": [
+                "go-json"
+              ],
               "type": "string"
             },
             "when": {
@@ -4629,7 +4647,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -4931,7 +4950,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -5155,7 +5175,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -7882,7 +7903,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -8171,7 +8193,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -8498,7 +8521,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -9773,7 +9797,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -9998,7 +10023,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -10222,7 +10248,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -10808,7 +10835,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -11129,7 +11157,7 @@
               }
             }
           ],
-          "description": "An HTTP artifact that is downloaded, checked, and extracted. Method capabilities: scope, source-mutation, check, remove, immutable-lock. immutable-lock means a pinnable identity exists; depengine.lock currently pins latest-release references, checksums, local digests, mutable Git branch/tag commits (including cargo --git sources), container tag digests, and versions of plain unversioned npm, pnpm, and Yarn Classic packages.",
+          "description": "An HTTP artifact that is downloaded, checked, and extracted. Method capabilities: exact-version, scope, version-constraint, source-mutation, check, remove, upgrade, immutable-lock. immutable-lock means a pinnable identity exists; depengine.lock currently pins latest-release references, checksums, local digests, mutable Git branch/tag commits (including cargo --git sources), container tag digests, and versions of plain unversioned npm, pnpm, and Yarn Classic packages.",
           "oneOf": [
             {
               "not": {
@@ -11191,7 +11219,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -11306,6 +11335,16 @@
             },
             "url": {
               "minLength": 1,
+              "type": "string"
+            },
+            "version": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "version_source": {
+              "enum": [
+                "go-json"
+              ],
               "type": "string"
             },
             "when": {
@@ -11558,7 +11597,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -11864,7 +11904,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },
@@ -12088,7 +12129,8 @@
               "enum": [
                 "sha256sum",
                 "bsd",
-                "raw"
+                "raw",
+                "json"
               ],
               "type": "string"
             },

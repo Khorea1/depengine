@@ -97,7 +97,13 @@ func resolveDownloadPlan(ctx context.Context, rn run.Runner, mc *config.MethodCa
 	if intent == nil {
 		return nil, nil
 	}
-	resolvedURL, version, err := ResolveArtifactDetails(ctx, mc, rn)
+	var resolvedURL, version, resolvedChecksum string
+	var err error
+	if mc != nil && stringConfig(mc, "version_source") == "go-json" {
+		resolvedURL, version, resolvedChecksum, err = resolveGoVersionedArtifact(ctx, rn, mc)
+	} else {
+		resolvedURL, version, err = ResolveArtifactDetails(ctx, mc, rn)
+	}
 	if err != nil {
 		return intent, err
 	}
@@ -120,6 +126,9 @@ func resolveDownloadPlan(ctx context.Context, rn run.Runner, mc *config.MethodCa
 		resolved.Artifacts = []plan.Artifact{artifact}
 	} else {
 		resolved.Artifacts[0].URL = resolvedURL
+	}
+	if resolvedChecksum != "" {
+		resolved.Artifacts[0].Checksum = resolvedChecksum
 	}
 	return &resolved, nil
 }
@@ -301,6 +310,18 @@ func (a *HTTPAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.T
 // Install downloads a file from URL, optionally verifies its checksum,
 // and extracts it based on file type.
 func (a *HTTPAdapter) Install(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
+	if mc != nil && stringConfig(mc, "version_source") == "go-json" {
+		name := "go"
+		if tool != nil {
+			name = tool.Name
+		}
+		intent := plan.New(name, mc.Kind, !mc.Inferred)
+		resolved, err := resolveDownloadPlan(ctx, rn, mc, &intent)
+		if err != nil {
+			return err
+		}
+		return a.InstallResolved(ctx, rn, tool, mc, resolved)
+	}
 	resolvedURL, err := ResolveArtifact(ctx, mc, rn)
 	if err != nil {
 		return fmt.Errorf("http: resolve artifact: %w", err)
@@ -602,7 +623,7 @@ func resolvedFileName(resolvedURL, ext string) string {
 type checksumConfig struct {
 	algorithm string // "sha256", "md5", "sha1", "sha512"
 	url       string // explicit checksum URL from checksum_url config
-	format    string // "sha256sum", "bsd", or "raw" from checksum_file_format config
+	format    string // "sha256sum", "bsd", "raw", or "json" from checksum_file_format config
 }
 
 // extractChecksumConfig extracts checksum-related config from a checksum string
@@ -758,6 +779,8 @@ func (a *HTTPAdapter) fetchChecksumFromURL(ctx context.Context, rn run.Runner, c
 
 	var checksums map[string]string
 	switch cc.format {
+	case "json":
+		return ParseChecksumJSON(f, wantName, cc.algorithm)
 	case "bsd":
 		checksums, err = ParseChecksumFileBSDExtended(f)
 	case "sha256sum":

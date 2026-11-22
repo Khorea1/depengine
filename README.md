@@ -263,8 +263,10 @@ schema_version = 1
 golang = {}
 ```
 
-The Go recipe includes native/AUR candidates and a checksum-pinned Linux amd64
-archive. The depengine executable is **not** a catalog recipe: catalog recipes
+The Go recipe includes native/AUR candidates and a Linux amd64 archive with
+a Go-release JSON version selector and publisher SHA-256, resolved to an exact
+artifact before installation. Set `method_only = ["http"]` and override the
+HTTP candidate `version` to request a particular Go release or stable line. The depengine executable is **not** a catalog recipe: catalog recipes
 must stay declarative, and `import`/lookup reject command fields such as
 `build`. Use [`depengine self update`](#installing-depengine), which consumes
 its own embedded recipe (public copy:

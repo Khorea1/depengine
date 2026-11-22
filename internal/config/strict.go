@@ -356,6 +356,9 @@ func validateMethodValue(raw any, path, declaredKind string, errs *[]string) {
 		if known {
 			validateRequiredMethodFields(v, path, contract, errs)
 			validateArtifactChoice(v, path, contract, errs)
+			if contract.Kind == "http" {
+				validateHTTPVersionSource(v, path, errs)
+			}
 			for _, group := range contract.MutuallyExclusive {
 				present := 0
 				for _, key := range group {
@@ -971,4 +974,40 @@ func sortedMapKeys(m map[string]any) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+var goVersionSelectorPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+(?:\.[0-9]+)?$`)
+
+// validateHTTPVersionSource binds version selectors to the single supported
+// metadata provider. A version on an ordinary HTTP URL is not an enforceable
+// request: without an index depengine cannot prove it is the requested build.
+func validateHTTPVersionSource(v map[string]any, path string, errs *[]string) {
+	source, hasSource := v["version_source"].(string)
+	_, hasVersion := v["version"]
+	if !hasSource {
+		if hasVersion {
+			*errs = append(*errs, path+".version: requires version_source")
+		}
+		return
+	}
+	if source != "go-json" {
+		return
+	} // enum validation reports unknown values
+	version, _ := v["version"].(string)
+	if version == "" {
+		*errs = append(*errs, path+".version_source: requires version")
+	} else if version != "latest" && !goVersionSelectorPattern.MatchString(version) {
+		*errs = append(*errs, path+".version: go-json requires latest, major.minor, or major.minor.patch")
+	}
+	if v["checksum"] != "sha256:auto" || v["checksum_file_format"] != "json" {
+		*errs = append(*errs, path+".version_source: requires checksum = \"sha256:auto\" and checksum_file_format = \"json\"")
+	}
+	checksumURL, _ := v["checksum_url"].(string)
+	if checksumURL == "" {
+		*errs = append(*errs, path+".version_source: requires checksum_url (Go release metadata)")
+	}
+	artifactURL, _ := v["url"].(string)
+	if !strings.Contains(artifactURL, "{version}") || strings.Contains(artifactURL, "{latest}") {
+		*errs = append(*errs, path+".url: go-json version source requires {version} placeholder (not {latest})")
+	}
 }

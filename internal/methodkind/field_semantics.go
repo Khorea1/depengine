@@ -39,6 +39,7 @@ var fieldSemantics = map[string]FieldSemantic{
 	"checksum":             SemanticIntegrity,
 	"checksum_file_format": SemanticIntegrity,
 	"checksum_url":         SemanticIntegrity,
+	"version_source":       SemanticSourceIdentity,
 	"confinement":          SemanticPolicy,
 	"depth":                SemanticPolicy,
 	"desktop":              SemanticPlacement,

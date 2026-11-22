@@ -42,6 +42,10 @@ func ResolveArtifact(ctx context.Context, mc *config.MethodCandidate, rn run.Run
 // ResolveArtifactDetails resolves the concrete artifact URL and, when the
 // resolution source exposes one, the release/version tag used to select it.
 func ResolveArtifactDetails(ctx context.Context, mc *config.MethodCandidate, rn run.Runner) (string, string, error) {
+	if mc != nil && stringConfig(mc, "version_source") == "go-json" {
+		resolved, version, _, err := resolveGoVersionedArtifact(ctx, rn, mc)
+		return resolved, version, err
+	}
 	ref := artifactRef(mc)
 	if ref.URL != "" {
 		if ref.Repo != "" || ref.Asset != "" || ref.AssetRegex != "" {

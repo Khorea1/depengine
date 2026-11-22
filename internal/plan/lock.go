@@ -147,7 +147,7 @@ func (a LockedArtifact) validate() error {
 		}
 	}
 	switch a.ChecksumFileFormat {
-	case "", "sha256sum", "bsd", "raw":
+	case "", "sha256sum", "bsd", "raw", "json":
 	default:
 		return fmt.Errorf("unsupported checksum file format %q", a.ChecksumFileFormat)
 	}

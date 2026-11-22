@@ -324,6 +324,37 @@ when authenticated GitHub release API resolution is required.
 > integrity check at all.** Treat that the same as any other
 > arbitrary-code-execution risk in the schema.
 >
+For a JSON checksum source (`checksum_file_format = "json"`), depengine traverses
+nested JSON objects/arrays, matching a **unique** object with `filename` equal
+to the downloaded artifact's exact filename and a field matching the declared
+hash algorithm (for example `sha256`). Missing, duplicated, malformed or
+incorrect-length hashes fail closed. JSON checksum metadata is not itself a
+signature; when obtained over HTTPS, integrity is anchored in the publisher
+endpoint and its TLS trust unless a detached signature is configured.
+
+For example, the curated `golang` recipe uses publisher metadata, so users
+can select a version without editing download URLs or checksums:
+
+```toml
+schema_version = 1
+[tools.golang]
+method_only = ["http"]  # choose the version-aware archive rather than native packages
+[tools.golang.http-linux-x64]
+kind = "http"
+version = "1.27"  # latest stable patch in 1.27; also accepts "latest" or "1.27.4"
+```
+
+Version resolution reads the configured official-style Go JSON index, selects
+only stable releases, matches the versioned artifact filename, and captures the
+exact SHA-256 into the resolved plan. The v2 lock stores that concrete URL,
+version and hash; frozen installation uses the stored plan rather than
+re-querying the moving index. Other publishers can already use JSON checksum
+metadata with `filename` and algorithm-named digest fields, but a generic
+version-index vocabulary is not yet implemented. A checksum discovered at
+resolution remains dependent on the source's trustworthiness (HTTPS/TOFU),
+not a publisher signature or independently authenticated digest. Go's version source is an
+explicit provider; it must not be silently applied to other tools.
+
 For Debian package compatibility and target rules, see the dedicated [`deb` method](#debian-packages-install-and-track-a-deb). Generic HTTP downloads do not install or remove `.deb` packages.
 
 | Field | Required | Description |
@@ -334,7 +365,9 @@ For Debian package compatibility and target rules, see the dedicated [`deb` meth
 | `checksum` | no | `"sha256:<hex>"`, `"md5:<hex>"`, `"sha1:<hex>"`, `"sha512:<hex>"`, or `"<algo>:auto"` |
 | `checksum_url` | no | Explicit URL for the checksum file (overrides auto patterns); requires `checksum = "<algo>:auto"` |
 | `checksum_secret_ref` | no | Typed Bearer credential reference used only for the explicitly configured `checksum_url` |
-| `checksum_file_format` | no | `"sha256sum"` (default), `"bsd"`, or `"raw"`; requires `checksum = "<algo>:auto"` |
+| `checksum_file_format` | no | `"sha256sum"` (default), `"bsd"`, `"raw"`, or `"json"`; requires `checksum = "<algo>:auto"` |
+| `version_source` | no | HTTP only: `"go-json"` selects official-style Go release JSON to resolve a version and its artifact SHA-256 before installing. Requires `version`, `url` with `{version}`, `checksum = "sha256:auto"`, `checksum_url`, and `checksum_file_format = "json"`. |
+| `version` | no | With HTTP `version_source = "go-json"`: `"latest"` (newest stable), `"1.27"` (newest stable patch in that Go line), or `"1.27.4"` (exact release). Otherwise unsupported on HTTP. |
 | `signature_url` | no | GPG detached signature URL for verifying the checksum file; requires `checksum = "<algo>:auto"` and `signing_key` |
 | `signature_secret_ref` | no | Typed Bearer credential reference used only for `signature_url` |
 | `signing_key` | no | Required with `signature_url`; the GPG key URL or fingerprint pins the expected signer and is checked in an isolated keyring |
@@ -1392,8 +1425,10 @@ as `builtin (embedded, present)`.
 
 The binary fallback remains deliberately small:
 
-- `golang`: native aliases, Arch AUR, and Go 1.27.4 Linux amd64 with a pinned
-  SHA-256. Other HTTP variants remain manifest-local until hashes are verified.
+- `golang`: native aliases, Arch AUR, and Linux amd64 HTTP resolved from
+  official Go release metadata with a concrete SHA-256. The HTTP version
+  selector defaults to the latest stable Go release; other HTTP variants are
+  not included until tested.
 
 `recipes/depengine.toml.example` is a project-schema fragment, not a catalog
 recipe. Catalog recipes reject command fields such as `build`, so a source

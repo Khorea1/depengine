@@ -13,7 +13,7 @@ recipe is opt-in: import it into your user catalog or pass this checkout with
 
 | Recipe | Declared methods |
 |---|---|
-| [`golang.toml`](golang.toml) | Native managers, AUR, and checksum-pinned Linux amd64 HTTP |
+| [`golang.toml`](golang.toml) | Native managers, AUR, and version-resolved Go Linux amd64 HTTP with publisher SHA-256 |
 | [`nvim.toml`](nvim.toml) | Native managers, AUR, Flatpak, Snap, and checksum-pinned AppImage/GitHub archives |
 | [`br.toml`](br.toml) | Publisher Homebrew tap |
 | [`bun-runtime.toml`](bun-runtime.toml) | npm, pnpm |
