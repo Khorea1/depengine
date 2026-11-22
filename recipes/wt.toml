@@ -1,0 +1,16 @@
+recipe_version = 1
+
+# Worktrunk's shell integration is an optional, explicit user setup step.
+[packages.wt]
+method_only = ["native", "aur", "cargo"]
+
+[packages.wt.native]
+pkg_overrides = { brew = "worktrunk", winget = "max-sixty.worktrunk" }
+when = { os = ["darwin", "windows"] }
+
+[packages.wt.aur]
+pkg = "worktrunk-bin"
+when = { distro_family = ["arch"] }
+
+[packages.wt.cargo]
+pkg = "worktrunk"

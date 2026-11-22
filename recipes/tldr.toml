@@ -1,0 +1,11 @@
+recipe_version = 1
+
+# The command is `tldr`; the packaged implementation is tealdeer.
+[packages.tldr]
+method_only = ["native", "cargo"]
+
+[packages.tldr.native]
+pkg = "tealdeer"
+
+[packages.tldr.cargo]
+pkg = "tealdeer"
