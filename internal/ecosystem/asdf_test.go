@@ -185,8 +185,8 @@ func TestMiseInstallHonorsConfiguredVersion(t *testing.T) {
 	if install == nil || len(install.Args) != 2 || install.Args[1] != "nodejs@18.20.4" {
 		t.Fatalf("expected 'mise install nodejs@18.20.4', got %v", install)
 	}
-	if use == nil || len(use.Args) != 3 || use.Args[1] != "-g" || use.Args[2] != "nodejs@18.20.4" {
-		t.Fatalf("expected 'mise use -g nodejs@18.20.4', got %v", use)
+	if use != nil {
+		t.Fatalf("mise install must not modify global activation: %v", use)
 	}
 }
 

@@ -246,7 +246,7 @@ Legacy lock v1 covers each selector class as follows:
 | Container `tag` (including implicit `latest`) | Yes | Lock v1 stores the requested tag plus the immutable OCI manifest digest resolved through the registry API. Install, status probes, and removal reuse the digest; frozen mode rejects a missing pin or tag drift. |
 | Snap channel or track | No | The lock records no resolved snap revision. |
 | Flatpak `branch` | No | The lock records no resolved commit on that branch. |
-| `sdkman` or `asdf` version | No | The lock records no resolved version. |
+| `sdkman` or `asdf` version (including mise's `aqua` backend) | No | The lock records no resolved version, Aqua registry snapshot, artifact digest or verification policy. An exact version in the recipe fixes only the requested version string; mise selects and verifies the artifact according to its configured registry. |
 | Selectorless kinds (`cask`, `mas`, `aur`, `apm`, `vscode`, ...) | No | There is no selector for the lock to pin. |
 | Artifact method with no `checksum` | No | Downloaded content is unpinned. |
 | Explicit literal selector (`release`, `branch`, `version`, `rev`, or `digest`) | No; fixed by the schema | The same literal value is requested on every run, so the lock adds no constraint of its own. It also records nothing about where a mutable request such as a git `branch` or an exact package `version` resolved. |

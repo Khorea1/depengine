@@ -82,7 +82,7 @@ func TestAsdfAdapterMiseBackendLifecycle(t *testing.T) {
 	if err := a.Remove(context.Background(), runner, tool, mc); err != nil {
 		t.Fatal(err)
 	}
-	want := [][]string{{"mise", "install", "github:can1357/oh-my-pi@1.2.3"}, {"mise", "use", "-g", "github:can1357/oh-my-pi@1.2.3"}, {"mise", "ls", "github:can1357/oh-my-pi", "--installed", "--json"}, {"mise", "ls", "github:can1357/oh-my-pi", "--installed", "--json"}, {"mise", "ls", "github:can1357/oh-my-pi", "--installed", "--json"}, {"mise", "uninstall", "github:can1357/oh-my-pi@1.2.3"}}
+	want := [][]string{{"mise", "install", "github:can1357/oh-my-pi@1.2.3"}, {"mise", "ls", "github:can1357/oh-my-pi", "--installed", "--json"}, {"mise", "ls", "github:can1357/oh-my-pi", "--installed", "--json"}, {"mise", "ls", "github:can1357/oh-my-pi", "--installed", "--json"}, {"mise", "uninstall", "github:can1357/oh-my-pi@1.2.3"}}
 	if !reflect.DeepEqual(runner.calls, want) {
 		t.Fatalf("mise calls = %#v, want %#v", runner.calls, want)
 	}
@@ -153,7 +153,7 @@ func TestAsdfAdapterV2InstallsMise(t *testing.T) {
 	if err := a.InstallResolved(context.Background(), runner, tool, mc, resolved); err != nil {
 		t.Fatal(err)
 	}
-	want := []run.FakeCall{{Name: "which", Args: []string{"asdf"}}, {Name: "which", Args: []string{"mise"}}, {Name: "mise", Args: []string{"install", "nodejs@20.1.0"}}, {Name: "mise", Args: []string{"use", "-g", "nodejs@20.1.0"}}}
+	want := []run.FakeCall{{Name: "which", Args: []string{"asdf"}}, {Name: "which", Args: []string{"mise"}}, {Name: "mise", Args: []string{"install", "nodejs@20.1.0"}}}
 	if !reflect.DeepEqual(runner.Calls, want) {
 		t.Fatalf("calls = %#v, want %#v", runner.Calls, want)
 	}

@@ -319,6 +319,31 @@ depengine import recipes/nvim.toml
 depengine validate --catalog "$(pwd)/recipes"
 ```
 
+For tools published in the [Aqua registry](https://github.com/aquaproj/aqua-registry),
+use mise's `aqua` backend without copying release URLs, platform templates or
+checksums into depengine TOML. A local `mise` executable is required to **install**
+such a recipe; the scaffold itself is offline with an explicit version:
+
+```sh
+# Print a reviewable recipe; no files or package-manager settings are changed:
+depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --version v14.1.1
+# Resolve the current version via mise, then write a NEW file (never overwrite):
+depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --latest --output recipes/ripgrep.toml
+# Find differing versions in all Aqua-backed catalog recipes without installing:
+depengine catalog check-updates --catalog "$(pwd)/recipes" --json
+```
+
+`--latest` and `check-updates` query mise's configured Aqua registry and may
+access the network; neither upgrades packages or rewrites existing recipes.
+The generated TOML selects `asdf` with `backend = "aqua"`, so depengine remains
+responsible for method selection and state while mise owns artifact discovery
+and any checksum/provenance verification its registry entry enables. depengine
+runs `mise install`, **not** `mise use -g`; to activate a tool in a shell use
+mise's own project configuration or `mise exec`. A pinned version in the recipe
+is **not** a depengine lock pin for the mise artifact, registry revision,
+transitive dependencies or verification policy; review the source and see
+[support boundaries](docs/support-boundary.md).
+
 Run `depengine catalog audit --catalog "$(pwd)/recipes"` before publishing or
 adopting a catalog directory. It validates all local TOML recipes (including
 shadowed ones) without executing methods or contacting upstreams. See the
@@ -349,6 +374,8 @@ behavior.
 | `depengine import <recipe.toml>` | Validate and add a recipe to the catalog |
 | `depengine catalog list` | List effective catalog recipes and their sources |
 | `depengine catalog audit` | Audit all local catalog recipes, including shadowed files |
+| `depengine catalog new` | Scaffold a reviewable Aqua-backed recipe, optionally consulting mise for the latest version |
+| `depengine catalog check-updates` | Compare Aqua-backed recipes with upstream version metadata without installing |
 | `depengine validate` | Validate configuration without installing |
 | `depengine install` | Install declared tools |
 | `depengine check <tool>` | Check one tool |

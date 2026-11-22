@@ -452,6 +452,11 @@ func importCandidateOrigins(method *config.MethodCandidate) []string {
 	}
 	// These fields select other package registries, remotes or sources. Some
 	// carry URLs while others contain only an external manager's source name.
+	if method.Kind == "asdf" && configString(method.Config, "backend") == "aqua" {
+		if pkg := configString(method.Config, "pkg"); pkg != "" {
+			add("aqua:" + pkg)
+		}
+	}
 	for _, key := range []string{"source", "registry", "remote", "bucket", "index", "index_url", "git", "backend"} {
 		if value := configString(method.Config, key); value != "" {
 			add(key + " @ " + importOriginValue(value))
