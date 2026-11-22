@@ -46,7 +46,7 @@ func TestCLIDocsCoverCommandTree(t *testing.T) {
 	}
 
 	for _, path := range []string{
-		"depengine", "depengine audit", "depengine check", "depengine completion",
+		"depengine", "depengine audit", "depengine catalog", "depengine catalog list", "depengine check", "depengine completion",
 		"depengine diff", "depengine doctor", "depengine explain", "depengine forget", "depengine graph", "depengine help",
 		"depengine import", "depengine init", "depengine install", "depengine remove", "depengine sbom",
 		"depengine status", "depengine tutorial", "depengine undo", "depengine update", "depengine upgrade",
@@ -62,7 +62,7 @@ func TestCLIDocsRenderCommandExamples(t *testing.T) {
 	setEnglishLocale(t)
 	docs := normalizeCLI(newRootCmd())
 	for _, path := range []string{
-		"depengine audit", "depengine check", "depengine diff", "depengine doctor", "depengine explain", "depengine forget", "depengine graph",
+		"depengine audit", "depengine catalog list", "depengine check", "depengine diff", "depengine doctor", "depengine explain", "depengine forget", "depengine graph",
 		"depengine import", "depengine init", "depengine install", "depengine remove",
 		"depengine sbom", "depengine status", "depengine tutorial", "depengine undo", "depengine update",
 		"depengine upgrade", "depengine validate", "depengine why",
@@ -92,16 +92,17 @@ func TestCLIDocsHighRiskFlags(t *testing.T) {
 	setEnglishLocale(t)
 	docs := normalizeCLI(newRootCmd())
 	cases := map[string][]string{
-		"depengine":         {"help", "version"},
-		"depengine help":    {"help", "man"},
-		"depengine install": {"allow-arbitrary-code", "bundle", "catalog", "diagnose", "dry-run", "format", "frozen-lockfile", "help", "jobs", "json", "lock", "log-level", "manifest", "no-catalog", "no-manifest", "only", "profile", "quiet", "schema", "skip", "sort-by", "verbose"},
-		"depengine check":   {"catalog", "format", "help", "json", "live", "manifest", "no-catalog", "no-manifest", "schema"},
-		"depengine doctor":  {"catalog", "format", "help", "json", "lock", "manifest", "no-catalog", "no-manifest", "schema"},
-		"depengine import":  {"catalog", "dry-run", "expected-digest", "force", "format", "help", "json"},
-		"depengine graph":   {"catalog", "depth", "direction", "format", "help", "manifest", "no-catalog", "no-manifest", "only", "profile", "schema", "show-inactive", "skip", "view", "width"},
-		"depengine remove":  {"all", "dry-run", "force", "format", "help", "json", "only", "quiet", "schema"},
-		"depengine diff":    {"format", "help", "json", "other"},
-		"depengine sbom":    {"format", "help", "lock"}, "depengine audit": {"catalog", "format", "help", "json", "lock", "manifest", "no-catalog", "no-manifest", "schema", "strict"},
+		"depengine":              {"help", "version"},
+		"depengine help":         {"help", "man"},
+		"depengine install":      {"allow-arbitrary-code", "bundle", "catalog", "diagnose", "dry-run", "format", "frozen-lockfile", "help", "jobs", "json", "lock", "log-level", "manifest", "no-catalog", "no-manifest", "only", "profile", "quiet", "schema", "skip", "sort-by", "verbose"},
+		"depengine check":        {"catalog", "format", "help", "json", "live", "manifest", "no-catalog", "no-manifest", "schema"},
+		"depengine catalog list": {"catalog", "format", "help", "json", "no-catalog"},
+		"depengine doctor":       {"catalog", "format", "help", "json", "lock", "manifest", "no-catalog", "no-manifest", "schema"},
+		"depengine import":       {"catalog", "dry-run", "expected-digest", "force", "format", "help", "json"},
+		"depengine graph":        {"catalog", "depth", "direction", "format", "help", "manifest", "no-catalog", "no-manifest", "only", "profile", "schema", "show-inactive", "skip", "view", "width"},
+		"depengine remove":       {"all", "dry-run", "force", "format", "help", "json", "only", "quiet", "schema"},
+		"depengine diff":         {"format", "help", "json", "other"},
+		"depengine sbom":         {"format", "help", "lock"}, "depengine audit": {"catalog", "format", "help", "json", "lock", "manifest", "no-catalog", "no-manifest", "schema", "strict"},
 		"depengine explain":       {"format", "help", "json"},
 		"depengine tutorial":      {"format", "help", "json", "keep"},
 		"depengine validate":      {"catalog", "check-env", "format", "help", "json", "manifest", "no-catalog", "no-manifest", "schema", "strict"},

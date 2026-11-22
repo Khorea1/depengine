@@ -77,6 +77,24 @@ below the project schema, so project fields win conflicts. depengine consults
 catalog recipes only for names the project declares and for their transitive
 `requires`.
 
+## Browse the effective catalog
+
+```sh
+depengine catalog list                         # default user catalog + builtins
+depengine catalog list --catalog "$(pwd)/recipes" # use this checkout
+# For tools and automation:
+depengine catalog list --catalog "$(pwd)/recipes" --json
+```
+
+The listing is sorted by recipe name and shows the winning source. Its JSON
+output additionally includes the canonical `sha256:` recipe digest and root
+index (`-1` for an embedded recipe). Earlier roots shadow later roots; catalog
+files are checked with the same parser and declarative policy as normal lookup.
+Invalid or unreadable recipes fail the entire listing with exit code 2 instead
+of being silently shown as installable. This explicit discovery command scans
+catalog directories; ordinary project resolution still only looks up requested
+names.
+
 ## Using a recipe
 
 A project still declares the tool in `schema.toml`. Then choose one of these

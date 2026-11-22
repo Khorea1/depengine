@@ -142,6 +142,76 @@ func (c *Catalog) Roots() []string {
 	return append([]string(nil), c.roots...)
 }
 
+// CatalogListing is one effective recipe in an explicit catalog inventory.
+// Later roots with the same name are shadowed, just as in Lookup.
+type CatalogListing struct {
+	Name      string `json:"name"`
+	Path      string `json:"source"`
+	RootIndex int    `json:"root_index"` // -1 denotes the embedded builtin source.
+	Digest    string `json:"digest"`
+}
+
+// List enumerates and validates the effective recipes across configured roots.
+// Unlike Lookup, this deliberately scans directories; call it only for an
+// explicit discovery operation, never on the normal resolution path.
+func (c *Catalog) List() ([]CatalogListing, error) {
+	result := []CatalogListing{}
+	if !c.HasSources() {
+		return result, nil
+	}
+
+	names := make(map[string]struct{})
+	collect := func(entries []fs.DirEntry, source string) error {
+		for _, entry := range entries {
+			filename := entry.Name()
+			if !strings.HasSuffix(filename, catalogExtension) {
+				continue
+			}
+			name := strings.TrimSuffix(filename, catalogExtension)
+			if err := ValidateCatalogName(name); err != nil {
+				return &CatalogError{Err: fmt.Errorf("%s: invalid recipe filename %q: %w", source, filename, err)}
+			}
+			names[name] = struct{}{}
+		}
+		return nil
+	}
+	for i, root := range c.roots {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return nil, &CatalogError{Err: fmt.Errorf("%s: list: %w", catalogSourceLabel(i, root), err)}
+		}
+		if err := collect(entries, catalogSourceLabel(i, root)); err != nil {
+			return nil, err
+		}
+	}
+	if c.builtin {
+		entries, err := fs.ReadDir(builtinRecipes, "builtin_recipes")
+		if err != nil {
+			return nil, &CatalogError{Err: fmt.Errorf("builtin recipes: list: %w", err)}
+		}
+		if err := collect(entries, builtinRootName); err != nil {
+			return nil, err
+		}
+	}
+
+	ordered := make([]string, 0, len(names))
+	for name := range names {
+		ordered = append(ordered, name)
+	}
+	sort.Strings(ordered)
+	for _, name := range ordered {
+		recipe, err := c.Lookup(name)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, CatalogListing{
+			Name: recipe.Name, Path: recipe.Path,
+			RootIndex: recipe.RootIndex, Digest: recipe.Digest,
+		})
+	}
+	return result, nil
+}
+
 // Recipe is one canonical catalog entry. Schema is parsed without host facts,
 // so placeholders remain literal and the candidate sequence is host-independent.
 // Call Specialize before merging into a host-aware project.

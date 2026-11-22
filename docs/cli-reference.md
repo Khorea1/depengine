@@ -72,6 +72,34 @@ Examples:
 | `--lock <string>` | local | `` | v2 lockfile to read (default depengine.lock) |
 | `-o, --output <string>` | local | `` | new bundle directory to create |
 
+## `depengine catalog [flags]`
+
+Explore catalog recipes
+
+| Flag | Scope | Default | Description |
+|---|---|---|---|
+| `-h, --help` | local | `false` | help for catalog |
+
+## `depengine catalog list [flags]`
+
+List reachable recipes in configured roots, with the first occurrence of each name winning. Validate recipes without probing the host or changing files.
+
+Examples:
+
+```sh
+  depengine catalog list
+  depengine catalog list --catalog "$(pwd)/recipes"
+  depengine catalog list --json
+```
+
+| Flag | Scope | Default | Description |
+|---|---|---|---|
+| `--catalog <stringArray>` | local | `[]` | path to a recipe catalog root (repeatable; default: platform config dir/depengine/catalog) |
+| `--format <string>` | local | `text` | output format: text or json |
+| `-h, --help` | local | `false` | help for list |
+| `--json` | local | `false` | shorthand for --format=json |
+| `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
+
 ## `depengine check <tool> [flags]`
 
 Reconciles observed host identity with the resolved plan. Only 'satisfied' exits successfully; absent, drifted, unknown, and broken return a failure code.

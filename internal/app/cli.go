@@ -75,6 +75,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(
 		newInitCmd(),
 		newImportCmd(),
+		newCatalogCmd(),
 		newInstallCmd(),
 		newUpgradeCmd(),
 		newRemoveCmd(),

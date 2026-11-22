@@ -49,6 +49,19 @@ Examples:
   depengine bundle export \-\-lock depengine.lock \-\-output ./offline\-bundle
 .fi
 .TP
+.B "depengine catalog [flags]"
+Explore catalog recipes
+.TP
+.B "depengine catalog list [flags]"
+List reachable recipes in configured roots, with the first occurrence of each name winning. Validate recipes without probing the host or changing files.
+.PP
+Examples:
+.nf
+  depengine catalog list
+  depengine catalog list \-\-catalog "$(pwd)/recipes"
+  depengine catalog list \-\-json
+.fi
+.TP
 .B "depengine check <tool> [flags]"
 Reconciles observed host identity with the resolved plan. Only 'satisfied' exits successfully; absent, drifted, unknown, and broken return a failure code.
 .PP
@@ -343,6 +356,26 @@ v2 lockfile to read (default depengine.lock) Scope: local. Default: .
 .TP
 .B "\-o, \-\-output <string>"
 new bundle directory to create Scope: local. Default: .
+.SS "depengine catalog flags"
+.TP
+.B "\-h, \-\-help"
+help for catalog Scope: local. Default: false.
+.SS "depengine catalog list flags"
+.TP
+.B "\-\-catalog <stringArray>"
+path to a recipe catalog root (repeatable; default: platform config dir/depengine/catalog) Scope: local. Default: [].
+.TP
+.B "\-\-format <string>"
+output format: text or json Scope: local. Default: text.
+.TP
+.B "\-h, \-\-help"
+help for list Scope: local. Default: false.
+.TP
+.B "\-\-json"
+shorthand for \-\-format=json Scope: local. Default: false.
+.TP
+.B "\-\-no\-catalog"
+disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
 .SS "depengine check flags"
 .TP
 .B "\-\-catalog <stringArray>"
