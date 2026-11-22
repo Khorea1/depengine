@@ -6,9 +6,9 @@
 ## Context
 
 User/system/global behavior was encoded through method-specific flags or raw
-paths, and artifact defaults differed between archives and raw binaries —
-making the same install intent platform-dependent and surprising, and forcing
-normal manifests to know `~/.local/bin` or `ProgramFiles`.
+paths, and artifact defaults differed between archives and raw binaries. The
+same install intent therefore behaved differently by platform, and normal
+manifests had to know paths such as `~/.local/bin` or `ProgramFiles`.
 
 ## Decision
 
@@ -20,17 +20,17 @@ normal manifests to know `~/.local/bin` or `ProgramFiles`.
   (executables use the conventional `~/.local/bin`, since XDG defines no
   `XDG_BIN_HOME`); Windows uses explicit `LocalAppData`/`ProgramFiles` roots
   including UNC, never borrowing Unix defaults.
-- Explicit install/link paths remain as advanced overrides and win
-  independently — but must be absolute in the target OS path model
-  (drive-relative roots, dot components, reserved device names, and ADS-like
-  components are rejected before placement).
+- Explicit install/link paths remain advanced overrides and win independently.
+  They must be absolute in the target OS path model. Drive-relative roots, dot
+  components, reserved device names, and ADS-like components are rejected before
+  placement.
 - Per-method portable scope mappings are declared as capabilities with
   fail-closed checks, so unsupported scope is detected at planning time.
 
 ## Alternatives considered
 
-- Keeping Unix paths in the normal authoring path: rejected — platform
-  assumptions leak into every manifest and raw-binary vs archive defaults
+- Keeping Unix paths in the normal authoring path: rejected. Platform
+  assumptions leak into every manifest, and raw-binary and archive defaults
   diverge.
 - Fully manager-specific scope vocabularies: rejected in favor of one portable
   core, extended only where a manager distinction is semantically real.

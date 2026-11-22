@@ -5,9 +5,9 @@
 
 ## Context
 
-Candidate evaluation mutated the machine — adding sources or installing
-prerequisites before the winning candidate was known — and fallback did not
-necessarily undo those mutations.
+Candidate evaluation mutated the machine before the winning candidate was
+known, for example by adding sources or installing prerequisites. Fallback did
+not necessarily undo those mutations.
 
 ## Decision
 
@@ -22,8 +22,8 @@ write-ahead journal and explicit ownership:
   `committing` and `rolling_back` before host-side work. Each rollback
   compensation crosses `rollback_applying` then `rollback_applied`. Terminal
   `committed`/`rolled_back` is reached only after host mutations complete.
-- Ambiguous outcomes stay blocked: `applying`/`rollback_applying` records
-  close only on explicit `applied`/`not_applied` evidence; unknown commit
+- Ambiguous outcomes remain blocked. `applying`/`rollback_applying` records
+  close only on explicit `applied`/`not_applied` evidence. Unknown commit
   outcomes stay fail-closed unless a method-specific probe establishes the
   stronger "commit not applied" fact. A crash between host execution and
   journal confirmation is represented explicitly, never as "never started".
@@ -43,17 +43,18 @@ write-ahead journal and explicit ownership:
   removes only `RollbackSafe` resources (`RollbackRetain` stays explicit).
 - State v5 adds a checksummed replacement WAL before destructive upgrades. It
   persists the tracked old state, exact desired target, and resource-use claims
-  before removal, then journals removal and installation boundaries before
-  those host mutations. After exact-target verification, installed tool state,
-  release of the old dependent claims, and the target's replacement ownership
-  claims are committed atomically with the `Installed` phase while the
-  replacement WAL remains active. Recovery observes old and desired identity independently
-  and resumes only an evidenced step; ambiguous observations block. The after-upgrade hook is preceded by a
-  persisted `PostHookRunning` boundary. The postinstall-completion flag and WAL
-  removal are saved together, including when the hook reports failure; if a
-  restart finds `PostHookRunning`, it blocks rather than replaying a hook with
-  unknown side effects. A reported post-hook failure does not undo
-  the committed installation.
+  before removal. It then journals removal and installation boundaries before
+  those host mutations.
+- After exact-target verification, installed tool state, release of the old
+  dependent claims, and the target's replacement ownership claims are committed
+  atomically with the `Installed` phase. The replacement WAL remains active.
+  Recovery observes old and desired identity independently and resumes only an
+  evidenced step; ambiguous observations block.
+- The after-upgrade hook is preceded by a persisted `PostHookRunning` boundary.
+  The postinstall-completion flag and WAL removal are saved together, including
+  when the hook reports failure. If a restart finds `PostHookRunning`, it blocks
+  rather than replaying a hook with unknown side effects. A reported post-hook
+  failure does not undo the committed installation.
 - State v4 persists sticky `root_requested` intent: last-reference
   depengine-owned lazy prerequisites are recursively removed, shared helpers
   wait for the final owner, root/external prerequisites are retained.
@@ -80,7 +81,7 @@ write-ahead journal and explicit ownership:
   against an already-committed transition and never triggers implicit
   compensating uninstall.
 - Dry-run projects prepare/commit mutations into `plan_intent` without
-  performing them (no state/WAL, no mutating runner calls).
+  performing them: no state or WAL writes and no mutating runner calls.
 
 ## Open work
 

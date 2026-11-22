@@ -3,9 +3,17 @@
 Status: Accepted (2026-10-25). Implementation follows `dep-ixd.3`.
 
 ADR-008 accepts a catalog layer below the personal manifest and fixes the lookup
-contract, precedence, identity and trust rules. It deliberately leaves the
-storage layout and path resolution open. This ADR decides them without defining
-the full recipe syntax, which belongs to `dep-ixd.3`.
+contract, precedence, identity, and trust rules. It leaves the storage layout
+and path resolution open. This ADR decides them without defining the full recipe
+syntax, which belongs to `dep-ixd.3`.
+
+## At a glance
+
+- One TOML file per recipe; the filesystem is the index.
+- The catalog is user-owned and lives under the platform config directory.
+- Roots resolve in order: `--catalog`, `DEPENGINE_CATALOG`, then the default.
+- Names use a strict portable grammar and must match the filename.
+- Catalog errors fail closed. There is no implicit project catalog.
 
 ## Context
 
@@ -65,8 +73,8 @@ The catalog is user-owned. The default root is
 An empty or relative `XDG_CONFIG_HOME` is ignored on Unix and falls back to
 `$HOME/.config`, mirroring `plan.ResolveUnixXDGPaths`. When the platform base
 cannot be determined (no `HOME`, no `XDG_CONFIG_HOME`, no `AppData`), the
-default root does not exist and the catalog is simply disabled. An explicit root
-does not depend on those variables.
+default root does not exist and the catalog is disabled. An explicit root does
+not depend on those variables.
 
 Project catalogs and named catalog layers are rejected in v1. ADR-008 assigns
 the catalog to the user; the project already owns `schema.toml` and can carry
@@ -152,7 +160,7 @@ Consequences:
 - 1–128 bytes leaves room for `.toml` and atomic-write suffixes under the
   common 255-byte filename limit.
 - A name outside the grammar can still be defined in `schema.toml` or the
-  manifest; it simply cannot come from the catalog.
+  manifest; it cannot come from the catalog.
 
 The canonical file name is exactly `<name>.toml`; writers must use lowercase
 `.toml`. On a case-insensitive filesystem an uppercase extension may resolve to
@@ -315,15 +323,24 @@ writes atomically (temporary file plus rename) and validates before publishing.
 
 ### 13. Consequences
 
-Positive: lookup cost independent of catalog size; a portable, discoverable
-layout; no index to invalidate; deterministic precedence; one resolver for
-validation and execution; clear failure semantics.
+Benefits:
 
-Negative: catalog names are restricted to ASCII and a small grammar; there is no
-project-shared catalog in v1; roots are not field-merged; case-insensitive
-collisions are detected at lookup but not enumerated without a scan; the
-manifest path diverges from the catalog path on macOS and Windows until a
-separate change.
+- Lookup cost is independent of catalog size.
+- The layout is portable and discoverable.
+- There is no index to invalidate.
+- Precedence is deterministic.
+- Validation and execution share one resolver.
+- Failure semantics are explicit.
+
+Costs:
+
+- Catalog names are restricted to ASCII and a small grammar.
+- There is no project-shared catalog in v1.
+- Roots are not field-merged.
+- Case-insensitive collisions are detected at lookup but not enumerated without
+  a scan.
+- The manifest path diverges from the catalog path on macOS and Windows until a
+  separate change.
 
 ### 14. Non-goals
 

@@ -12,12 +12,13 @@ observations and mutations must use that resolved target.
 ## Decision
 
 Each selected candidate starts with a validated, host-independent plan intent
-projected from the merged schema and manifest. The candidate sequence of a tool
-is itself host-independent (ADR-007); a candidate may carry facts-keyed
-variants, and selecting one specializes a copy without changing the candidate's
-identity. Candidate ordering and method capability checks determine which
-intent can be reached. Dependency scheduling and lockfile constraints remain
-separate inputs to execution.
+projected from the merged schema and manifest. The candidate sequence is also
+host-independent (ADR-007). A candidate may carry facts-keyed variants, and
+selecting one specializes a copy without changing the candidate's identity.
+
+Candidate ordering and method capability checks determine which intent can be
+reached. Dependency scheduling and lockfile constraints remain separate inputs
+to execution.
 
 The adapter resolves that intent once when the candidate is reached. The
 executor validates the resolution and uses the concrete plan for observation,
@@ -40,10 +41,12 @@ compatibility path:
 - `upgrade`: capture tracked state during discovery, resolve and verify the
   exact target, then call `ExecuteResolvedUpgradeCandidate` with that mandatory
   snapshot. The API deep-clones the snapshot config before initialization,
-  recovery, or prerequisites; the executor compares it with current state under
-  lock before WAL creation/removal and uses `config.FindMethodCandidate` to
-  resolve the old candidate by its persisted kind and label, then journals and
-  installs/verifies the exact target.
+  recovery, or prerequisites.
+
+For upgrades, the executor compares that snapshot with current state under lock
+before WAL creation/removal. It uses `config.FindMethodCandidate` to resolve the
+old candidate by its persisted kind and label, then journals and installs or
+verifies the exact target.
 
 Native batch installation uses the same resolved-target verification as serial
 execution before deciding a tool is already installed and after the batch
@@ -60,9 +63,9 @@ This ADR does not define lockfile format changes.
 
 Positive:
 
-- command behavior becomes consistent;
-- testing can assert plan invariants once;
-- adapter-specific behavior stays behind capability boundaries.
+- Command behavior becomes consistent.
+- Tests can assert plan invariants once.
+- Adapter-specific behavior stays behind capability boundaries.
 
 Trade-off:
 

@@ -1,16 +1,26 @@
 # ADR-008: A catalog layer supplies recipes by name
 
-Status: Accepted (2026-10-25). Implementation follows the phased issues under `dep-ixd`.
-Storage layout and path resolution are decided in
-[ADR-009](adr-009-catalog-layout.md).
+Status: Accepted (2026-10-25). Implementation follows the phased issues under
+`dep-ixd`. Storage layout and path resolution are decided in
+[ADR-009](adr-009-catalog-layout.md). This ADR defines behavior, not recipe
+syntax or a binary format.
 
-Every decision below carries its origin. **Maintainer** means stated by the
-maintainer in session.
-**Evidence** means supported by a measurement or by code reading cited in
-Context. **Proposal** means the draft recommended it; the 2026-10-25 decision
-accepts it or marks it deferred in the status table.
-Nothing here defines syntax or a binary format. The directory layout and
-path resolution are decided in [ADR-009](adr-009-catalog-layout.md).
+Each decision cites its origin. **Maintainer** means stated by the maintainer in
+session. **Evidence** means supported by a measurement or by code reading cited
+in Context. **Proposal** means the draft recommended it; the 2026-10-25
+decision accepts it or marks it deferred in the status table.
+
+## Decision in brief
+
+- The user owns the catalog. Precedence is project schema, personal manifest,
+  catalog, then derived sources.
+- Lookup is by exact name and returns the complete recipe without host
+  filtering.
+- Catalog entries are declarative only and cannot carry typed credentials.
+- Lock v2 pins a canonical digest of each recipe used.
+- A catalog-sourced tool requires lock v2.
+- A per-tool candidate budget warns at 8; it does not block.
+- `why --fields` reports the layer, root, and recipe identity behind a tool.
 
 ## Context
 
@@ -34,9 +44,11 @@ The eager cost is quadratic. A CPU profile attributes about 37% of the time at
 N = 10 000 to `go-toml/v2` `SeenTracker.find`, which scans every sibling table
 under `packages` at each table header to detect duplicate keys (v2.2.4,
 `internal/tracker/seen.go`). The cost comes from one wide table, not from file
-size. The figures come from a throwaway spike (2026-10-18) whose harness is not
-in the repository; each N = 100 000 cell is a single run, and the two runs
-differed by 22%.
+size.
+
+The figures come from a temporary benchmark (2026-10-18); its harness is not in
+the repository. Each N = 100 000 cell is one run, and the two runs differed by
+22%.
 
 **Load paths.** All host-dependent commands load through `app.loadProject`,
 with a placeholder map derived from host facts. `validate` has its own path
@@ -52,9 +64,9 @@ checksum, requested version, target) lives in the v2 `LockDocument`, and
 ADR: a recipe whose content changes while its candidate sequence stays the same
 does not move `MethodsHash`. A catalog therefore needs an identity of its own.
 
-A throwaway test of `update` and the install-time checks (2026-10-18; `http`
-recipes with literal checksums, resolved offline) showed what the lock does and
-does not see when a recipe's content changes while `Kind` and `Label` do not:
+A temporary test of `update` and the install-time checks (2026-10-18; `http`
+recipes with literal checksums, resolved offline) showed what the lock sees when
+a recipe's content changes while `Kind` and `Label` do not:
 
 - A whole-schema `update` re-resolves every tool from the current recipe, so a
   changed URL and checksum are adopted into the lock without any notice.
@@ -79,8 +91,8 @@ recipe that omits `checksum` installs with no integrity check
    2026-10-25.)* The user owns the catalog. Derived sources, for example
    Repology, are not the only way to declare recipes. Precedence, highest to
    lowest, is: project schema, personal manifest, user catalog, derived sources.
-   The project schema wins conflicting fields (the repository contract), the
-   manifest overrides catalog defaults, and within the catalog an ordered list
+   The project schema wins conflicting fields (the repository contract), and
+   the manifest overrides catalog defaults. Within the catalog, an ordered list
    of sources applies with the first match winning. Merge order is therefore
    catalog, manifest, project schema, before identity is computed. No catalog or
    derived layer sets `allow_new_tools`; that remains a manifest-only switch.
@@ -90,9 +102,9 @@ recipe that omits `checksum` installs with no integrity check
    (ADR-007 decision 4). It returns candidates in declared order. Storage is
    hidden behind the contract. The first backend is one TOML file per package,
    with the file system as the index; its layout and path resolution are
-   decided in [ADR-009](adr-009-catalog-layout.md). The spike showed this stays flat from
-   1 000 to 100 000 recipes and returns candidates, `MethodsHash` and
-   `SourceHash` equal to the eager path for the same tools at three scales.
+   decided in [ADR-009](adr-009-catalog-layout.md). The benchmark showed lookup
+   stays flat from 1 000 to 100 000 recipes and returns candidates, `MethodsHash`,
+   and `SourceHash` equal to the eager path for the same tools at three scales.
    A recipe is host-independent: lookup returns every declared candidate in
    declared order and never filters or reorders by host. `when` conditions are
    evaluated at candidate selection, not at lookup, so a lock written on one
@@ -113,10 +125,10 @@ recipe that omits `checksum` installs with no integrity check
 4. **Declarative-only import.** *(Maintainer, T2; accepted 2026-10-25 for the
    mechanical definition.)* A recipe entering from a catalog or import is
    rejected if any of its candidates sets a lifecycle hook, sets a
-   command-typed field, or whose
-   plan reports arbitrary code (`methodkind.PlanRequiresArbitraryCode`, the
-   same predicate the executor gate uses). Defining "declarative" by the gate's
-   own predicate keeps the import validator and the executor from drifting.
+   command-typed field, or has a plan that reports arbitrary code
+   (`methodkind.PlanRequiresArbitraryCode`, the same predicate the executor gate
+   uses). Defining "declarative" by the gate's own predicate keeps the import
+   validator and the executor from drifting.
 
 **Security tightening (2026-11-18).** Catalog recipes may not declare typed
 credential references (including those on package sources). They must be
@@ -239,11 +251,10 @@ Resolved on 2026-10-25 by rejecting host placeholders in method order selectors
 before expansion (`defaults.method_prefer`, the `defaults.method_order`
 compatibility alias, and tool-level `method_prefer`/`method_only`). Previously,
 ADR-007 decision 1 did not hold for schemas that put host placeholders in
-`[defaults].method_order`: candidate order, pin keys and `MethodsHash` followed
-the host, and `validate` loaded with an empty map and saw yet another order.
-Selectors are now literal; per-host selection belongs in candidate `when`
-conditions, so a catalog layer receives candidates that are ordered
-host-independently.
+`[defaults].method_order`. Candidate order, pin keys, and `MethodsHash` followed
+the host, and `validate` loaded with an empty map and saw another order.
+Selectors are now literal. Per-host selection belongs in candidate `when`
+conditions, so a catalog layer receives candidates in host-independent order.
 
 ## Verification
 
