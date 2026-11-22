@@ -1,0 +1,134 @@
+{
+  "host": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "manager_binaries": {
+    "cargo": null,
+    "apt-get": "/usr/bin/apt-get",
+    "pacman": null,
+    "scoop": null,
+    "winget": null
+  },
+  "note": "host observations only, never an actual package installation",
+  "cases": {
+    "cargo-first": {
+      "candidates": [
+        {
+          "kind": "cargo",
+          "status": "skip_unavailable",
+          "reason_code": "adapter_unavailable",
+          "intent": {
+            "pkg": "ripgrep"
+          }
+        },
+        {
+          "kind": "native",
+          "status": "already_installed",
+          "reason_code": null,
+          "intent": {
+            "pkg": "ripgrep"
+          }
+        }
+      ],
+      "selected": {
+        "kind": "native",
+        "candidate": 0,
+        "status": "already_installed",
+        "reason": "first candidate whose desired state is already satisfied"
+      }
+    },
+    "native-first": {
+      "candidates": [
+        {
+          "kind": "native",
+          "status": "already_installed",
+          "reason_code": null,
+          "intent": {
+            "pkg": "ripgrep"
+          }
+        },
+        {
+          "kind": "cargo",
+          "status": "skip_unavailable",
+          "reason_code": "adapter_unavailable",
+          "intent": {
+            "pkg": "ripgrep"
+          }
+        }
+      ],
+      "selected": {
+        "kind": "native",
+        "candidate": 0,
+        "status": "already_installed",
+        "reason": "first candidate whose desired state is already satisfied"
+      }
+    },
+    "arch-cargo-first": {
+      "candidates": [
+        {
+          "kind": "cargo",
+          "status": "skip_when",
+          "reason_code": "when_not_matched",
+          "intent": {
+            "pkg": "ripgrep"
+          }
+        },
+        {
+          "kind": "native",
+          "status": "already_installed",
+          "reason_code": null,
+          "intent": {
+            "pkg": "ripgrep"
+          }
+        }
+      ],
+      "selected": {
+        "kind": "native",
+        "candidate": 0,
+        "status": "already_installed",
+        "reason": "first candidate whose desired state is already satisfied"
+      }
+    },
+    "cargo-version-only": {
+      "candidates": [
+        {
+          "kind": "cargo",
+          "status": "skip_unavailable",
+          "reason_code": "adapter_unavailable",
+          "intent": {
+            "pkg": "ripgrep",
+            "version": "99.0.0"
+          }
+        },
+        {
+          "kind": "native",
+          "status": "already_installed",
+          "reason_code": null,
+          "intent": {
+            "pkg": "ripgrep"
+          }
+        }
+      ],
+      "selected": {
+        "kind": "native",
+        "candidate": 0,
+        "status": "already_installed",
+        "reason": "first candidate whose desired state is already satisfied"
+      }
+    }
+  },
+  "untracked_status": [
+    {
+      "name": "ripgrep",
+      "status": "missing"
+    }
+  ],
+  "untracked_remove_dry_run": {
+    "expected_exit_code": 1,
+    "result": {
+      "dry_run": true,
+      "removed": [],
+      "failed": [
+        "ripgrep"
+      ]
+    }
+  }
+}

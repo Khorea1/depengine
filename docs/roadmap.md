@@ -4,7 +4,10 @@
 features, recipe expansion, or architectural refactoring until the
 comparative decision gate in
 [the viability review](research/2026-11-22-product-viability-review.md)
-has evidence. Correctness/security fixes remain admissible. The historical
+has evidence. The first
+[reproducible observations](research/2026-11-22-viability-experiments-009.md)
+are partial and do not lift the freeze. Correctness/security fixes remain
+admissible. The historical
 backlog below is **not** authorization to resume feature work.
 
 Long-lived unfinished work. Last reviewed: 2026-11-19.
