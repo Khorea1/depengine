@@ -1,8 +1,20 @@
 # ADR-010: Resource effects and project claims for shared host installations
 
-Status: **Proposed — design gate, not approved for runtime enforcement** (2026-11-18)
+Status: **Proposed: design gate, not approved for runtime enforcement** (2026-11-18)
 Tracking: `dep-vd0`; related: `dep-fv6`, `dep-xfg`, `dep-1xv`, `dep-q43`.
 Test/rollout plan: `.dev/plans/plan-global-resource-effects-and-claims.md`.
+
+## Summary
+
+This ADR asks how independently locked schemas can safely share physical
+resources on one host. It proposes a bounded evidence and admission protocol:
+each mutating operation must describe its prospective effects, an admission step
+must revalidate them under a host transaction, and durable project claims are
+recorded only after verified effects.
+
+The protocol is **not implemented**. The current executor does not enforce it,
+and the checkpoints below record prototypes and evidence rather than approved
+runtime behavior. See [Proposed protocol](#proposed-protocol) for the design.
 
 Integration checkpoint (2026-11-18): catalog-import security controls and
 per-schema lock transactions have been consolidated and validated alongside
@@ -63,7 +75,7 @@ claim that the current executor enforces them.
   Separate schema locks do not serialize physical resources on the host.
   The lock v2 constrains resolved intents, not project ownership of the host.
 
-## Definitions: do not conflate these layers
+## Definitions: keep these layers separate
 
 | Layer | Meaning | What it does **not** prove |
 | --- | --- | --- |
@@ -208,31 +220,35 @@ namespace isolation or `disjoint` semantics changed.
 
 ### Checkpoint: WinGet inventory error classification (2026-11-21)
 
-Both the Windows native-clan adapter and the explicit WinGet adapter now
-classify `winget list --id ... --exact` using the distinct WinGet HRESULT
-`0x8A150014` (`APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND`) as the
-**only validated no-match result**. Other nonzero exits indicate `unknown`,
-not `absent`; success without a recognized matching package row also indicates
-`unknown`, not `present` or `absent`. The boolean `Check` in the native-clan
-adapter likewise requires a matching package row. The explicit adapter still
-reports observed version and source when available, while the native-clan
-adapter retains its package-only identity contract.
+Both the Windows native-clan adapter and the explicit WinGet adapter classify
+`winget list --id ... --exact` using the distinct WinGet HRESULT `0x8A150014`
+(`APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND`) as the **only validated
+no-match result**. Other nonzero exits indicate `unknown`, not `absent`. Success
+without a recognized matching package row also indicates `unknown`, not
+`present` or `absent`.
+
+The boolean `Check` in the native-clan adapter also requires a matching package
+row. The explicit adapter still reports observed version and source when
+available; the native-clan adapter keeps its package-only identity contract.
 
 Tests cover both adapters with ordinary command failures, WinGet HRESULTs,
-empty or unrecognized output, wrong-package rows and validated installed and
-absent results. These are simulated CLI responses, not verification against
-all real Windows locales or WinGet versions. The textual parser rejects
-repeated exact-ID rows (even identical), incomplete rows, raw messages with
-ID-shaped words, and rows whose ID appears only in the name column. A presence
-claim now requires an English WinGet fixed-column `Name / Id / Version` table
-with its separator and an exact ID-column match; the version and optional source
-are extracted from their own columns. Unrecognized or localized layouts yield
-`unknown`, never an invented identity. This deliberately limits locale coverage
-until a validated structured WinGet inventory interface is available. It does
-not establish source-inventory completeness, resource ownership or write-set
-confinement. Source-constrained WinGet `Check` and `InstalledVersion` now also
-require matching observed source identity; the `--source` query option alone is
-not proof of the installed package's provenance.
+empty or unrecognized output, wrong-package rows, and validated installed and
+absent results. These are simulated CLI responses, not verification against all
+real Windows locales or WinGet versions.
+
+The textual parser rejects repeated exact-ID rows (even identical), incomplete
+rows, raw messages with ID-shaped words, and rows whose ID appears only in the
+name column. A presence claim requires an English WinGet fixed-column
+`Name / Id / Version` table with its separator and an exact ID-column match. The
+version and optional source are extracted from their own columns. Unrecognized
+or localized layouts yield `unknown`, never an invented identity.
+
+This deliberately limits locale coverage until a validated structured WinGet
+inventory interface is available. It does not establish source-inventory
+completeness, resource ownership, or write-set confinement. Source-constrained
+WinGet `Check` and `InstalledVersion` also require matching observed source
+identity; `--source` alone does not prove the installed package's provenance.
+
 WinGet return codes: [Microsoft's WinGet HRESULT reference](https://github.com/microsoft/winget-cli/blob/master/doc/windows/package-manager/winget/returnCodes.md)
 (checked 2026-11-21).
 
@@ -259,7 +275,7 @@ gate.
   naive reference model written directly from the documented rules, and
   requires the reused index to agree with the stateless entry point. A
   concurrent test under the race detector holds the documented read-only
-  guarantee, not just the single-threaded result.
+  guarantee, not only the single-threaded result.
 
 Effect envelopes are still **not** accepted as claim evidence. Every current
 envelope is `unknown` completeness with tentative targets, so it cannot
@@ -293,7 +309,7 @@ total schemas, and this is not a host-level admission benchmark.
 5. A fallback is a **new admission decision**. Release/compensate the previous
    candidate's preparation under ADR-002, then resolve/revalidate the next
    candidate and its *own* envelope. No permission or resource claim carries
-   over simply because both methods install the same logical tool.
+   over only because both methods install the same logical tool.
 
 No second fact matcher, duplicate host-filtered catalog or separate candidate
 ordering system is authorized by this ADR. The known ADR-007 default-order
@@ -316,11 +332,11 @@ An explicit arbitrary-code authorization is **not** a project-ownership grant
 or an assurance that effects are bounded. Whether a separately authorized
 *unmanaged* escape hatch can operate on truly isolated, user-owned targets is
 an **open product/security decision**; this ADR does not introduce a flag or
-silently change existing CLI behaviour. In particular, `--allow-arbitrary-code`
+silently change existing CLI behavior. In particular, `--allow-arbitrary-code`
 cannot override a known conflicting claim.
 
-The proof requirement applies before **the first mutation**, not just before
-`InstallResolved`: pre-hooks, source setup, lazy prerequisites, batching and
+The proof requirement applies before **the first mutation**, not only before
+`InstallResolved`: pre-hooks, source setup, lazy prerequisites, batching, and
 removal must be covered. A read-only plan that cannot establish safety must
 say so, not claim that its dry-run guarantees the host outcome.
 
@@ -451,7 +467,7 @@ transaction overhead, and a host-local ledger needing careful recovery.
 
 ## Rollout gate
 
-No behavioural mutation guard, new claim persistence, or state-version bump is
+No behavioral mutation guard, new claim persistence, or state-version bump is
 approved by this document alone. First complete the staged tests and explicit
 policy decisions in the companion plan. Existing ADR-002/005/007 contracts stay
 in force unless separately amended with evidence.
@@ -464,10 +480,11 @@ mutating phases for **one** validated resolved plan. It conservatively covers
 lazy prerequisites, declared sources, artifact handling, preparation and its
 rollback, source mutations, transition-local lifecycle hooks, ensures, explicit
 mutating operations and the *implicit* `InstallResolved`/remove action even
-when the plan contains no `Operations`. It does not interpret `when` conditions
-again; conditionally reachable phases remain in the envelope. Enumeration
-order is diagnostic, **not** a replacement for the executor's hook/prepare
-schedule.
+when the plan contains no `Operations`.
+
+It does not interpret `when` conditions again; conditionally reachable phases
+remain in the envelope. Enumeration order is diagnostic, **not** a replacement
+for the executor's hook/prepare schedule.
 
 All emitted phases are currently **unknown**, without physical keys or
 claimed owners. This is deliberate: resolved URLs, checksums, `OwnedPaths`,
@@ -490,12 +507,13 @@ resource destinations, distinct from `Observation.Resources`. The isolated
 `HTTPAdapter.DescribeProspectiveEffects` helper combines the pure planner's
 phase inventory with one limited form of pre-install target evidence: a
 **single raw HTTP artifact** with a concrete resolved URL, an explicitly named
-binary and an explicit, absolute `extract_to` directory that already exists.
-The file itself may be absent or regular. Existing parent symlinks are
-canonicalized; an occupied non-regular destination, missing installation root,
-PATH-based discovery, archives, installers, invalid paths and incompatible
-candidate/plan identities emit no target. The concrete resolved artifact is
-used rather than an earlier/stale method URL.
+binary, and an explicit, absolute `extract_to` directory that already exists.
+The file itself may be absent or regular.
+
+Existing parent symlinks are canonicalized. An occupied non-regular destination,
+missing installation root, PATH-based discovery, archives, installers, invalid
+paths, and incompatible candidate/plan identities emit no target. The concrete
+resolved artifact is used rather than an earlier or stale method URL.
 
 This identifies a **possible final file slot only**. It does not describe
 staging files, HTTP caches, newly created directories, launcher links,
@@ -517,17 +535,20 @@ require separate evidence and review.
 
 `NativeAdapter.DescribeProspectiveEffects` and
 `NativeByManagerAdapter.DescribeProspectiveEffects` now attach **tentative,
-read-only** package targets to a validated resolved **install** plan. Matching
-native and explicit-manager candidates use the resolved package identity and
-canonicalize known command aliases (for example `dnf`/`dnf5`/`yum`), while
-keeping Homebrew and MacPorts separate. Different logical tool names targeting
-the same declared manager/package can therefore yield a `same` **declared
-target** through the pure overlap comparator. Ambiguous manager names, missing
-package or clan, and mismatched tool/method identities produce no target.
-Auto-detected native clans likewise produce no key: this helper reads only the
-immutable constructor-provided clan, not a potentially concurrent host probe.
-Removal and upgrade produce none because the current install plan does not
-prove which *existing* resource a destructive transition would affect.
+read-only** package targets to a validated resolved **install** plan.
+
+Matching native and explicit-manager candidates use the resolved package
+identity and canonicalize known command aliases (for example
+`dnf`/`dnf5`/`yum`), while keeping Homebrew and MacPorts separate. Different
+logical tool names targeting the same declared manager/package can therefore
+yield a `same` **declared target** through the pure overlap comparator.
+
+Ambiguous manager names, missing package or clan, and mismatched tool/method
+identities produce no target. Auto-detected native clans likewise produce no
+key: this helper reads only the immutable constructor-provided clan, not a
+potentially concurrent host probe. Removal and upgrade produce none because the
+current install plan does not prove which *existing* resource a destructive
+transition would affect.
 
 The key uses `scope=declared-native-manager`, `kind=package-target` and a
 clan/manager/package identity: it is **not** a canonical host namespace,

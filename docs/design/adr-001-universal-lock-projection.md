@@ -7,7 +7,7 @@
 
 The lock resolver pinned release/artifact placeholders and checksums, while
 package-manager, language-manager, Git branch, container tag, and
-version-manager installs stayed unpinned — yet user-facing language promised
+version-manager installs stayed unpinned. User-facing language still promised
 "same tools, same versions".
 
 ## Decision
@@ -21,8 +21,8 @@ The lockfile is the immutable-resolution projection of `ResolvedInstallPlan`:
   intent, so a manifest branch/tag/constraint/channel change cannot hide
   behind an accidentally identical concrete resolution.
 - Lock generation is pure: `ProjectLock`/`BuildLockDocument` project over
-  already-resolved plans — no execution, network, or mutation — and document
-  bytes are invariant to input-plan order.
+  already-resolved plans without execution, network access, or mutation.
+  Document bytes are invariant to input-plan order.
 - Managers without stable resolution project explicitly as `unavailable`;
   universal document generation fails instead of emitting partial pins.
 - The projection never stores credentials: URL userinfo and sensitive query
@@ -31,20 +31,20 @@ The lockfile is the immutable-resolution projection of `ResolvedInstallPlan`:
 - The projection/document is versioned and rejects unknown versions.
   `VerifyResolvedPlanAgainstLock` rejects identity, requested-intent, and
   tool-set drift against an immutable `LockDocument`.
-- Persisted lock v2 embeds the validated projection. When generating a v2
+- Persisted lock v2 embeds the validated projection. To generate a v2
   document, `update` resolves selected candidates through the executor's
-  read-only `AdapterV2` plan-resolution path, then writes only when every
-  selected plan is immutable and the
-  document exactly covers every non-virtual tool in the current whole-schema
-  install closure. Coverage is checked explicitly against that closure rather
-  than inferred from the previous lock version. A `--profile` run over a v1 lock
-  refreshes that profile's v1 pins instead of persisting a partial projection.
-  A profiled run over v2 may retain immutable entries for omitted tools that are
-  still in the current closure, drops entries for removed tools, and fails
-  without rewriting the lock if a newly added out-of-profile tool has no
-  retained entry. `install`, `status`, and `upgrade` use the v2
-  `LockDocument` as resolved-identity authority; compatibility pins do not
-  override it.
+  read-only `AdapterV2` plan-resolution path. It writes only when every selected
+  plan is immutable and the document covers every non-virtual tool in the
+  current whole-schema install closure. Coverage is checked against that closure
+  rather than inferred from the previous lock version.
+  - A `--profile` run over a v1 lock refreshes that profile's v1 pins instead of
+    persisting a partial projection.
+  - A profiled run over v2 may retain immutable entries for omitted tools still
+    in the closure and drops entries for removed tools. It fails without
+    rewriting the lock if a newly added out-of-profile tool has no retained
+    entry.
+  - `install`, `status`, and `upgrade` use the v2 `LockDocument` as the
+    resolved-identity authority. Compatibility pins do not override it.
 - `MethodsHash` and `SourceHash` retain requested method/source identity for
   frozen-intent validation and update drift detection. They do not resolve or
   supply the v2 concrete target; that identity comes from `LockDocument`.
@@ -65,13 +65,13 @@ The lockfile is the immutable-resolution projection of `ResolvedInstallPlan`:
   resolution operation that migrates a readable v1 lock to v2; ordinary reads,
   install, status, and frozen validation do not silently migrate it. Any future
   format-only conversion must be representation-only.
-- A format-v1 freeze review alone does not retire the lock v1 reader/application
-  path (`ResolveLegacyV1`, `ApplyLegacyV1`, or v1 frozen validation). Removal is
-  permitted only after the compatibility policy explicitly drops v1 inputs for a
-  designated incompatible release and its documented deprecation window has
-  ended. The separate writer/preservation gate is reached when profiled updates
-  can either produce a complete v2 projection or fail and require a whole-schema
-  update; do not extend v1 selector coverage.
+- A format-v1 freeze review alone does not retire the lock v1
+  reader/application path (`ResolveLegacyV1`, `ApplyLegacyV1`, or v1 frozen
+  validation). Removal requires the compatibility policy to drop v1 inputs for
+  a designated incompatible release after its documented deprecation window.
+  The separate writer/preservation gate is reached when profiled updates can
+  either produce a complete v2 projection or fail and require a whole-schema
+  update. Do not extend v1 selector coverage.
 
 ## Operational boundary
 

@@ -5,11 +5,11 @@
 
 ## Context
 
-Hooks were transition events confused with durable desired state: a global
-`pre_install` could run before the winning candidate was known, or run for a
-method it was never meant for (e.g. an apt-only hook firing when the GitHub
-fallback wins). Post-install coverage was also partial across transitions,
-and a one-time hook run could masquerade as ongoing health.
+Hooks are transition events, but they were treated as durable desired state. A
+global `pre_install` could run before the winning candidate was known, or run
+for a method it was never meant for. For example, an apt-only hook could fire
+when the GitHub fallback won. Post-install coverage was also partial across
+transitions, and a one-time hook run could look like ongoing health.
 
 ## Decision
 
@@ -33,8 +33,9 @@ and a one-time hook run could masquerade as ongoing health.
   candidate (for example native/apt preparation) must not fire when another
   fallback candidate wins. Candidate-local declarations provide that boundary;
   declarative primitives remain preferred for durable state.
-- Treating hooks as idempotent state with implicit re-run: rejected — status
-  must not report a tool healthy merely because a one-time hook once ran.
+- Treating hooks as idempotent state with implicit re-run: rejected. Status must
+  not report a tool healthy only because a one-time hook once ran.
+
 ## Integration status
 
 - Manifest/parser, planner, executor, dry-run, and native-batch paths carry
@@ -48,7 +49,7 @@ and a one-time hook run could masquerade as ongoing health.
 - State-tracked replacement persists `PostHookRunning` before an after-upgrade
   hook. The postinstall-completion flag and replacement-WAL removal are saved
   together, including when the hook reports failure. A restart in that phase
-  blocks rather than replaying a hook whose side effects may have completed; a
+  blocks rather than replaying a hook whose side effects may have completed. A
   returned hook failure leaves the replacement installed and does not trigger
   compensation. The CLI upgrade flow uses this resolved replacement path.
 
