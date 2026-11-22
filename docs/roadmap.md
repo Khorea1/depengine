@@ -1,5 +1,12 @@
 # Roadmap
 
+**Feature freeze (2026-11-22):** Product viability is under review. No new
+features, recipe expansion, or architectural refactoring until the
+comparative decision gate in
+[the viability review](research/2026-11-22-product-viability-review.md)
+has evidence. Correctness/security fixes remain admissible. The historical
+backlog below is **not** authorization to resume feature work.
+
 Long-lived unfinished work. Last reviewed: 2026-11-19.
 
 Work on the current execution model comes before adding more installer types.
