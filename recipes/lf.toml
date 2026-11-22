@@ -1,0 +1,11 @@
+recipe_version = 1
+
+[packages.lf]
+method_only = ["native", "go"]
+
+[packages.lf.native]
+pkg = "lf"
+pkg_overrides = { emerge = "app-misc/lf" }
+
+[packages.lf.go]
+pkg = "github.com/gokcehan/lf"

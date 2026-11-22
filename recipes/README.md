@@ -28,10 +28,12 @@ recipe is opt-in: import it into your user catalog or pass this checkout with
 | [`hyperfine.toml`](hyperfine.toml) | Native managers, AUR, Cargo |
 | [`jq.toml`](jq.toml) | Native managers, AUR |
 | [`just.toml`](just.toml) | Native managers, AUR, Cargo |
+| [`lf.toml`](lf.toml) | Native managers, Go |
 | [`k9s.toml`](k9s.toml) | Native managers, AUR, Go |
 | [`kubectl.toml`](kubectl.toml) | Native managers, checksum-pinned Linux/macOS raw binaries |
 | [`lazydocker.toml`](lazydocker.toml) | Native managers, AUR, Go |
 | [`lazygit.toml`](lazygit.toml) | Native managers, AUR, Go |
+| [`organize.toml`](organize.toml) | pipx, uv |
 | [`php-cs-fixer.toml`](php-cs-fixer.toml) | Composer |
 | [`pre-commit.toml`](pre-commit.toml) | pipx, uv |
 | [`prettier.toml`](prettier.toml) | npm, pnpm, Bun |
@@ -40,6 +42,9 @@ recipe is opt-in: import it into your user catalog or pass this checkout with
 | [`ruff.toml`](ruff.toml) | pipx, uv |
 | [`shfmt.toml`](shfmt.toml) | Native managers, AUR, Go |
 | [`starship.toml`](starship.toml) | Native managers, AUR, Cargo |
+| [`tldr.toml`](tldr.toml) | Native tealdeer package, Cargo |
+| [`usql.toml`](usql.toml) | AUR, Go |
+| [`wt.toml`](wt.toml) | Native Homebrew/WinGet, AUR, Cargo |
 | [`yq.toml`](yq.toml) | Native managers, AUR, Go |
 | [`zellij.toml`](zellij.toml) | Native managers, AUR, Cargo |
 | [`zoxide.toml`](zoxide.toml) | Native managers, AUR, Cargo |
@@ -58,6 +63,13 @@ Methods that execute arbitrary code (`git` with `build`), reference
 operator-local files (`local`), or use a machine-specific image (`container`)
 belong in a project schema or personal manifest, never in a shared declarative
 recipe.
+
+Five portable recipes (`lf`, `organize`, `tldr`, `usql`, and `wt`) were
+adapted from the dotfiles manifest on 2026-11-22. The
+[adoption review](../docs/research/2026-11-22-dotfiles-recipe-review.md)
+records provenance, omitted host-specific methods and candidates left for
+further review. `wt` only installs the executable; optional shell integration
+(`wt config shell install`, or `git-wt` on Windows) is a separate user action.
 
 ## How a recipe becomes an install
 

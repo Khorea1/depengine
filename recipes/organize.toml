@@ -1,0 +1,10 @@
+recipe_version = 1
+
+[packages.organize]
+method_only = ["pipx", "uv"]
+
+[packages.organize.pipx]
+pkg = "organize-tool"
+
+[packages.organize.uv]
+pkg = "organize-tool"
