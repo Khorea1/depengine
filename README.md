@@ -29,6 +29,42 @@ depengine install
 depengine status
 ```
 
+## Contents
+
+- [Requirements](#requirements)
+- [Installing depengine](#installing-depengine)
+- [Shell completion](#shell-completion)
+- [Quick start](#quick-start)
+- [How depengine works](#how-depengine-works)
+- [Schema, manifest, and catalog](#schema-manifest-and-catalog)
+- [Common commands](#common-commands)
+- [Install methods](#install-methods)
+- [Lockfile and dry run](#lockfile-and-dry-run)
+- [Offline artifact bundles](#offline-artifact-bundles)
+- [Downloads and trust](#downloads-and-trust)
+- [Editor support](#editor-support)
+- [Platform notes](#platform-notes)
+- [Environment variables](#environment-variables)
+- [Troubleshooting](#troubleshooting)
+- [Documentation](#documentation)
+- [Development](#development)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Requirements
+
+- **Go 1.27.1 or newer** to build from source, run the bootstrap script, or use
+  `depengine self update`.
+- **Git** for the bootstrap script, `self update`, and Git-based install methods.
+- **Linux, macOS, or Windows.** Linux has the broadest native-manager coverage;
+  the [platform notes](#platform-notes) describe the remaining limits.
+- **Network access** for release downloads and package managers. Offline
+  installs need a v2 lock and an artifact bundle.
+
+The depengine binary itself has no runtime dependency on Go, Python, Node, or a
+POSIX shell. Individual install methods still need their own package manager,
+Git, or network access.
+
 ## Installing depengine
 
 Pick the path that matches what you have:
@@ -41,7 +77,16 @@ Pick the path that matches what you have:
 - **Build from a checkout:** run `go build -o depengine .` with the pinned Go
   toolchain.
 
-Release tags also publish native package artifacts and keyless cosign material.
+Release tags also publish native package artifacts, a
+`depengine_<version>_checksums.txt` file, and keyless cosign material. Verify
+the downloaded archive against the checksum file before extracting:
+
+```sh
+# Linux: run from the directory containing the archive and checksum file.
+sha256sum --check --ignore-missing depengine_<version>_checksums.txt
+# macOS: use the same checksum file and `shasum -a 256 --check`.
+```
+
 The bootstrap path is intentionally separate because it needs Git and Go:
 
 ```sh
@@ -112,6 +157,24 @@ keeps the ordinary remove-then-install behavior for tracked upgrades, and
 `self update` refuses to replace a running executable there; use the release
 artifact or the bootstrap script instead.
 
+## Shell completion
+
+`depengine completion <shell>` prints a completion script for `bash`, `zsh`,
+`fish`, or `powershell`. Load it from your shell profile or the conventional
+directory for that shell:
+
+```sh
+depengine completion bash > ~/.local/share/bash-completion/completions/depengine
+depengine completion zsh > "${fpath[1]}/_depengine"
+depengine completion fish > ~/.config/fish/completions/depengine.fish
+```
+
+```powershell
+depengine completion powershell | Out-String | Invoke-Expression
+```
+
+Open a new shell after installing the script.
+
 ## Quick start
 
 Create `schema.toml` in the project root. Start with one tool:
@@ -162,6 +225,26 @@ fixes.
 
 For conditions, hooks, dependencies, archives, GitHub assets, checksums, and
 every supported method, see the [`schema.toml` reference](docs/schema-reference.md).
+
+## How depengine works
+
+depengine keeps parsing, ordering, and execution separate:
+
+1. **Parse.** `internal/config` reads the project schema, personal manifest, and
+   catalog recipe, then merges and validates them. It does not probe the host or
+   run installers.
+2. **Order.** `internal/graph` sorts tools by `requires` and rejects dependency
+   cycles. The same dependency order drives installation planning and graph
+   output.
+3. **Execute.** `internal/exec` walks each tool's candidate methods in order,
+   skips candidates whose conditions do not match, resolves the selected method
+   to a concrete plan, and calls its adapter. A failed candidate falls back to
+   the next one.
+
+CLI code does not call package managers directly. Adapters do, through
+`internal/run.Runner`; install state lives in `internal/state`, and lock data
+lives in `internal/lock`. CLI workflows are in `internal/app`. For package
+boundaries and the full execution flow, see [architecture](docs/architecture.md).
 
 ## Schema, manifest, and catalog
 
@@ -253,6 +336,7 @@ behavior.
 | Command | Purpose |
 |---|---|
 | `depengine init` | Create `schema.toml` |
+| `depengine tutorial` | Run a guided, read-only first walkthrough |
 | `depengine import <recipe.toml>` | Validate and add a recipe to the catalog |
 | `depengine validate` | Validate configuration without installing |
 | `depengine install` | Install declared tools |
@@ -261,6 +345,8 @@ behavior.
 | `depengine doctor` | Diagnose the host, layers, managers, elevation, and lock |
 | `depengine why <tool>` | Show which method would be chosen and why |
 | `depengine explain <term>` | Look up a schema field, method, or error code offline |
+| `depengine diff` | Compare two state files |
+| `depengine audit` | Reconcile schema, lock, state, and host identity |
 | `depengine remove <tool>` | Remove a tool |
 | `depengine forget <tool>` | Remove a tool from state without uninstalling it |
 | `depengine update` | Resolve lockable mutable references and write `depengine.lock` |
@@ -269,6 +355,7 @@ behavior.
 | `depengine graph` | Show tool dependencies |
 | `depengine undo` | Restore a previous install snapshot |
 | `depengine sbom` | Export CycloneDX or SPDX SBOM data |
+| `depengine completion <shell>` | Print a completion script for bash, zsh, fish, or PowerShell |
 
 The complete command and flag reference is in
 [`docs/cli-reference.md`](docs/cli-reference.md).
@@ -284,7 +371,10 @@ depengine currently supports:
 | Desktop | `flatpak`, `snap`, `vscode`, `vscodium`, `cask`, `mas`, `appman` |
 | Specialized | `sdkman`, `pacstall`, `aur`, `conda`, `asdf`, `nix`, `container`, `appimage`, `android`, `deb`, `msi`, `exe`, `msix`, `appx`, `macpkg`, `dmg` |
 | Artifacts/builds | `git`, `local`, `github`, `http` |
-`steamcmd` remains accepted by schema validation, but ordinary `depengine install` currently fails closed before installation because its observer cannot verify an installed server identity.
+
+`steamcmd` remains accepted by schema validation, but ordinary
+`depengine install` fails closed before installation because its observer cannot
+verify an installed server identity.
 
 `native` detects the host package manager. A tool can also name a uniquely
 identifying or explicitly disambiguated manager directly when package names
@@ -484,6 +574,24 @@ system temporary directory on Unix, or the OS-provided per-user cache directory
 on Windows and other platforms. If that private location cannot be resolved or
 validated, state and cache operations fail with a filesystem error; depengine
 does not fall back to shared temporary paths or the current working directory.
+
+## Troubleshooting
+
+Start with `depengine doctor`. It reports the detected host, configuration
+layers, available managers, elevation, and lock state without changing anything.
+
+| Symptom | First check |
+|---|---|
+| `depengine: command not found` | Add the install directory, often `~/.local/bin`, to `PATH`, then open a new shell. |
+| `schema.toml` is rejected | Run `depengine validate`. The error includes `line:column`, a minimal example, and a docs link. Use `depengine explain <term>` for field help. |
+| One tool fails while others install | Run `depengine why <tool>` to see candidate selection and `depengine doctor` to check manager availability. |
+| `--frozen-lockfile` rejects the lock | Run `depengine update`, review the change, and commit the refreshed lock. |
+| A hook or build command is blocked | Review the code, then rerun with `--allow-arbitrary-code`. |
+| Windows refuses to replace the executable | Use a release artifact or rerun the bootstrap script; Windows cannot swap a running binary. |
+
+The [troubleshooting guide](docs/troubleshooting.md) maps exact messages and
+exit codes (`0` success, `1` tool failure, `2` schema error, `3` runtime error).
+
 ## Documentation
 
 | Document | Use it for |
@@ -500,22 +608,43 @@ does not fall back to shared temporary paths or the current working directory.
 | [`docs/testing.md`](docs/testing.md) | Property tests, fuzzing, security checks and reproduction |
 | [`docs/alternatives.md`](docs/alternatives.md) | Where depengine fits against mise, aqua, Nix, and Brewfile |
 | [`docs/roadmap.md`](docs/roadmap.md) | Unfinished project work |
+| [`recipes/README.md`](recipes/README.md) | Recipe library, usage, and contribution rules |
+| [`docs/design/`](docs/design/) | Accepted ADRs and design records |
 
 ## Development
 
 Run `scripts/setup-hooks.sh` once in each worktree to enable local commit and
-push checks. The commit hook builds and vets the staged files; the push hook
+push checks. The commit hook builds and vets the staged files. The push hook
 builds, vets, race-tests, and lints each commit tip being pushed. Both require
 Go; pushing also requires `golangci-lint`.
 
-```sh
-go test ./...
-go vet ./...
-go build -o depengine .
-```
+| Task | Command |
+|---|---|
+| Build | `go build -o depengine .` |
+| Unit tests | `go test ./...` |
+| Race tests | `go test -race ./...` |
+| Vet | `go vet ./...` |
+| Lint | `golangci-lint run` |
+| CLI integration tests | `go test ./tests/integration` |
+| Container matrix | `./tests/integration/run.sh` |
 
-The slower distro integration suite lives under `tests/integration` and needs
-Docker or Podman plus network access.
+The container matrix builds distro images and needs Docker or Podman plus
+network access. The CLI integration tests build a temporary binary and exercise
+it against real schema files.
+
+## Contributing
+
+- Keep parsing, graph ordering, and execution in their existing packages. Do not
+  call package managers from CLI code; adapters use `internal/run.Runner`.
+- Add tests for behavior changes and update the schema reference when a field or
+  method changes.
+- After changing a command or flag, regenerate the CLI reference with
+  `UPDATE_CLI_DOCS=1 go test ./internal/app -run TestCLIDocsGolden`.
+- Keep the environment-variable table in this README identical to the one in
+  [`docs/cli-reference.md`](docs/cli-reference.md).
+- Put accepted design decisions in [`docs/design/`](docs/design/) and temporary
+  task notes in `.dev/`. See [project documentation](docs/development.md) for the
+  full placement rules.
 
 ## License
 
