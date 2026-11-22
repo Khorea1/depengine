@@ -1,0 +1,14 @@
+schema_version = 1
+
+# Executable syntax, not a host-independent guarantee of a real installation.
+# On Arch: Cargo is the first candidate, native is a fallback.
+# On non-Arch systems: only native is eligible.
+[tools.ripgrep]
+method_only = ["cargo", "native"]
+
+[tools.ripgrep.cargo]
+pkg = "ripgrep"
+when = { distro_family = ["arch"] }
+
+[tools.ripgrep.native]
+pkg = "ripgrep"

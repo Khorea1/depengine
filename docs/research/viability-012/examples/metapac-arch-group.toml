@@ -1,0 +1,3 @@
+# Source-backed TOML form. ONE source is listed, not ordered fallback.
+# For an Arch host that prefers Cargo compilation:
+cargo = { packages = [{ name = "ripgrep", options = { binstall = false } }] }

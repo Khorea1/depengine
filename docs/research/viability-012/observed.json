@@ -1,0 +1,60 @@
+{
+  "experiment": "comparison-of-policy-expressibility; single real depengine read-only probe",
+  "code_revision": "da88c2fae958288684759b596d3fedaccc20405f",
+  "fixture_toml_parses": [
+    "depengine-arch-priority.toml",
+    "metapac-arch-group.toml",
+    "metapac-config.toml",
+    "metapac-debian-group.toml"
+  ],
+  "competitor_execution": "not run; TOML syntax only, not product validation",
+  "depengine": {
+    "method_order": [
+      "cargo",
+      "native"
+    ],
+    "candidates": [
+      {
+        "method": "cargo",
+        "status": "skip_when",
+        "reason_code": "when_not_matched"
+      },
+      {
+        "method": "native",
+        "status": "already_installed",
+        "reason_code": null
+      }
+    ],
+    "selected": {
+      "kind": "native",
+      "status": "already_installed"
+    }
+  },
+  "maintenance_surface": {
+    "internal_go_production": {
+      "files": 290,
+      "physical_lines": 69117
+    },
+    "internal_go_tests": {
+      "files": 411,
+      "physical_lines": 96096
+    },
+    "other_go_production": {
+      "files": 4,
+      "physical_lines": 570
+    },
+    "other_go_tests": {
+      "files": 9,
+      "physical_lines": 1181
+    },
+    "curated_recipe_toml": {
+      "files": 47,
+      "physical_lines": 675
+    }
+  },
+  "limitations": [
+    "No competitor command was executed.",
+    "Host-dependent observation does not simulate Arch, Windows, or Termux.",
+    "Physical line count is not a quality or performance metric."
+  ]
+}
