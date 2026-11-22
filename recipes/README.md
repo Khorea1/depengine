@@ -15,12 +15,17 @@ recipe is opt-in: import it into your user catalog or pass this checkout with
 |---|---|
 | [`golang.toml`](golang.toml) | Native managers, AUR, and checksum-pinned Linux amd64 HTTP |
 | [`nvim.toml`](nvim.toml) | Native managers, AUR, Flatpak, Snap, and checksum-pinned AppImage/GitHub archives |
+| [`br.toml`](br.toml) | Publisher Homebrew tap |
+| [`bun-runtime.toml`](bun-runtime.toml) | npm, pnpm |
+| [`buku.toml`](buku.toml) | pipx, uv |
 | [`bat.toml`](bat.toml) | Native managers, AUR, Cargo |
 | [`black.toml`](black.toml) | pipx, uv |
 | [`bottom.toml`](bottom.toml) | Native managers, AUR, Cargo |
+| [`codex-acp.toml`](codex-acp.toml) | scoped npm package |
 | [`delta.toml`](delta.toml) | Native managers, AUR, Cargo |
 | [`fd.toml`](fd.toml) | Native managers, AUR, Cargo |
 | [`fzf.toml`](fzf.toml) | Native managers, AUR, Go |
+| [`gomi.toml`](gomi.toml) | AUR, Homebrew |
 | [`gh.toml`](gh.toml) | Native managers, AUR, Go |
 | [`golangci-lint.toml`](golangci-lint.toml) | Native managers, AUR, Go |
 | [`helm.toml`](helm.toml) | Native managers, AUR, Go |
@@ -28,7 +33,12 @@ recipe is opt-in: import it into your user catalog or pass this checkout with
 | [`hyperfine.toml`](hyperfine.toml) | Native managers, AUR, Cargo |
 | [`jq.toml`](jq.toml) | Native managers, AUR |
 | [`just.toml`](just.toml) | Native managers, AUR, Cargo |
+| [`kitty.toml`](kitty.toml) | Native Linux packages |
 | [`lf.toml`](lf.toml) | Native managers, Go |
+| [`lsd.toml`](lsd.toml) | Native managers, Cargo |
+| [`matugen.toml`](matugen.toml) | Arch native, Cargo |
+| [`nodejs.toml`](nodejs.toml) | Native Linux, Homebrew |
+| [`omp.toml`](omp.toml) | AUR, publisher Homebrew tap |
 | [`k9s.toml`](k9s.toml) | Native managers, AUR, Go |
 | [`kubectl.toml`](kubectl.toml) | Native managers, checksum-pinned Linux/macOS raw binaries |
 | [`lazydocker.toml`](lazydocker.toml) | Native managers, AUR, Go |
@@ -42,6 +52,8 @@ recipe is opt-in: import it into your user catalog or pass this checkout with
 | [`ruff.toml`](ruff.toml) | pipx, uv |
 | [`shfmt.toml`](shfmt.toml) | Native managers, AUR, Go |
 | [`starship.toml`](starship.toml) | Native managers, AUR, Cargo |
+| [`sqlite3.toml`](sqlite3.toml) | Native Arch/Debian, Homebrew |
+| [`taskwarrior.toml`](taskwarrior.toml) | Native package managers |
 | [`tldr.toml`](tldr.toml) | Native tealdeer package, Cargo |
 | [`usql.toml`](usql.toml) | AUR, Go |
 | [`wt.toml`](wt.toml) | Native Homebrew/WinGet, AUR, Cargo |
@@ -64,8 +76,10 @@ operator-local files (`local`), or use a machine-specific image (`container`)
 belong in a project schema or personal manifest, never in a shared declarative
 recipe.
 
-Five portable recipes (`lf`, `organize`, `tldr`, `usql`, and `wt`) were
-adapted from the dotfiles manifest on 2026-11-22. The
+Seventeen portable recipes were adapted from the dotfiles manifest on
+2026-11-22: the first five (`lf`, `organize`, `tldr`, `usql`, `wt`) and a second
+review adding twelve more (`br`, `buku`, `bun-runtime`, `codex-acp`, `gomi`,
+`kitty`, `lsd`, `matugen`, `nodejs`, `omp`, `sqlite3`, `taskwarrior`). The
 [adoption review](../docs/research/2026-11-22-dotfiles-recipe-review.md)
 records provenance, omitted host-specific methods and candidates left for
 further review. `wt` only installs the executable; optional shell integration

@@ -1,0 +1,11 @@
+recipe_version = 1
+
+# The upstream macOS package is a Homebrew cask, not a brew formula.
+# Its DMG and Linux release archives are not included without pinned hashes.
+[packages.kitty]
+method_only = ["native"]
+
+[packages.kitty.native]
+pkg = "kitty"
+pkg_overrides = { emerge = "x11-terms/kitty" }
+when = { os = ["linux"] }

@@ -1,0 +1,12 @@
+recipe_version = 1
+
+# Installing gomi does not set any shell alias for `rm`.
+[packages.gomi]
+
+[packages.gomi.aur]
+pkg = "gomi"
+when = { distro_family = ["arch"] }
+
+[packages.gomi.brew]
+pkg = "gomi"
+when = { os = ["darwin", "linux"] }

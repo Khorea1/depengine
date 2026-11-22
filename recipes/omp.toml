@@ -1,0 +1,13 @@
+recipe_version = 1
+
+# Upstream's Homebrew tap and Arch's binary AUR package are independent of
+# mutable release downloads. No shell installer or post-install hook is run.
+[packages.omp]
+
+[packages.omp.aur]
+pkg = "oh-my-pi-bin"
+when = { distro_family = ["arch"] }
+
+[packages.omp.brew]
+pkg = "can1357/tap/omp"
+when = { os = ["darwin"] }

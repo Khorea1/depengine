@@ -1,0 +1,10 @@
+recipe_version = 1
+
+[packages.buku]
+method_only = ["pipx", "uv"]
+
+[packages.buku.pipx]
+pkg = "buku"
+
+[packages.buku.uv]
+pkg = "buku"

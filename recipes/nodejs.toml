@@ -1,0 +1,12 @@
+recipe_version = 1
+
+# `nodejs` is the package name on Linux; the Homebrew formula is `node`.
+[packages.nodejs]
+
+[packages.nodejs.native]
+pkg = "nodejs"
+when = { os = ["linux"] }
+
+[packages.nodejs.brew]
+pkg = "node"
+when = { os = ["darwin"] }

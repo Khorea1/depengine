@@ -1,0 +1,11 @@
+recipe_version = 1
+
+[packages.lsd]
+method_only = ["native", "cargo"]
+
+[packages.lsd.native]
+pkg = "lsd"
+pkg_overrides = { emerge = "sys-apps/lsd", winget = "lsd-rs.lsd" }
+
+[packages.lsd.cargo]
+pkg = "lsd"
