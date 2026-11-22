@@ -131,8 +131,8 @@ Combine `--prune --dry-run` to preview without writing; JSON output includes
 
 A Git revision in a v2 lock is exactly comparable when the installation
 retains its checkout (`extract_to` points at the clone root, the default or
-root artifact, and `managed_paths` is not active). Additionally, a binary-only
-Go build installed at an explicitly declared `extract_to` + `binary` path can
+root artifact, and `managed_paths` is not active). A binary-only Go build
+installed at an explicitly declared `extract_to` + `binary` path can likewise
 be compared by reading the executable's embedded **clean** VCS stamp
 (`vcs.revision`, `vcs.modified=false`). A stamped commit is informational, not
 a cryptographic proof of publisher identity. Unstamped or dirty Go builds,
@@ -339,8 +339,9 @@ plan and reject requested-intent or resolved-identity drift.
 ## Scope and environments
 
 `scope` describes who owns an install, usually user versus system/global.
-`environment`, `prefix`, install roots, and profiles select a target namespace.
-These are separate settings.
+`environment`, `prefix`, and install roots select a target namespace. Profiles
+select which declared tools an operation targets; they do not select a
+namespace. These are separate settings.
 
 An adapter should use the same target for install, check, version reporting,
 and remove. If the underlying tool cannot identify that target reliably,

@@ -54,7 +54,7 @@ Work on the current execution model comes before adding more installer types.
   the BaseAdapter matrix, Windows adapters, Cargo/Go, Conda, SDKMAN, and
   asdf/mise have regression coverage for that contract.
 - [x] Make lock generation/consumption cover every supported mutable method, or
-  narrow the documented reproducibility promise. Done: the promise is narrowed —
+  narrow the documented reproducibility promise. Done: the promise is narrowed.
   `docs/support-boundary.md` tabulates, per selector class, what lock v1 pins and
   what it ignores, and documents every frozen failure mode plus `update` merge
   semantics; the generated `immutable-lock` capability text, the `internal/lock`
@@ -103,9 +103,9 @@ Work on the current execution model comes before adding more installer types.
   generation, contracttest coverage registration, environment-target
   projection (`internal/exec/environment_target.go`), validate git/container
   checks, planner identity, and app github-latest handling all derive from
-  `methodkind.Contracts`. The final scattered conditional — the
+  `methodkind.Contracts`. The final scattered conditional (the
   `cargo.secret_ref` execution-coverage exception, previously inlined in
-  three places — now lives in one `kind.field`-keyed exclusion table in
+  three places) now lives in one `kind.field`-keyed exclusion table in
   `internal/contracttest/execution_coverage.go` with a drift guard. Remaining
   kind-based branches implement runtime behavior that is inherently
   method-specific (for example credential transport and source/native
@@ -227,7 +227,7 @@ Work on the current execution model comes before adding more installer types.
   (`errcheck` 159, `gosec` 368, `staticcheck` 19, `errorlint` 11, `unused` 1);
   the per-linter cap hid the true `errcheck`/`gosec` counts. Done: an uncapped
   re-audit on 2026-09-26 found the true remaining backlog was already down to
-  109 (`errcheck` 97, `staticcheck` 9, `errorlint` 2, `gosec` 1) — most of the
+  109 (`errcheck` 97, `staticcheck` 9, `errorlint` 2, `gosec` 1). Most of the
   558 had been resolved by prior security/lint work without the roadmap entry
   being updated. Closed the rest: unchecked `Close`/`Fprintf`/`RemoveAll`
   errors now explicit (`_ = `/`_, _ = `), the two `%v`-for-error `Errorf`

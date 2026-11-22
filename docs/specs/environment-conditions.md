@@ -3,9 +3,9 @@
 Status: contract for implementation (dep-ixd.5, accepted 2026-10-25).
 `schema_version` stays `1`; no parser alias or migration is introduced.
 
-This document defines how a `when` condition is evaluated against host facts.
-It is authoritative for `internal/config` matching, `depengine validate`,
-`depengine why`, and candidate selection.
+A `when` condition is evaluated against host facts. This rule is authoritative
+for `internal/config` matching, `depengine validate`, `depengine why`, and
+candidate selection.
 
 ## Terms
 
@@ -116,5 +116,4 @@ intentional fail-closed change: on a Linux host where WSL or container detection
 is inconclusive, `is_wsl = false` or `is_container = false` no longer matches.
 Recipes that relied on "not detected means false" must either accept the
 inconclusive case explicitly (omit the field) or keep the condition and rely on
-the fact that an inconclusive host is not silently treated as a conclusive
-negative.
+an inconclusive host not being treated as a conclusive negative.

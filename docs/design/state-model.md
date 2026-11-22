@@ -38,11 +38,11 @@ This is an order of authority, not a requirement that every command materialize 
 
 `internal/plan/verification.go` (`Reconcile`) is authoritative:
 
-- **`satisfied`** — target is present and every desired identity field is authoritatively known and equal.
-- **`absent`** — the adapter authoritatively reports no target. This is not equivalent to an uncertain probe.
-- **`drifted`** — target is present and at least one known identity field differs; known drift takes precedence over other unverifiable fields.
-- **`unknown`** — presence cannot be established, or a present target lacks authoritative values for one or more desired identity fields, with no known mismatch.
-- **`broken`** — desired identity, presence value, observation field set, or verification probe is invalid or failed.
+- **`satisfied`**: target is present and every desired identity field is authoritatively known and equal.
+- **`absent`**: the adapter authoritatively reports no target. This is not equivalent to an uncertain probe.
+- **`drifted`**: target is present and at least one known identity field differs; known drift takes precedence over other unverifiable fields.
+- **`unknown`**: presence cannot be established, or a present target lacks authoritative values for one or more desired identity fields, with no known mismatch.
+- **`broken`**: desired identity, presence value, observation field set, or verification probe is invalid or failed.
 
 A missing known field is not an empty value: `KnownFields` determines which reported values are authoritative. The support boundary describes command-specific behavior; notably, remove and undo stop on `drifted`/`unknown`/`broken` (a projected removal identity that no longer matches the host could target another version or package), upgrade stops on `unknown`/`broken`, and proven absence can release tracked ownership without invoking a remover.
 
@@ -162,10 +162,10 @@ recovery from planning claims. See
 
 ## References
 
-- [ADR-001 — Universal lock projection](adr-001-universal-lock-projection.md)
-- [ADR-002 — Transactional preparation](adr-002-transactional-preparation.md)
-- [ADR-003 — Hook lifecycle](adr-003-hook-lifecycle.md)
-- [ADR-005 — Resolved install plan projection](adr-005-resolved-install-plan-projection.md)
-- [ADR-010 — Global resource effects and claims](adr-010-global-resource-effects-and-claims.md)
+- [ADR-001: Universal lock projection](adr-001-universal-lock-projection.md)
+- [ADR-002: Transactional preparation](adr-002-transactional-preparation.md)
+- [ADR-003: Hook lifecycle](adr-003-hook-lifecycle.md)
+- [ADR-005: Resolved install plan projection](adr-005-resolved-install-plan-projection.md)
+- [ADR-010: Global resource effects and claims](adr-010-global-resource-effects-and-claims.md)
 - [Support boundary](../support-boundary.md)
 - [Schema reference](../schema-reference.md)

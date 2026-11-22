@@ -55,7 +55,7 @@ not an instruction boundary.
 
 ## ADR or spec?
 
-Use an ADR when the important artifact is a decision and why it was made. ADRs
+Use an ADR when the thing worth preserving is a decision and why it was made. ADRs
 are historical and can remain after they are superseded.
 
 Use a spec when code or validation must follow an active contract. Update the
