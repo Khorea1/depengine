@@ -89,6 +89,12 @@ func (ex *Executor) identifyBatchCandidates(ctx context.Context, rc *runContext,
 				resolutions[toolName] = resolution
 				break
 			}
+			// An externally observed target cannot be upgraded or reinstalled
+			// by the batch shortcut. The serial path can explain the conflict.
+			if tracked, ok := rc.trackedTools[toolName]; ok && tracked.ObservedOnly {
+				resolutions[toolName] = resolution
+				break
+			}
 			// The batch shortcut must not bypass the serial method-identity
 			// guard, including its already-installed verification shortcut.
 			if rc.trackedMethodConflict(toolName, method) != "" {

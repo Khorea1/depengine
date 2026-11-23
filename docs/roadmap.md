@@ -1,5 +1,15 @@
 # Roadmap
 
+**External ownership gate 022 (2026-11-22):** A real npm package installed
+outside depengine was formerly persisted as an ordinary tracked installation
+when `install` found it already satisfied, making later removal eligible.
+Delivery 022 stores `observed_only` for newly seen external installations,
+reports that distinction via `status` and `audit`, and blocks remove, undo,
+upgrade, and implicit repair. [Reproducible real-npm evidence](research/2026-11-22-external-ownership-022.md)
+passed 30/30 assertions in two isolated runs. This does not retroactively
+establish the origins of legacy unmarked state, nor prove cross-schema shared
+resource safety. New-feature freeze remains.
+
 **Real interruption gate 021 (2026-11-22):** A real npm `postinstall`
 was interrupted by `SIGKILL` after recording an external side effect. On the
 020 baseline npm already listed the package, so the next install silently

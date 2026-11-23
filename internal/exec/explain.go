@@ -164,6 +164,15 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 			appendAttempt(attempt, method)
 			continue
 		}
+		if tracked != nil && tracked.ObservedOnly && verification.State != plan.StateSatisfied {
+			attempt.Status = "failed"
+			attempt.ReasonCode = ReasonExternallyObserved
+			attempt.Error = "external observation is not owned; inspect and forget the tool before any repair or reinstall"
+			blockedByTerminal = attempt.Error
+			blockedByTrackedMethod = true
+			appendAttempt(attempt, method)
+			continue
+		}
 		// An alternate method that happens to be installed does not prove
 		// ownership of the method recorded by depengine.
 		if verification.State == plan.StateSatisfied {
@@ -180,6 +189,10 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 		switch verification.State {
 		case plan.StateSatisfied:
 			attempt.Status = "already_installed"
+			if tracked != nil && tracked.ObservedOnly {
+				attempt.ReasonCode = ReasonExternallyObserved
+				attempt.Error = "installed outside depengine; presence is not authorization to upgrade or remove it"
+			}
 			appendAttempt(attempt, method)
 			continue
 		case plan.StateAbsent:

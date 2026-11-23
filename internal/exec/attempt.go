@@ -245,6 +245,13 @@ func (ex *Executor) gateAlreadyInstalled(ac *candidateAttempt, result *ToolResul
 		return proceed
 	}
 	verification, err := ex.VerifyResolvedCandidate(ac.toolCtx, ac.tool, ac.method, ac.resolved)
+	// An observed external installation is not owned. Its exact satisfied
+	// identity may be reported, but no mutation or fallback may replace it.
+	if observed, ok := ac.run.trackedTools[ac.tool.Name]; ok && observed.ObservedOnly && (err != nil || verification.State != plan.StateSatisfied) {
+		detail := fmt.Sprintf("%s was observed outside depengine; desired state is no longer verified; no automatic repair, upgrade, or adoption; inspect the external installation and run 'depengine forget %s' only after resolving it", ac.tool.Name, ac.tool.Name)
+		ex.failCandidate(ac, result, detail)
+		return finishTool
+	}
 	if err != nil {
 		detail := fmt.Sprintf("%s: verify desired state: %v", ac.displayKind, err)
 		ex.skipCandidate(ac, result, "failed", detail)

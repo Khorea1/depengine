@@ -36,7 +36,7 @@ func newRemoveCmd() *cobra.Command {
 		Use:     "remove [tool...]",
 		Aliases: []string{"rm", "uninstall"},
 		Short:   ifPT("Remover ferramentas do sistema", "Remove tools from the system"),
-		Long:    ifPT("Observa o alvo rastreado antes da remoção. Alvos ausentes comprovadamente liberam state e ownership; observações drifted, unknown ou broken preservam o state e falham. Se a instalação mudou fora do depengine, use 'depengine forget' para largar o rastreamento e limpe manualmente.", "Observes the tracked target before removal. Proven-absent targets release state and ownership; drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually."),
+		Long:    ifPT("Observa o alvo rastreado antes da remoção. Alvos comprovadamente ausentes liberam state e ownership; ferramentas apenas observadas externamente, assim como estados drifted, unknown ou broken, não são removidas. Se a instalação mudou fora do depengine, use 'depengine forget' para largar o rastreamento e limpe manualmente.", "Observes the tracked target before removal. Proven-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually."),
 		Example: `  depengine remove bat                  # remove one tool
   depengine remove bat lsd --dry-run    # preview the removal
   depengine remove --all --force        # remove everything without prompting`,
@@ -485,6 +485,10 @@ func (s *removeSession) removeTrackedTool(ctx context.Context, toolName string, 
 	if !exists {
 		return s.removedThisRun[toolName]
 	}
+	if toolState.ObservedOnly {
+		log.Default.Error("cannot remove externally observed tool; depengine did not install it (use 'depengine forget <tool>' to drop observation without touching the host)", "tool", toolName)
+		return false
+	}
 	// A schema, when supplied, is the only source of typed reference names:
 	// persisted ownership and tool state deliberately exclude them.
 	ctx = removeToolContext(ctx, s.schemaTools[toolName])
@@ -633,6 +637,10 @@ func (s *removeSession) cleanupReleasedPrerequisites(ctx context.Context, ownerN
 // planDryRunRemoval renders what a real removal would do without touching
 // the system or state. Read-only: resolver lookup plus ownership planning.
 func (s *removeSession) planDryRunRemoval(toolName string, toolState state.ToolState) bool {
+	if toolState.ObservedOnly {
+		log.Default.Error("cannot remove externally observed tool; depengine did not install it (use 'depengine forget <tool>' to drop observation without touching the host)", "tool", toolName)
+		return false
+	}
 	remover, methodKind, found := s.lookupRemovalAdapter(toolName, toolState)
 	if !found {
 		return false

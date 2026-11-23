@@ -60,6 +60,11 @@ type InstallAttempt struct {
 
 // ToolState records one installed tool.
 type ToolState struct {
+	// ObservedOnly means a matching tool was found on the host but depengine
+	// did not install it. Presence is NOT authorization to upgrade, remove,
+	// migrate, or claim the physical installation. Legacy unmarked state keeps
+	// its historic behavior because its provenance cannot be reconstructed.
+	ObservedOnly bool `json:"observed_only,omitempty"`
 	// Method is the method name used for installation (e.g. "native", "cargo").
 	Method string `json:"method"`
 	// MethodKind is the technical method kind (e.g. "http"), not the display label.
@@ -368,6 +373,11 @@ func validateStateSemantics(s *State) error {
 	}
 	if err := plan.ValidateOwnedResourceSnapshot(s.OwnedResources); err != nil {
 		return fmt.Errorf("owned resources: %w", err)
+	}
+	for name, tool := range s.Tools {
+		if tool.ObservedOnly && tool.ArchivePayloadOwned() {
+			return fmt.Errorf("observed-only tool %q must not claim archive payload ownership", name)
+		}
 	}
 	for tool, attempt := range s.InstallAttempts {
 		if tool == "" || attempt.Method == "" || attempt.MethodKind == "" {

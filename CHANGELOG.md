@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Distinguish externally preexisting packages from depengine-installed ones:
+  persist `observed_only` for a satisfied but previously untracked tool, show
+  `observed` in status and a warning in audit, and block remove/undo/upgrade,
+  implicit repair and native batch mutation. `forget` only clears the local
+  observation. Legacy state without provenance cannot be reclassified safely.
+  Verified with a real npm local prefix and loopback registry (022).
 - Persist an ordinary installer-entry marker before invoking a tracked
   external manager. On crash or unknown outcome, stop subsequent installs
   even if the manager lists the package: its lifecycle may be incomplete.

@@ -213,7 +213,7 @@ Examples:
 .fi
 .TP
 .B "depengine remove [tool...] [flags]"
-Observes the tracked target before removal. Proven\-absent targets release state and ownership; drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually.
+Observes the tracked target before removal. Proven\-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually.
 Aliases: rm, uninstall.
 .PP
 Examples:
@@ -248,7 +248,7 @@ Examples:
 .fi
 .TP
 .B "depengine status [flags]"
-Reconciles tracked state with identity observed on the host. Status values include installed, missing, outdated, unknown, and broken.
+Reconciles tracked state with identity observed on the host. Statuses include installed, observed (present but not managed), missing, outdated, unknown, and broken.
 Aliases: st.
 .PP
 Examples:
@@ -269,7 +269,7 @@ Examples:
 .fi
 .TP
 .B "depengine undo [flags]"
-Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; drifted, unknown or broken observations preserve state and fail.
+Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail.
 Aliases: rollback.
 .PP
 Examples:
