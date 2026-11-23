@@ -33,6 +33,7 @@ type runContext struct {
 	report            *ExecReport
 	failed            map[string]string
 	recoveredCommits  map[string]recoveredCandidateCommit
+	trackedTools      map[string]depstate.ToolState // snapshot after recovery; blocks silent method changes
 	dependencies      map[string]*dependencyRun
 	dependencyMu      sync.Mutex
 }
@@ -59,6 +60,46 @@ func (ex *Executor) newRunContext(ctx context.Context, s *config.Schema, clan st
 		recoveredCommits:  make(map[string]recoveredCandidateCommit),
 		dependencies:      make(map[string]*dependencyRun),
 	}
+}
+
+// loadTrackedTools captures the installation origins before candidate planning.
+// The CLI holds the mutation lock across Execute; this snapshot does not
+// establish exclusive ownership for direct API callers using no CLI lock.
+func (ex *Executor) loadTrackedTools(rc *runContext) error {
+	if ex.schemaPath == "" {
+		return nil
+	}
+	current, err := depstate.Load()
+	if err != nil {
+		return fmt.Errorf("load tracked installations before method selection: %w", err)
+	}
+	rc.trackedTools = current.Tools
+	return nil
+}
+
+// trackedMethodConflict is a selection guard, not an adoption or migration
+// mechanism. Comparing the persisted kind AND label prevents treating two
+// same-kind, differently configured candidates as interchangeable.
+func (rc *runContext) trackedMethodConflict(toolName string, method *config.MethodCandidate) string {
+	tracked, ok := rc.trackedTools[toolName]
+	if !ok {
+		return ""
+	}
+	return trackedMethodConflictMessage(toolName, method, &tracked)
+}
+
+func trackedMethodConflictMessage(toolName string, method *config.MethodCandidate, tracked *depstate.ToolState) string {
+	if tracked == nil || method == nil {
+		return ""
+	}
+	kind := tracked.MethodKind
+	if kind == "" {
+		kind = tracked.Method // legacy kind-only state
+	}
+	if kind == method.Kind && tracked.Method == displayMethodKind(method) {
+		return ""
+	}
+	return fmt.Sprintf("%s is tracked via %q (kind %q), but method %q (kind %q) was selected; implicit cross-method migration or coexistence is blocked; inspect the existing installation, restore the recorded method to remove it with depengine, or remove it manually and then use 'depengine forget %s' before installing with the new preference", toolName, tracked.Method, kind, displayMethodKind(method), method.Kind, toolName)
 }
 
 func (rc *runContext) selectedMethods(tool *config.Tool) []*config.MethodCandidate {

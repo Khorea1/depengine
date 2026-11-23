@@ -12,6 +12,7 @@ import (
 	"github.com/Khorea1/depengine/internal/graph"
 	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/run"
+	depstate "github.com/Khorea1/depengine/internal/state"
 	"github.com/Khorea1/depengine/internal/term"
 	"github.com/spf13/cobra"
 )
@@ -395,8 +396,18 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 		return exitWithCode(1)
 	}
 
+	current, err := depstate.Load()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: read tracked state for why: %v\n", err)
+		return exitWithCode(3)
+	}
 	ex := newProjectExecutor(s, clan, facts, run.OSExecRunner{})
-	attempts := ex.ExplainTool(ctx, tool, clan)
+	tracked, hasTracked := current.Tools[toolName]
+	var trackedPtr *depstate.ToolState
+	if hasTracked {
+		trackedPtr = &tracked
+	}
+	attempts := ex.ExplainToolWithTrackedState(ctx, tool, clan, trackedPtr)
 	report := buildWhyReport(toolName, tool, s.Provenance[toolName], attempts)
 	if *whyJSON {
 		if err := writeMachineOutput(os.Stdout, "why", report); err != nil {
@@ -482,12 +493,22 @@ func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifes
 		fmt.Fprintf(os.Stderr, "  manifest: %s (%d tools merged)\n", project.ManifestPath, project.ManifestCount)
 	}
 
+	current, err := depstate.Load()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: read tracked state for why --all: %v\n", err)
+		return exitWithCode(3)
+	}
 	names := sortedToolNames(s.Tools)
 	ex := newProjectExecutor(s, clan, facts, run.OSExecRunner{})
 	reports := make([]*whyReport, 0, len(names))
 	for _, name := range names {
 		tool := s.Tools[name]
-		attempts := ex.ExplainTool(ctx, tool, clan)
+		tracked, hasTracked := current.Tools[name]
+		var trackedPtr *depstate.ToolState
+		if hasTracked {
+			trackedPtr = &tracked
+		}
+		attempts := ex.ExplainToolWithTrackedState(ctx, tool, clan, trackedPtr)
 		reports = append(reports, buildWhyReport(name, tool, s.Provenance[name], attempts))
 	}
 

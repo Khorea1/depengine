@@ -231,6 +231,10 @@ func (ex *Executor) gateUnpinnableReplacement(ac *candidateAttempt, result *Tool
 	// A mutable selector is already concrete enough to verify before a
 	// candidate prepares a source. Handle satisfied, indeterminate, and
 	// drifted states here; only confirmed absence may proceed to install.
+	if detail := ac.run.trackedMethodConflict(ac.tool.Name, ac.method); detail != "" {
+		ex.failCandidate(ac, result, detail)
+		return finishTool
+	}
 	return ex.gateAlreadyInstalled(ac, result)
 }
 
@@ -353,6 +357,13 @@ func (ex *Executor) probeSourceAvailability(ac *candidateAttempt, result *ToolRe
 		ex.skipCandidate(ac, result, "skip_unavailable", fmt.Sprintf("%s: package not found in repo/index", ac.displayKind))
 		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "skip_not_in_repo")
 		return nextMethod
+	}
+	// A new preference is not permission to create a second physical install.
+	// Check after read-only eligibility but before any source preparation,
+	// verification shortcut, pre-hook, prerequisite or installer mutation.
+	if detail := ac.run.trackedMethodConflict(ac.tool.Name, ac.method); detail != "" {
+		ex.failCandidate(ac, result, detail)
+		return finishTool
 	}
 	return proceed
 }

@@ -1284,6 +1284,22 @@ legacy = { method_only = ["aur", "git"], aur = { pkg = "legacy" }, git = { url =
 - Both live at tool level (same level as `requires`, `tags`, `post_install`),
   not inside a method block.
 
+**Tracked installations and preference changes.** `method_prefer` and
+`method_only` control which *eligible* candidate is tried first; changing them
+does not authorize migration or coexistence with a different recorded method.
+When `install` encounters a usable method or differently labeled candidate
+that conflicts with the stored installation identity, it stops before adding
+sources, running lifecycle hooks/prerequisites, or invoking an installer.
+`depengine why <tool>` reports `tracked_method_conflict`; `install --dry-run`
+respects the same boundary. Methods known to be unavailable may still fall
+through to a matching tracked method. The original installation and state are
+preserved. To change managers, first inspect and explicitly remove the tracked
+installation with `depengine remove <tool>` while its method is still declared,
+then change the preference and reinstall. If the installation was removed
+externally, inspect the host and use `depengine forget <tool>` to release the
+tracking record; **forget does not remove software**. Coexistence and automatic
+cross-manager migrations are not supported by this safety boundary.
+
 `kind` selects the adapter. A candidate subtable name selects that same kind
 only when it is a known method name; otherwise it is a label and the subtable
 must set `kind` explicitly. Order selectors match either a kind or an exact

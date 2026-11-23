@@ -89,6 +89,12 @@ func (ex *Executor) identifyBatchCandidates(ctx context.Context, rc *runContext,
 				resolutions[toolName] = resolution
 				break
 			}
+			// The batch shortcut must not bypass the serial method-identity
+			// guard, including its already-installed verification shortcut.
+			if rc.trackedMethodConflict(toolName, method) != "" {
+				resolutions[toolName] = resolution
+				break // leave the tool for the serial path's terminal diagnostic
+			}
 			verification, ok := ex.batchPresence(toolCtx, tool, method, resolvedPlan)
 			if !ok {
 				// A failed or broken V2 observation is not evidence that the

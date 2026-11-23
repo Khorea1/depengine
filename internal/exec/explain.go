@@ -9,6 +9,7 @@ import (
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/run"
 	"github.com/Khorea1/depengine/internal/source"
+	depstate "github.com/Khorea1/depengine/internal/state"
 )
 
 func explainIntent(method *config.MethodCandidate) map[string]string {
@@ -67,18 +68,25 @@ func declaredCandidateOrdinal(tool *config.Tool, method *config.MethodCandidate)
 //
 // This is the engine behind `depengine why <tool>`.
 func (ex *Executor) ExplainTool(ctx context.Context, tool *config.Tool, clan string) []MethodAttempt {
-	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime))
+	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), nil)
+}
+
+// ExplainToolWithTrackedState annotates read-only decisions with the
+// installed method identity. Callers supply a validated state snapshot; this
+// method does not load or modify persistent state.
+func (ex *Executor) ExplainToolWithTrackedState(ctx context.Context, tool *config.Tool, clan string, tracked *depstate.ToolState) []MethodAttempt {
+	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), tracked)
 }
 
 // ExplainToolWithSourceRevisions returns attempts and credential-free Git HEAD
 // observations from this read-only explanation, without retaining them on ex.
 func (ex *Executor) ExplainToolWithSourceRevisions(ctx context.Context, tool *config.Tool, clan string) ([]MethodAttempt, []source.SourceRevision) {
 	manager := source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime)
-	attempts := ex.explainTool(ctx, tool, clan, manager)
+	attempts := ex.explainTool(ctx, tool, clan, manager, nil)
 	return attempts, manager.SourceRevisions()
 }
 
-func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan string, manager *source.Manager) []MethodAttempt {
+func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan string, manager *source.Manager, tracked *depstate.ToolState) []MethodAttempt {
 	ctx = omitToolSecretEnvironment(ctx, tool)
 	orderedMethods := ex.SelectedMethods(tool, clan)
 	methods := orderedMethods
@@ -105,6 +113,7 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 	// as blocked. Factual states (already installed, skips, failures) are
 	// still reported as observed.
 	var blockedByTerminal string
+	var blockedByTrackedMethod bool
 
 	for _, method := range methods {
 		displayKind := method.Kind
@@ -117,6 +126,15 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 			Label:          method.Label,
 			Candidate:      candidate,
 			CandidateKnown: candidateKnown,
+		}
+		// Once install would stop on an implicit method switch, no later
+		// candidate is selectable in this same invocation.
+		if blockedByTrackedMethod {
+			attempt.Status = "failed"
+			attempt.ReasonCode = ReasonBlockedByTerminal
+			attempt.Error = "blocked by earlier tracked-method conflict: " + blockedByTerminal
+			appendAttempt(attempt, method)
+			continue
 		}
 		selection := ex.resolveCandidateForSelection(ctx, tool, method, clan)
 		attempt.PlanIntent = selection.intent
@@ -145,6 +163,19 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 			attempt.Error = fmt.Sprintf("%s: verify desired state: %s", displayKind, run.RedactSensitiveText(verifyErr.Error()))
 			appendAttempt(attempt, method)
 			continue
+		}
+		// An alternate method that happens to be installed does not prove
+		// ownership of the method recorded by depengine.
+		if verification.State == plan.StateSatisfied {
+			if detail := trackedMethodConflictMessage(tool.Name, method, tracked); detail != "" {
+				attempt.Status = "failed"
+				attempt.ReasonCode = ReasonTrackedMethodConflict
+				attempt.Error = detail
+				blockedByTerminal = detail
+				blockedByTrackedMethod = true
+				appendAttempt(attempt, method)
+				continue
+			}
 		}
 		switch verification.State {
 		case plan.StateSatisfied:
@@ -206,6 +237,17 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 				appendAttempt(attempt, method)
 				continue
 			}
+		}
+		// Mirror the serial availability gate before claiming a method
+		// would install. A tracked origin makes changing methods terminal.
+		if detail := trackedMethodConflictMessage(tool.Name, method, tracked); detail != "" {
+			attempt.Status = "failed"
+			attempt.ReasonCode = ReasonTrackedMethodConflict
+			attempt.Error = detail
+			blockedByTerminal = detail
+			blockedByTrackedMethod = true
+			appendAttempt(attempt, method)
+			continue
 		}
 		if sourceProbe.preparationPlan != nil && resolvedPlan != nil {
 			projected := *resolvedPlan
