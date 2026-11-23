@@ -84,6 +84,29 @@ func TestCrossStateInstallRefusesWhenOtherRootsVersionIsUnknown(t *testing.T) {
 	}
 }
 
+// why is read-only but must not present a cross-state refusal as runnable.
+func TestWhyExplainsCrossStateVersionConflict(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	seedOtherRoot(t, tmp, depstate.ToolState{
+		Method: "npm", MethodKind: "npm", Config: map[string]any{"pkg": "probe"},
+	})
+
+	adapter := &versionedPkgAdapter{testMockAdapter: &testMockAdapter{kindValue: "npm", stateful: true}, pkg: "probe", version: "2.0.0"}
+	ex := preferenceGuardExecutor(adapter)
+	tool := &config.Tool{Name: "probe", Methods: []*config.MethodCandidate{
+		{Kind: "npm", Config: map[string]any{"pkg": "probe", "version": "2.0.0"}},
+	}}
+	attempts := ex.ExplainToolWithTrackedTools(context.Background(), tool, "linux", nil)
+	if len(attempts) != 1 || attempts[0].Status != "failed" || attempts[0].ReasonCode != ReasonCrossStateConflict {
+		t.Fatalf("why must explain the cross-state conflict, got %+v", attempts)
+	}
+	if !strings.Contains(attempts[0].Error, "cannot prove") {
+		t.Fatalf("why diagnostic must explain the unproven version: %q", attempts[0].Error)
+	}
+}
+
 // The native batch shortcut is only an optimization; it must not install a
 // package another live state root tracks at an unproven version.
 func TestCrossStateNativeBatchFallsBackToSerialRefusal(t *testing.T) {

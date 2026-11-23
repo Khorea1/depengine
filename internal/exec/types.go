@@ -116,6 +116,7 @@ const (
 	ReasonBlockedByTerminal     = "blocked_by_terminal_error"
 	ReasonTrackedMethodConflict = "tracked_method_conflict"
 	ReasonSharedDeclaredTarget  = "shared_declared_target"
+	ReasonCrossStateConflict    = "cross_state_conflict"
 	ReasonExternallyObserved    = "externally_observed"
 	ReasonMethodOnly            = "method_only"
 )
