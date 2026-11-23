@@ -105,6 +105,9 @@ func TestConflictingHostRootReportsCorruptRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +116,7 @@ func TestConflictingHostRootReportsCorruptRegistry(t *testing.T) {
 	}
 }
 
-func TestConflictingHostRootForVersionOnlyReportsDifferentKnownVersions(t *testing.T) {
+func TestConflictingHostRootVersionOnlyAllowsProvenEqualVersions(t *testing.T) {
 	tmp := t.TempDir()
 	rootA := filepath.Join(tmp, "state-a")
 	rootB := filepath.Join(tmp, "state-b")
@@ -124,24 +127,67 @@ func TestConflictingHostRootForVersionOnlyReportsDifferentKnownVersions(t *testi
 	})
 
 	useRoots(t, tmp, rootA)
-	other, _, otherVersion, found, err := ConflictingHostRootForVersion("npm", "shared", "2.0.0")
+	conflict, err := ConflictingHostRootVersion("npm", "shared", "2.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !found || otherVersion != "1.0.0" {
-		t.Fatalf("version conflict not reported: found=%v other=%q", found, otherVersion)
+	if conflict == nil || conflict.OtherVersion != "1.0.0" || conflict.Incomparable {
+		t.Fatalf("different concrete version not reported as comparable conflict: %+v", conflict)
 	}
-	if !strings.Contains(other, "state-b") {
-		t.Fatalf("other root = %q", other)
+	if !strings.Contains(conflict.StatePath, "state-b") {
+		t.Fatalf("other root = %q", conflict.StatePath)
 	}
-	if _, _, _, found, err := ConflictingHostRootForVersion("npm", "shared", "1.0.0"); err != nil || found {
-		t.Fatalf("same version treated as conflict: found=%v err=%v", found, err)
+	if conflict, err := ConflictingHostRootVersion("npm", "shared", "1.0.0"); err != nil || conflict != nil {
+		t.Fatalf("same concrete version treated as conflict: %+v err=%v", conflict, err)
 	}
-	if _, _, _, found, err := ConflictingHostRootForVersion("npm", "shared", ""); err != nil || found {
-		t.Fatalf("unknown desired version treated as conflict: found=%v err=%v", found, err)
+	// Non-concrete selectors cannot prove byte equality; they must fail closed.
+	for _, unknown := range []string{"", "latest"} {
+		conflict, err := ConflictingHostRootVersion("npm", "shared", unknown)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if conflict == nil || !conflict.Incomparable {
+			t.Fatalf("desired version %q was not treated as an unproven conflict: %+v", unknown, conflict)
+		}
 	}
-	if _, _, _, found, err := ConflictingHostRootForVersion("npm", "other", "2.0.0"); err != nil || found {
-		t.Fatalf("unrelated package treated as conflict: found=%v err=%v", found, err)
+	if conflict, err := ConflictingHostRootVersion("npm", "other", "2.0.0"); err != nil || conflict != nil {
+		t.Fatalf("unrelated package treated as conflict: %+v err=%v", conflict, err)
+	}
+}
+
+func TestConflictingHostRootVersionFailsClosedWhenOtherVersionIsUnknown(t *testing.T) {
+	tmp := t.TempDir()
+	rootA := filepath.Join(tmp, "state-a")
+	rootB := filepath.Join(tmp, "state-b")
+
+	useRoots(t, tmp, rootB)
+	saveRoot(t, map[string]ToolState{
+		"other": {Method: "npm", MethodKind: "npm", Config: map[string]any{"pkg": "shared"}},
+	})
+
+	useRoots(t, tmp, rootA)
+	conflict, err := ConflictingHostRootVersion("npm", "shared", "2.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conflict == nil || !conflict.Incomparable || conflict.OtherVersion != "" {
+		t.Fatalf("unknown other version was not treated as an unproven conflict: %+v", conflict)
+	}
+}
+
+func TestHostRegistryReadsDoNotCreateConfigState(t *testing.T) {
+	tmp := t.TempDir()
+	useRoots(t, tmp, filepath.Join(tmp, "state-a"))
+	configDir := filepath.Join(tmp, "config")
+
+	if _, _, found, err := ConflictingHostRoot("npm", "shared"); err != nil || found {
+		t.Fatalf("empty registry: found=%v err=%v", found, err)
+	}
+	if conflict, err := ConflictingHostRootVersion("npm", "shared", "1.0.0"); err != nil || conflict != nil {
+		t.Fatalf("empty registry: %+v err=%v", conflict, err)
+	}
+	if _, err := os.Stat(configDir); !os.IsNotExist(err) {
+		t.Fatalf("read-only registry lookup created %q (err=%v); dry runs must not write", configDir, err)
 	}
 }
 

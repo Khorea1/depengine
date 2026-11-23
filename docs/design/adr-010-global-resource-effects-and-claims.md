@@ -60,10 +60,12 @@ re-litigate them, and so the still-gated parts are explicit.
    removals and incompatible install/upgrade replacements revalidate the other
    root's state file before refusing; missing files are abandoned entries; an
    unreadable registry warns and never claims disjointness. Real two-root npm
-   probes passed 32/32 (removal) and 23/23 (install). It remains per
-   `XDG_CONFIG_HOME` and per OS user, matches declared kind plus package
-   (plus concrete version for replacement), and has no state-version migration,
-   adoption policy or cross-kind evidence.
+   probes passed 32/32 (removal) and 23/23 (install). Replacement is admitted
+   only when both roots prove the same concrete version; a different or
+   non-concrete version on either side is an unproven conflict and refuses
+   (delivery 032). It remains per `XDG_CONFIG_HOME` and per OS user, matches
+   declared kind plus package, and has no state-version migration, adoption
+   policy or cross-kind evidence.
 5. **Lock order is fixed:** per-user host mutation lock, then the state-root
    lock, then the schema lockfile, then host guards acquired in sorted order.
    New guards must be acquired before any mutation and held through claim
@@ -72,6 +74,9 @@ re-litigate them, and so the still-gated parts are explicit.
 6. **Legacy records stay unassigned.** They are not adopted by paths, checksums
    or presence. Explicit single-tool removal keeps working; schema-scoped bulk
    removal preserves them and reports that it did.
+
+The registry is read-only for observers: querying it never creates the config
+directory. Only a successful state publication writes it.
 
 ADR-010 remains a gate for: a durable claim ledger, state-version migration, and
 enforcement in `AdapterV2`/batch/undo. Deliveries 028–030 are the implemented

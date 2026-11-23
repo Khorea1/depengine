@@ -107,6 +107,13 @@ func (ex *Executor) identifyBatchCandidates(ctx context.Context, rc *runContext,
 				resolutions[toolName] = resolution
 				break
 			}
+			// Nor may it change a package another live state root tracks at an
+			// unproven version. Leave the candidate to the serial path, which
+			// owns the cross-state diagnostic and the registry warning.
+			if detail, conflictErr := crossStateMutationConflict(toolName, method.Kind, crossStatePackage(resolvedPlan, method), crossStateVersion(resolvedPlan, method)); conflictErr != nil || detail != "" {
+				resolutions[toolName] = resolution
+				break
+			}
 			verification, ok := ex.batchPresence(toolCtx, tool, method, resolvedPlan)
 			if !ok {
 				// A failed or broken V2 observation is not evidence that the

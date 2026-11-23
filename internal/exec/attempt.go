@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -406,46 +405,75 @@ func (ex *Executor) refuseSharedPackageMutation(ac *candidateAttempt, result *To
 	return true
 }
 
-// refuseCrossStateMutation refuses to replace a package another live state
-// root tracks at a different concrete version. The other root's record is
-// revalidated by ConflictingHostRootForVersion; unknown versions prove no
-// incompatibility and keep the previous behavior.
+// refuseCrossStateMutation refuses to mutate a package another live state root
+// tracks unless both sides resolve to the same concrete version. This path is
+// reached only when the current operation really transitions the host, so a
+// satisfied target is still reported without touching a shared package. A
+// missing, channel or otherwise non-concrete version on either side is an
+// unproven conflict and fails closed: installing it could silently replace
+// bytes the other root depends on.
 func (ex *Executor) refuseCrossStateMutation(ac *candidateAttempt, result *ToolResult) bool {
 	if ac.method == nil || ac.resolved == nil {
 		return false
 	}
-	pkg := ac.resolved.Identity.Package
-	if pkg == "" {
-		pkg, _ = ac.method.Config["pkg"].(string)
-	}
-	version := ac.resolved.Identity.Version
-	if version == "" {
-		version, _ = ac.method.Config["version"].(string)
-	}
-	if !comparableVersion(version) {
-		return false
-	}
-	otherState, otherSchema, otherVersion, found, err := state.ConflictingHostRootForVersion(ac.method.Kind, pkg, version)
+	detail, err := crossStateMutationConflict(ac.tool.Name, ac.method.Kind, crossStatePackage(ac.resolved, ac.method), crossStateVersion(ac.resolved, ac.method))
 	if err != nil {
 		ex.logWarn(ac.toolCtx, "cross-state ownership could not be verified", "tool", ac.tool.Name, "error", err)
 		return false
 	}
-	if !found {
+	if detail == "" {
 		return false
 	}
-	owner := "schema " + otherSchema
-	if otherSchema == "" {
-		owner = "no recorded schema"
-	}
-	detail := fmt.Sprintf("installing %q would replace %s package %q with version %s, but state root %s (%s) tracks version %s; resolve it there first (set that XDG_STATE_HOME and upgrade, remove, or forget it) before changing the shared package here", ac.tool.Name, ac.method.Kind, pkg, version, otherState, owner, otherVersion)
 	ex.failCandidate(ac, result, detail)
 	return true
 }
 
-// comparableVersion rejects selectors that do not name one concrete version.
-func comparableVersion(version string) bool {
-	version = strings.TrimSpace(version)
-	return version != "" && version != "latest"
+// crossStatePackage and crossStateVersion read the same concrete identity the
+// transition would install, falling back to the declared method config.
+func crossStatePackage(resolved *plan.ResolvedInstallPlan, method *config.MethodCandidate) string {
+	if pkg := resolved.Identity.Package; pkg != "" {
+		return pkg
+	}
+	pkg, _ := method.Config["pkg"].(string)
+	return pkg
+}
+
+func crossStateVersion(resolved *plan.ResolvedInstallPlan, method *config.MethodCandidate) string {
+	if version := resolved.Identity.Version; version != "" {
+		return version
+	}
+	version, _ := method.Config["version"].(string)
+	return version
+}
+
+// crossStateMutationConflict builds the refusal for a package another live
+// state root tracks. Equal concrete versions are compatible; anything that
+// cannot be proven equal fails closed. Shared by the serial path and native
+// batch planning so the batch shortcut cannot bypass the guard.
+func crossStateMutationConflict(toolName, kind, pkg, version string) (string, error) {
+	conflict, err := state.ConflictingHostRootVersion(kind, pkg, version)
+	if err != nil {
+		return "", err
+	}
+	if conflict == nil {
+		return "", nil
+	}
+	owner := "schema " + conflict.SchemaPath
+	if conflict.SchemaPath == "" {
+		owner = "no recorded schema"
+	}
+	if conflict.Incomparable {
+		tracked := conflict.OtherVersion
+		if tracked == "" {
+			tracked = "an unknown version"
+		}
+		requested := "an unspecified version"
+		if state.ComparableVersion(version) {
+			requested = "version " + version
+		}
+		return fmt.Sprintf("installing %q would change %s package %q to %s, but state root %s (%s) tracks it at %s; depengine cannot prove those are the same bytes, so it refuses to mutate the shared package; resolve it there first (set that XDG_STATE_HOME and upgrade, remove, or forget it) or pin an exact version on both sides", toolName, kind, pkg, requested, conflict.StatePath, owner, tracked), nil
+	}
+	return fmt.Sprintf("installing %q would replace %s package %q with version %s, but state root %s (%s) tracks version %s; resolve it there first (set that XDG_STATE_HOME and upgrade, remove, or forget it) before changing the shared package here", toolName, kind, pkg, version, conflict.StatePath, owner, conflict.OtherVersion), nil
 }
 
 // prepareMissingSources materializes absent sources transactionally. The WAL

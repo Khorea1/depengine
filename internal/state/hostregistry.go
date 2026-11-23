@@ -38,11 +38,14 @@ func hostRegistryPath() (string, error) {
 	if err != nil || configDir == "" {
 		return "", fmt.Errorf("resolve per-user config directory: %w", err)
 	}
-	dir := filepath.Join(configDir, hostRegistryDirName)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, hostRegistryFile), nil
+	return filepath.Join(configDir, hostRegistryDirName, hostRegistryFile), nil
+}
+
+// ensureHostRegistryDir creates the registry directory for a write. Reads must
+// not call it: a dry-run or any read-only query must not create filesystem
+// state, and a missing registry is simply an empty one.
+func ensureHostRegistryDir(path string) error {
+	return os.MkdirAll(filepath.Dir(path), 0o700)
 }
 
 // legacyHostRegistryPath is the previous temp-backed location. Entries are
@@ -182,6 +185,9 @@ func saveHostRegistry(registry *hostRegistry) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureHostRegistryDir(path); err != nil {
+		return err
+	}
 	if registry.Version == 0 {
 		registry.Version = hostRegistryVersion
 	}
@@ -213,22 +219,49 @@ func saveHostRegistry(registry *hostRegistry) error {
 	return os.Rename(tmpName, path)
 }
 
-// ConflictingHostRootForVersion reports another live state root that tracks the
-// same declared kind and package at a different concrete version. Unknown
-// versions on either side prove no incompatibility and are not treated as
-// conflicts.
-func ConflictingHostRootForVersion(kind, pkg, version string) (statePath, schemaPath, otherVersion string, found bool, err error) {
+// ComparableVersion reports whether a version selector names exactly one
+// concrete version. Empty selectors, mutable channels ("latest") and channel
+// names such as "nightly" do not: two installations selected that way may
+// resolve to different bytes over time.
+func ComparableVersion(version string) bool {
+	version = strings.TrimSpace(version)
+	switch version {
+	case "", "latest", "stable", "beta", "nightly", "current", "*":
+		return false
+	}
+	return true
+}
+
+// HostRootVersionConflict describes another live state root that tracks the
+// same declared kind and package in a way that cannot be proven compatible
+// with the version the current operation would install. Incomparable is true
+// when either side's version is not concrete: the caller must treat that as an
+// unproven conflict, never as evidence of a compatible shared installation.
+//
+// This is declared-kind/package coordination evidence, not physical ownership;
+// different kinds or packages remain unproven rather than disjoint.
+type HostRootVersionConflict struct {
+	StatePath    string
+	SchemaPath   string
+	OtherVersion string
+	Incomparable bool
+}
+
+// ConflictingHostRootVersion reports another live state root that tracks the
+// same declared kind and package at a version the current operation would
+// change. Equal concrete versions are compatible and reported as no conflict.
+func ConflictingHostRootVersion(kind, pkg, version string) (*HostRootVersionConflict, error) {
 	kind = strings.TrimSpace(kind)
 	pkg = strings.TrimSpace(pkg)
 	version = strings.TrimSpace(version)
-	if kind == "" || pkg == "" || version == "" {
-		return "", "", "", false, nil
+	if kind == "" || pkg == "" {
+		return nil, nil
 	}
 	currentPath := DefaultPath()
 	current := CanonicalSchemaPath(currentPath)
 	registry, _, err := loadHostRegistry()
 	if err != nil {
-		return "", "", "", false, err
+		return nil, err
 	}
 	roots := make([]string, 0, len(registry.Roots))
 	for rootPath := range registry.Roots {
@@ -257,13 +290,20 @@ func ConflictingHostRootForVersion(kind, pkg, version string) (statePath, schema
 			if strings.TrimSpace(trackedPkg) != pkg {
 				continue
 			}
-			if tracked.Version != "" && tracked.Version != version {
-				entry := registry.Roots[rootPath]
-				return rootPath, entry.SchemaPath, tracked.Version, true, nil
+			otherVersion := strings.TrimSpace(tracked.Version)
+			if ComparableVersion(otherVersion) && ComparableVersion(version) && otherVersion == version {
+				continue
 			}
+			entry := registry.Roots[rootPath]
+			return &HostRootVersionConflict{
+				StatePath:    rootPath,
+				SchemaPath:   entry.SchemaPath,
+				OtherVersion: otherVersion,
+				Incomparable: !ComparableVersion(otherVersion) || !ComparableVersion(version),
+			}, nil
 		}
 	}
-	return "", "", "", false, nil
+	return nil, nil
 }
 
 // ConflictingHostRoot reports another live state root that tracks the same

@@ -1,5 +1,23 @@
 # Roadmap
 
+**Cross-state version fail-closed, delivery 032 (2026-11-23):** Delivery 031
+only refused a cross-root replacement when both roots recorded a different
+*concrete* version, so an unversioned install, a `latest` selector, or an
+unknown tracked version silently passed and could change a package another live
+state root depends on. Install/upgrade now refuse whenever equality cannot be
+proven: equal concrete versions still share, while missing or channel versions
+on either side are reported as an unproven conflict naming both roots, the
+owner schema and the tracked version. Native batch planning defers such a
+candidate to the serial refusal instead of mutating it in the shared batch
+command. The removal path is unchanged and still
+refuses on any tracked resource. Read-only registry queries (`remove
+--dry-run`, cross-root checks) also no longer create the per-user config
+directory; only a real state publish writes the registry. Hermetic state and
+executor regressions cover all three refusal shapes plus the read-only
+no-write guarantee. [ADR-010](design/adr-010-global-resource-effects-and-claims.md#amended-decisions-2026-11-23)
+records the decision: unknown is not equal. Re-running the real two-root npm
+probes against this binary remains pending.
+
 **Cross-state removal refusal, delivery 030 (2026-11-23):** Two independent
 `XDG_STATE_HOME` roots could still delete each other's packages (024). Each
 successful state write now publishes a per-user registry entry (schema, tracked

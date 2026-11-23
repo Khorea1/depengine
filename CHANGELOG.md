@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
++- Fail closed when another live state root tracks the same declared package at a
+  version depengine cannot prove equal: an install or upgrade with an unknown,
+  channel (`latest`) or missing version on either side now refuses instead of
+  assuming compatibility, because it cannot know whether the shared package
+  would change. Equal concrete versions still share. Native batch planning
+  defers to that serial refusal rather than mutating inside a shared batch
+  command. Read-only registry queries (including `remove --dry-run`) no longer
+  create `$XDG_CONFIG_HOME/depengine`.
 - Refuse an install or upgrade that would replace a package another live state
   root tracks at a different concrete version, revalidating that root's state
   file and naming both versions and roots. Unknown or equal versions keep the
