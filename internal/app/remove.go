@@ -489,6 +489,10 @@ func (s *removeSession) removeTrackedTool(ctx context.Context, toolName string, 
 		log.Default.Error("cannot remove externally observed tool; depengine did not install it (use 'depengine forget <tool>' to drop observation without touching the host)", "tool", toolName)
 		return false
 	}
+	if blockers := sharedPackageTargetBlockers(s.state.Tools, toolName); len(blockers) != 0 {
+		log.Default.Error("cannot remove potentially shared package target; other tracked tools refer to the same method and package (inspect and resolve aliases explicitly; 'depengine forget <alias>' drops metadata only)", "tool", toolName, "other_tools", blockers)
+		return false
+	}
 	// A schema, when supplied, is the only source of typed reference names:
 	// persisted ownership and tool state deliberately exclude them.
 	ctx = removeToolContext(ctx, s.schemaTools[toolName])
@@ -639,6 +643,10 @@ func (s *removeSession) cleanupReleasedPrerequisites(ctx context.Context, ownerN
 func (s *removeSession) planDryRunRemoval(toolName string, toolState state.ToolState) bool {
 	if toolState.ObservedOnly {
 		log.Default.Error("cannot remove externally observed tool; depengine did not install it (use 'depengine forget <tool>' to drop observation without touching the host)", "tool", toolName)
+		return false
+	}
+	if blockers := sharedPackageTargetBlockers(s.state.Tools, toolName); len(blockers) != 0 {
+		log.Default.Error("cannot plan removal of potentially shared package target; other tracked tools refer to the same method and package", "tool", toolName, "other_tools", blockers)
 		return false
 	}
 	remover, methodKind, found := s.lookupRemovalAdapter(toolName, toolState)

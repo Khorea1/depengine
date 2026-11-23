@@ -391,6 +391,11 @@ func removeUndoTools(ctx context.Context, toRemove []string, curState *state.Sta
 			hadFailure = true
 			continue
 		}
+		if blockers := sharedPackageTargetBlockers(curState.Tools, name); len(blockers) != 0 {
+			log.Default.Error("undo cannot remove potentially shared package target", "tool", name, "other_tools", blockers)
+			hadFailure = true
+			continue
+		}
 
 		log.Default.Info("removing tool added after snapshot", "tool", name, "method", toolState.Method)
 

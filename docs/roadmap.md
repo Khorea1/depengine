@@ -1,5 +1,14 @@
 # Roadmap
 
+**Shared package identity gate 023 (2026-11-22):** Two distinct logical tools
+can track the same physical npm package. On 022, removing the managed entry
+silently removed that package despite an externally observed alias. Delivery
+023 rejects declared same-kind/same-`pkg` collisions in remove, dry-run, undo,
+and upgrade. [Real npm collision probe](research/2026-11-22-shared-physical-package-023.md)
+passes 21/21 assertions after the repair; cross-manager aliases and physical
+resource ownership remain unresolved. New-feature freeze remains.
+
+
 **External ownership gate 022 (2026-11-22):** A real npm package installed
 outside depengine was formerly persisted as an ordinary tracked installation
 when `install` found it already satisfied, making later removal eligible.
