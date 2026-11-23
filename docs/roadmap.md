@@ -1,5 +1,13 @@
 # Roadmap
 
+**Recovery observability, delivery 034 (2026-11-23):** The 033 probe showed an
+interrupted installer leaving a durable attempt that blocks the next install,
+while `status` and `audit` reported the tool as merely missing. `audit` now
+reports `E_INSTALL_ATTEMPT_UNRESOLVED` (error) with the recorded method, start
+time and the explicit `forget` remediation, so the blocked state is visible
+before an operator retries. `status` output is unchanged. Covered by a hermetic
+audit regression; the real-kill container probe remains the end-to-end evidence.
+
 **Comparative evidence 033 (2026-11-23):** The viability review's first real
 comparative experiment ran metapac 0.10.3 against real npm and pipx in
 disposable containers alongside depengine at `408035e`. [Research 033](research/2026-11-23-alternative-lifecycle-033.md)

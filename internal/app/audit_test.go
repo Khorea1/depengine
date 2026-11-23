@@ -227,3 +227,30 @@ func TestAuditFlagsRecordsOwnedByAnotherSchema(t *testing.T) {
 		t.Fatalf("finding does not name the foreign schema: %+v", finding)
 	}
 }
+
+func TestAuditReportsUnresolvedInstallAttempt(t *testing.T) {
+	schemaPath, _ := auditFixture(t, strings.Repeat("c", 64))
+	if err := state.SaveLocked(&state.State{
+		Version: state.CurrentVersion,
+		InstallAttempts: map[string]state.InstallAttempt{
+			"demo": {Method: "http", MethodKind: "http", StartedAt: "2026-11-23T00:00:00Z"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := runAuditForTest(t, schemaPath, "json", false)
+	if code := requireExitCode(t, err); code != 1 {
+		t.Fatalf("audit with an unresolved attempt exit = %d, want 1", code)
+	}
+	finding := findAuditFinding(report, "E_INSTALL_ATTEMPT_UNRESOLVED")
+	if finding == nil || finding.Tool != "demo" || finding.Severity != "error" {
+		t.Fatalf("findings missing unresolved install attempt: %+v", report.Findings)
+	}
+	if !strings.Contains(finding.Message, "2026-11-23T00:00:00Z") {
+		t.Errorf("message does not name the attempt start: %+v", finding)
+	}
+	if !strings.Contains(finding.Remediation, "forget demo") {
+		t.Errorf("remediation does not name the release command: %+v", finding)
+	}
+}

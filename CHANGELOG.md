@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
++- Surface an unresolved installer entry in `audit` as
+  `E_INSTALL_ATTEMPT_UNRESOLVED` with the method, start time and the `forget`
+  remediation. A killed installer could block future installs while inventory
+  looked clean, and only a later install failure revealed it.
 +- Fail closed when another live state root tracks the same declared package at a
   version depengine cannot prove equal: an install or upgrade with an unknown,
   channel (`latest`) or missing version on either side now refuses instead of

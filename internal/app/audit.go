@@ -167,6 +167,7 @@ func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoMa
 	lk := auditLock(report, project, lockOverride...)
 	auditState(ctx, report, project, lk, st.Tools)
 	auditOwnership(report, st, project.SchemaPath)
+	auditRecovery(report, st)
 
 	code := 0
 	severity := report.summarize()
@@ -308,6 +309,37 @@ func auditState(ctx context.Context, report *auditReport, project *loadedProject
 			report.add("state", "warning", "W_TOOL_UNKNOWN", row.Name, detail,
 				"run 'depengine check "+row.Name+" --live'")
 		}
+	}
+}
+
+// auditRecovery reports durable installer-entry boundaries left by an install
+// that may have changed the host without completing. Those attempts block
+// automatic retry and adoption, so they must be visible before the operator
+// runs install again, even when the manager inventory looks clean.
+func auditRecovery(report *auditReport, st *state.State) {
+	tools := make([]string, 0, len(st.InstallAttempts))
+	for tool := range st.InstallAttempts {
+		tools = append(tools, tool)
+	}
+	sort.Strings(tools)
+	for _, tool := range tools {
+		attempt := st.InstallAttempts[tool]
+		method := attempt.Method
+		if attempt.MethodKind != "" {
+			if method != "" {
+				method += "/"
+			}
+			method += attempt.MethodKind
+		}
+		if method == "" {
+			method = "an unknown method"
+		}
+		message := fmt.Sprintf("installer entry via %s was never confirmed to complete", method)
+		if attempt.StartedAt != "" {
+			message += " (started " + attempt.StartedAt + ")"
+		}
+		report.add("state", "error", "E_INSTALL_ATTEMPT_UNRESOLVED", tool, message,
+			fmt.Sprintf("inspect the physical installation and any side effects, then run 'depengine forget %s' to release the blocked attempt", tool))
 	}
 }
 
