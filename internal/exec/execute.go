@@ -28,6 +28,11 @@ func (ex *Executor) hasApplicableNativeMethod(rc *runContext) bool {
 			if mc.When != nil && !mc.When.Match(ex.facts) {
 				continue
 			}
+			// Version-ineligible candidates cannot justify native index sync
+			// or an elevation prompt before the executor skips them.
+			if ok, _ := config.ToolVersionCapability(tool, mc); !ok {
+				continue
+			}
 			if mc.Kind == "native" || mc.Kind == rc.clan {
 				return true
 			}
@@ -53,6 +58,11 @@ func (ex *Executor) needsElevation(rc *runContext) bool {
 	for _, tool := range rc.schema.Tools {
 		for _, mc := range rc.selectedMethods(tool) {
 			if mc.When != nil && !mc.When.Match(ex.facts) {
+				continue
+			}
+			// Version-ineligible candidates cannot justify native index sync
+			// or an elevation prompt before the executor skips them.
+			if ok, _ := config.ToolVersionCapability(tool, mc); !ok {
 				continue
 			}
 			effective, err := config.SpecializeDistribution(mc, ex.facts)

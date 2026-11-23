@@ -1,0 +1,41 @@
+{
+  "checks": {
+    "cross manager preference conflict install": true,
+    "cross manager preference conflict why": true,
+    "exact version why": true,
+    "external npm upgrade to 2.0.0": true,
+    "external version observable": true,
+    "external version restored": true,
+    "initial npm empty": true,
+    "no native package manager was invoked": true,
+    "npm not installed after failure": true,
+    "npm removed": true,
+    "npm state preserved after blocked switch": true,
+    "pipx did not install after npm failure": true,
+    "pipx installed package directory remains empty": true,
+    "real npm failure blocks pipx fallback": true,
+    "real npm install": true,
+    "real npm inventory version": true,
+    "real npm remove": true,
+    "real npm status": true,
+    "remove refuses drifted version": true,
+    "skipped native did not sync apt index": true,
+    "status detects external version drift": true
+  },
+  "manager_versions": {
+    "npm_version": "10.9.2",
+    "pipx_version": "1.7.1"
+  },
+  "registry_requests": [
+    "depengine-lifecycle-probe-018",
+    "depengine-lifecycle-probe-018/-/depengine-lifecycle-probe-018-1.2.3.tgz",
+    "depengine-lifecycle-probe-018",
+    "depengine-lifecycle-probe-018/-/depengine-lifecycle-probe-018-2.0.0.tgz",
+    "depengine-lifecycle-probe-018",
+    "depengine-does-not-exist-018"
+  ],
+  "summary": {
+    "passed": 21,
+    "total": 21
+  }
+}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/plan"
+	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/run"
 )
 
@@ -87,5 +88,26 @@ func TestToolVersionUnprojectedOrUnsupportedMethodCannotBypassPlanGate(t *testin
 		if !plan.IsClass(err, plan.ErrorUnsupportedCapability) {
 			t.Errorf("method %s got error %v, want unsupported capability", method.Kind, err)
 		}
+	}
+}
+
+// Native methods rejected by the tool-wide exact-version capability gate
+// must not trigger a host package-index update or an elevation request.
+func TestToolVersionSkipsNativeHousekeepingBeforeMutation(t *testing.T) {
+	schema := toolVersionSchema()
+	ex := New()
+	WithFacts(&platform.Facts{OS: "linux", DistroID: "debian", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
+	WithDefaultMethodOrder(schema.Defaults.MethodOrder)(ex)
+	rc := ex.newRunContext(context.Background(), schema, "debian")
+	if ex.hasApplicableNativeMethod(rc) {
+		t.Fatal("native exact-version-ineligible method should not trigger apt-get update")
+	}
+	if ex.needsElevation(rc) {
+		t.Fatal("native exact-version-ineligible method should not prompt for elevation")
+	}
+	schema.Tools["demo"].Version = ""
+	rc = ex.newRunContext(context.Background(), schema, "debian")
+	if !ex.hasApplicableNativeMethod(rc) {
+		t.Fatal("unversioned native candidate should still be detected")
 	}
 }
