@@ -14148,6 +14148,11 @@
         "uv": {
           "$ref": "#/definitions/method_uv"
         },
+        "version": {
+          "description": "Exact version required across all eligible installation methods. Unsupported candidates are skipped; method-local versions remain independent when this field is absent.",
+          "minLength": 1,
+          "type": "string"
+        },
         "vscode": {
           "$ref": "#/definitions/method_vscode"
         },

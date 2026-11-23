@@ -560,6 +560,22 @@ func TestFindTrackedMethodCandidateUsesPersistedLabel(t *testing.T) {
 	}
 }
 
+func TestFindTrackedMethodCandidateUsesVersionedSelectionForStatusAndUpgrade(t *testing.T) {
+	declared := &config.MethodCandidate{Kind: "npm", Config: map[string]any{"pkg": "demo"}}
+	tool := &config.Tool{Name: "demo", Version: "1.2.3", Methods: []*config.MethodCandidate{declared}}
+	selected := config.SelectMethods(tool, []string{"npm"}, "")
+	got, err := findTrackedMethodCandidate(tool, state.ToolState{Method: "npm", MethodKind: "npm"}, selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != selected[0] || got.DeclaredCandidate != declared || got.Config["version"] != "1.2.3" {
+		t.Fatalf("tracked method did not preserve projected version: %+v", got)
+	}
+	if _, ok := declared.Config["version"]; ok {
+		t.Fatal("tracking modified declared candidate")
+	}
+}
+
 func TestFindTrackedMethodCandidateLegacyKindFailsClosedWhenAmbiguous(t *testing.T) {
 	tool := &config.Tool{Methods: []*config.MethodCandidate{
 		{Kind: "http", Label: "primary"},

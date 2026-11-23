@@ -29,7 +29,7 @@ func (ex *Executor) ExecuteResolvedUpgradeCandidate(ctx context.Context, schema 
 	}
 	matched := false
 	for _, candidate := range tool.Methods {
-		if candidate == method {
+		if candidate == method || method.DeclaredCandidate == candidate {
 			matched = true
 			break
 		}

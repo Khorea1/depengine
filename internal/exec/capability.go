@@ -58,6 +58,16 @@ func candidatePlanIntentErr(tool *config.Tool, method *config.MethodCandidate) (
 	if method == nil {
 		return nil, nil
 	}
+	method = config.ProjectToolVersion(tool, method)
+	if tool != nil && tool.Version != "" {
+		if supported, reason := config.ToolVersionCapability(tool, method); !supported {
+			return nil, &plan.PlannerError{Class: plan.ErrorUnsupportedCapability, Op: "tool version", Err: fmt.Errorf("method %q cannot honor tool-wide exact version %q (%s)", method.Kind, tool.Version, reason)}
+		}
+		if requested, _ := method.Config["version"].(string); requested != tool.Version {
+			return nil, &plan.PlannerError{Class: plan.ErrorUnsupportedCapability, Op: "tool version", Err: fmt.Errorf("method %q has not projected required tool-wide version %q", method.Kind, tool.Version)}
+		}
+
+	}
 	if _, ok := methodkind.Lookup(method.Kind); !ok {
 		// Programmatic/custom adapters predate the typed method registry. Keep
 		// lifecycle behavior compatible for them by carrying only executor-owned

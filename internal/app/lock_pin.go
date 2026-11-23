@@ -57,7 +57,7 @@ func legacyV1PinForCandidate(l *lock.Lock, toolName string, tool *config.Tool, c
 		if method == nil || method.Kind != candidate.Kind {
 			continue
 		}
-		if method == candidate {
+		if method == candidate || candidate.DeclaredCandidate == method {
 			key := fmt.Sprintf("%s/%s/%d", toolName, candidate.Kind, kindIndex)
 			pin, ok := l.Tools[key]
 			if !ok || legacyV1PinnedVersion(pin) == "" {

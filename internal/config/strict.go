@@ -212,6 +212,8 @@ func validateTool(tool map[string]any, path string, errs *[]string) {
 			validateRequiresWhen(tool[key], fieldPath, requires, errs)
 		case "pre_install", "post_install":
 			validateHooks(tool[key], fieldPath, errs)
+		case "version":
+			validateToolExactVersion(tool[key], fieldPath, errs)
 		case "tags", "method_prefer", "method_only":
 			validateStringList(tool[key], fieldPath, errs)
 		case "preinstall":
@@ -225,6 +227,24 @@ func validateTool(tool map[string]any, path string, errs *[]string) {
 		default:
 			validateMethodValue(tool[key], fieldPath, key, errs)
 		}
+	}
+}
+
+// validateToolExactVersion rejects known floating/range selectors. A tool-wide
+// requirement cannot silently become "latest" or a version range on another
+// manager. Adapter-specific version syntax is checked by its own contract.
+func validateToolExactVersion(raw any, path string, errs *[]string) {
+	validateNonEmptyString(raw, path, errs)
+	version, ok := raw.(string)
+	if !ok || version == "" {
+		return
+	}
+	if strings.TrimSpace(version) != version ||
+		strings.ContainsAny(version, "*^~<>| ,\t\r\n{}") ||
+		strings.EqualFold(version, "latest") || strings.EqualFold(version, "stable") ||
+		strings.EqualFold(version, "next") || strings.EqualFold(version, "edge") ||
+		strings.HasSuffix(strings.ToLower(version), ".x") {
+		*errs = append(*errs, path+": tool-wide version must be an exact immutable version, not a moving selector or range")
 	}
 }
 

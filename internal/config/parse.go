@@ -470,6 +470,10 @@ func normalizeTools(path string, rawTools map[string]any, defaults Defaults) (ma
 			return nil, fmt.Errorf("%s:%d: tool %q: expected inline table, got %T", path, line, name, val)
 		}
 
+		if _, ok := valMap["version"]; ok {
+			tool.presence["Version"] = true
+		}
+		tool.Version, _ = valMap["version"].(string)
 		if _, ok := valMap["requires"]; ok {
 			tool.presence["Requires"] = true
 		}
@@ -748,7 +752,7 @@ func buildMethods(name string, valMap map[string]any) []*MethodCandidate {
 	var nativeBlockConfig map[string]any
 	hasShorthandNonNative := false
 
-	for _, k := range sortedKeys(valMap, "requires", "requires_when", "dependency_only", "pre_install", "post_install", "tags", "method_prefer", "method_only", "when", "kind") {
+	for _, k := range sortedKeys(valMap, "version", "requires", "requires_when", "dependency_only", "pre_install", "post_install", "tags", "method_prefer", "method_only", "when", "kind") {
 		if k == "native" {
 			if m, ok := valMap[k].(map[string]any); ok {
 				nativeBlockConfig = m
@@ -1164,6 +1168,28 @@ func Validate(s *Schema, knownKinds []string) ([]string, error) {
 	sort.Strings(names)
 	for _, toolName := range names {
 		tool := s.Tools[toolName]
+		if tool.Version != "" {
+			capable := false
+			// Eligibility must respect method_only, not count a candidate
+			// that the user explicitly excluded from this tool.
+			for _, mc := range tool.Methods {
+				if mc == nil {
+					continue
+				}
+				if given, has := mc.Config["version"]; has && given != tool.Version {
+					hardErrors = append(hardErrors, fmt.Sprintf("tool %q: %s method version %q conflicts with tool-wide version %q", toolName, mc.Kind, given, tool.Version))
+				}
+			}
+			for _, mc := range SelectMethods(tool, s.Defaults.MethodOrder, "") {
+				if ok, _ := ToolVersionCapability(tool, mc); ok {
+					capable = true
+					break
+				}
+			}
+			if !capable {
+				hardErrors = append(hardErrors, fmt.Sprintf("tool %q: version %q requires at least one exact-version-capable method", toolName, tool.Version))
+			}
+		}
 
 		// Zero-method tools are valid (dependency groups — StatusVirtual). Skip method validation.
 		if len(tool.Methods) == 0 {

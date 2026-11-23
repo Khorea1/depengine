@@ -647,8 +647,10 @@ func findTrackedMethodCandidate(tool *config.Tool, ts state.ToolState, selected 
 		return nil, err
 	}
 	for _, selectedCandidate := range selected {
-		if selectedCandidate == candidate {
-			return candidate, nil
+		if selectedCandidate == candidate || selectedCandidate.DeclaredCandidate == candidate {
+			// Return the effective selected candidate so exact tool-wide
+			// versions survive status and upgrade resolution.
+			return selectedCandidate, nil
 		}
 	}
 	display := candidate.Kind

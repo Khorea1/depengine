@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Add an opt-in exact `version` requirement at tool level. Version-aware
+  candidates receive the same requested version without mutating the declared
+  schema; methods that cannot honor it are skipped, and conflicting method-local
+  versions or entirely incapable selections fail validation. The static planner,
+  `why`, install, status, and upgrade use the same projected candidate; legacy
+  method-local versions retain their previous scope. No native version pinning
+  or cross-manager migration is implied.
 - Stop implicit method migration/coexistence when a tracked installation would
   be handled by another method or a different labeled candidate. A preference
   change now fails before source preparation, lifecycle hooks, prerequisites,

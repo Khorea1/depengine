@@ -352,7 +352,7 @@ func exactReplacementMethod(tool *config.Tool, identity plan.CandidateIdentity, 
 		if match != nil {
 			return nil, fmt.Errorf("candidate identity %q with label %q is ambiguous in current schema", identity.Method, label)
 		}
-		copy := *method
+		copy := *config.ProjectToolVersion(tool, method)
 		match = &copy
 	}
 	if match == nil {

@@ -2,6 +2,7 @@ package config
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/Khorea1/depengine/internal/methodkind"
 )
@@ -15,7 +16,14 @@ func OrderMethods(methods []*MethodCandidate, order []string) []*MethodCandidate
 // method_prefer changes priority without removing fallbacks.
 func SelectMethods(tool *Tool, defaultOrder []string, nativeManagerName string) []*MethodCandidate {
 	order := EffectiveMethodOrder(tool, defaultOrder, nativeManagerName)
-	return selectMethods(tool.Methods, order, len(tool.MethodOnly) > 0)
+	selected := selectMethods(tool.Methods, order, len(tool.MethodOnly) > 0)
+	if tool.Version == "" {
+		return selected
+	}
+	for i, candidate := range selected {
+		selected[i] = ProjectToolVersion(tool, candidate)
+	}
+	return selected
 }
 
 func selectMethods(methods []*MethodCandidate, selectors []string, exclusive bool) []*MethodCandidate {
@@ -154,4 +162,76 @@ func EffectiveMethodOrder(tool *Tool, defaultOrder []string, nativeManagerName s
 		return ExpandMethodOrder(defaultOrder, nativeManagerName)
 	}
 	return defaultOrder
+}
+
+// ToolVersionCapability reports whether a candidate can represent the exact,
+// tool-wide version. It is shared by validation and execution to prevent
+// divergent decisions. This is a static eligibility test, not proof that a
+// publisher offers that concrete version or that an install will succeed.
+func ToolVersionCapability(tool *Tool, candidate *MethodCandidate) (bool, string) {
+	if tool == nil || tool.Version == "" {
+		return true, ""
+	}
+	if candidate == nil {
+		return false, "no candidate"
+	}
+	contract, ok := methodkind.Lookup(candidate.Kind)
+	if !ok || !contract.Supports(methodkind.CapabilityExactVersion) {
+		return false, "missing exact-version capability"
+	}
+	if _, ok := contract.Fields["version"]; !ok {
+		return false, "missing exact-version field"
+	}
+	if candidate.Kind == "cargo" {
+		if _, git := candidate.Config["git"]; git {
+			return false, "Cargo Git source cannot guarantee an exact crate version"
+		}
+	}
+	if candidate.Kind == "http" {
+		if candidate.Config["version_source"] != "go-json" {
+			return false, "HTTP requires version_source = go-json for exact version enforcement"
+		}
+		// A major.minor selector follows the newest patch in that series;
+		// it is not an exact release. go-json uses major.minor.patch.
+		parts := strings.Split(tool.Version, ".")
+		if len(parts) != 3 {
+			return false, "go-json requires an exact major.minor.patch release"
+		}
+		for _, part := range parts {
+			if part == "" {
+				return false, "go-json requires an exact major.minor.patch release"
+			}
+			for _, r := range part {
+				if r < '0' || r > '9' {
+					return false, "go-json requires an exact major.minor.patch release"
+				}
+			}
+		}
+	}
+	return true, ""
+}
+
+// ProjectToolVersion returns an execution-local candidate that carries the
+// tool-wide exact version. It never mutates the source schema, including when
+// used by read-only validation or explanation. Unsupported methods remain
+// unchanged and are rejected by the executor's capability gate.
+func ProjectToolVersion(tool *Tool, candidate *MethodCandidate) *MethodCandidate {
+	if tool == nil || tool.Version == "" || candidate == nil {
+		return candidate
+	}
+	if supported, _ := ToolVersionCapability(tool, candidate); !supported {
+		return candidate
+	}
+	if _, ok := candidate.Config["version"]; ok {
+		// A conflicting method-local declaration must be rejected, not
+		// overridden, even if the caller bypasses normal schema validation.
+		return candidate
+	}
+	projected := cloneMethod(candidate)
+	if projected.Config == nil {
+		projected.Config = make(map[string]any)
+	}
+	projected.Config["version"] = tool.Version
+	projected.DeclaredCandidate = candidate
+	return projected
 }
