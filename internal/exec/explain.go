@@ -75,7 +75,19 @@ func (ex *Executor) ExplainTool(ctx context.Context, tool *config.Tool, clan str
 // installed method identity. Callers supply a validated state snapshot; this
 // method does not load or modify persistent state.
 func (ex *Executor) ExplainToolWithTrackedState(ctx context.Context, tool *config.Tool, clan string, tracked *depstate.ToolState) []MethodAttempt {
-	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), tracked)
+	var tools map[string]depstate.ToolState
+	if tracked != nil {
+		tools = map[string]depstate.ToolState{tool.Name: *tracked}
+	}
+	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), tools)
+}
+
+// ExplainToolWithTrackedTools annotates read-only decisions with the full
+// tracked installation set, so explanations can report a package shared with
+// another logical tool exactly as install refuses it. The snapshot is not
+// modified and is never treated as ownership evidence.
+func (ex *Executor) ExplainToolWithTrackedTools(ctx context.Context, tool *config.Tool, clan string, tools map[string]depstate.ToolState) []MethodAttempt {
+	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), tools)
 }
 
 // ExplainToolWithSourceRevisions returns attempts and credential-free Git HEAD
@@ -86,8 +98,12 @@ func (ex *Executor) ExplainToolWithSourceRevisions(ctx context.Context, tool *co
 	return attempts, manager.SourceRevisions()
 }
 
-func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan string, manager *source.Manager, tracked *depstate.ToolState) []MethodAttempt {
+func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan string, manager *source.Manager, trackedTools map[string]depstate.ToolState) []MethodAttempt {
 	ctx = omitToolSecretEnvironment(ctx, tool)
+	var tracked *depstate.ToolState
+	if candidate, ok := trackedTools[tool.Name]; ok {
+		tracked = &candidate
+	}
 	orderedMethods := ex.SelectedMethods(tool, clan)
 	methods := orderedMethods
 	if len(tool.Methods) == 0 {
@@ -213,6 +229,20 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 			attempt.Status = "failed"
 			attempt.ReasonCode = ReasonStateUnresolved
 			attempt.Error = fmt.Sprintf("%s: invalid verification state %q", displayKind, verification.State)
+			appendAttempt(attempt, method)
+			continue
+		}
+
+		// Mirror the executor's mutating gate: a package another tracked tool
+		// records under the same kind and specifier is never installed,
+		// upgraded or replaced for this tool. A satisfied target is reported
+		// above because it requires no host mutation.
+		if detail := sharedPackageConflictMessage(tool.Name, method, resolvedPlan, trackedTools); detail != "" {
+			attempt.Status = "failed"
+			attempt.ReasonCode = ReasonSharedDeclaredTarget
+			attempt.Error = detail
+			blockedByTerminal = detail
+			blockedByTrackedMethod = true
 			appendAttempt(attempt, method)
 			continue
 		}

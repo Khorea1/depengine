@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
-	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/run"
 	"github.com/Khorea1/depengine/internal/validate"
@@ -297,8 +297,32 @@ func runCheck(ctx context.Context, toolName string, checkSchema, checkManifest *
 
 	tool, ok := s.Tools[toolName]
 	if !ok {
-		log.Default.Error("tool not found", "tool", toolName)
-		return exitWithCode(1)
+		// A mistyped name is a usage error, not an unsatisfied tool: exit 1
+		// is reserved for a declared tool whose desired state cannot be
+		// verified. Nothing below this point observes the host.
+		names := make([]string, 0, len(s.Tools))
+		for name := range s.Tools {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		message := fmt.Sprintf("tool %q is not declared in the schema", toolName)
+		if len(names) > 0 {
+			message += "; available tools: " + strings.Join(names, ", ")
+		}
+		if useJSON {
+			out := jsonOutput{Errors: []validate.ValidationError{{
+				Code:    validate.ErrToolNotFound,
+				Field:   "tool",
+				Message: message,
+			}}}
+			if encErr := writeMachineOutput(os.Stdout, "check", out); encErr != nil {
+				fmt.Fprintf(os.Stderr, "error encoding JSON: %v\n", encErr)
+				return exitWithCode(3)
+			}
+			return exitWithCode(2)
+		}
+		fmt.Fprintf(os.Stderr, "error: %s\n", message)
+		return exitWithCode(2)
 	}
 
 	ex := newProjectExecutor(s, clan, facts, run.OSExecRunner{})

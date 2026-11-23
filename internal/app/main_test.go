@@ -12,7 +12,23 @@ import (
 
 func TestMain(m *testing.M) {
 	InitAdapters()
-	os.Exit(m.Run())
+	// The per-user host registry lives under the system temp directory. Give
+	// this test process its own tree so package runs cannot see each other's
+	// published state roots (or the developer's real one).
+	if os.Getenv("DEPENGINE_TEST_TMPDIR") != "" {
+		os.Exit(m.Run())
+	}
+	temp, err := os.MkdirTemp("", "depengine-app-test-")
+	if err == nil {
+		_ = os.Setenv("TMPDIR", temp)
+		_ = os.Setenv("DEPENGINE_TEST_TMPDIR", temp)
+		_ = os.Setenv("XDG_CONFIG_HOME", filepath.Join(temp, "config"))
+	}
+	code := m.Run()
+	if temp != "" {
+		_ = os.RemoveAll(temp)
+	}
+	os.Exit(code)
 }
 
 func TestCommandReturnsTypedExitErrorWithoutTerminatingProcess(t *testing.T) {

@@ -6510,6 +6510,95 @@
         },
         {
           "additionalProperties": false,
+          "description": "Rust toolchains (stable, beta, nightly, dated nightly, or an exact release) via rustup. Method capabilities: source-mutation, check, remove.",
+          "properties": {
+            "arch_map": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "kind": {
+              "const": "rustup"
+            },
+            "os_map": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "pkg": {
+              "type": "string"
+            },
+            "post_install": {
+              "$ref": "#/definitions/hook"
+            },
+            "pre_install": {
+              "$ref": "#/definitions/hook"
+            },
+            "profile": {
+              "enum": [
+                "minimal",
+                "default",
+                "complete"
+              ],
+              "type": "string"
+            },
+            "requires": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "sources": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "apt-ppa",
+                      "dnf-copr",
+                      "scoop-bucket",
+                      "brew-tap"
+                    ]
+                  },
+                  "name": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "revision": {
+                    "description": "Full lowercase Git commit object ID; supported only with an explicit brew-tap or scoop-bucket URL.",
+                    "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                    "type": "string"
+                  },
+                  "secret_ref": {
+                    "$ref": "#/definitions/secretReference"
+                  },
+                  "url": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
+                ],
+                "type": "object"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "when": {
+              "$ref": "#/definitions/condition"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Scoop packages on Windows. Method capabilities: exact-version, source-selection, architecture, scope, source-mutation, check, remove, upgrade, immutable-lock. immutable-lock means a pinnable identity exists; depengine.lock currently pins latest-release references, checksums, local digests, mutable Git branch/tag commits (including cargo --git sources), container tag digests, and versions of plain unversioned npm, pnpm, and Yarn Classic packages.",
           "properties": {
             "arch_map": {
@@ -12885,6 +12974,96 @@
         }
       ]
     },
+    "method_rustup": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rust toolchains (stable, beta, nightly, dated nightly, or an exact release) via rustup. Method capabilities: source-mutation, check, remove.",
+          "properties": {
+            "arch_map": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "os_map": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "pkg": {
+              "type": "string"
+            },
+            "post_install": {
+              "$ref": "#/definitions/hook"
+            },
+            "pre_install": {
+              "$ref": "#/definitions/hook"
+            },
+            "profile": {
+              "enum": [
+                "minimal",
+                "default",
+                "complete"
+              ],
+              "type": "string"
+            },
+            "requires": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "sources": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "apt-ppa",
+                      "dnf-copr",
+                      "scoop-bucket",
+                      "brew-tap"
+                    ]
+                  },
+                  "name": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "revision": {
+                    "description": "Full lowercase Git commit object ID; supported only with an explicit brew-tap or scoop-bucket URL.",
+                    "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                    "type": "string"
+                  },
+                  "secret_ref": {
+                    "$ref": "#/definitions/secretReference"
+                  },
+                  "url": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
+                ],
+                "type": "object"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "when": {
+              "$ref": "#/definitions/condition"
+            }
+          },
+          "type": "object"
+        }
+      ]
+    },
     "method_scoop": {
       "oneOf": [
         {
@@ -14125,6 +14304,9 @@
           },
           "description": "Per-dependency conditions: install the named dependency only when its condition matches.",
           "type": "object"
+        },
+        "rustup": {
+          "$ref": "#/definitions/method_rustup"
         },
         "scoop": {
           "$ref": "#/definitions/method_scoop"

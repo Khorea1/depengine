@@ -102,6 +102,101 @@ func trackedMethodConflictMessage(toolName string, method *config.MethodCandidat
 	return fmt.Sprintf("%s is tracked via %q (kind %q), but method %q (kind %q) was selected; implicit cross-method migration or coexistence is blocked; inspect the existing installation, restore the recorded method to remove it with depengine, or remove it manually and then use 'depengine forget %s' before installing with the new preference", toolName, tracked.Method, kind, displayMethodKind(method), method.Kind, toolName)
 }
 
+// declaredSharedPackageConflict reports other tracked tools that record the
+// same adapter kind and package specifier this candidate would install. A
+// matching kind and package string is a conservative collision hint, not a
+// physical-identity proof: distinct kinds, alternate package names, PATH
+// collisions and legacy records without package metadata remain unproven.
+//
+// Implicit installation, upgrade or replacement of a possibly shared package
+// is refused here, before preparation or hooks, because another project's
+// tracked installation may depend on the same physical resource. The operator
+// must inspect it and resolve the alias explicitly (for example with
+// 'depengine forget').
+func (rc *runContext) declaredSharedPackageConflict(toolName string, method *config.MethodCandidate, resolved *plan.ResolvedInstallPlan) string {
+	return sharedPackageConflictMessage(toolName, method, resolved, rc.trackedTools)
+}
+
+func sharedPackageConflictMessage(toolName string, method *config.MethodCandidate, resolved *plan.ResolvedInstallPlan, tools map[string]depstate.ToolState) string {
+	if method == nil {
+		return ""
+	}
+	kind := strings.TrimSpace(method.Kind)
+	pkg := ""
+	if resolved != nil {
+		pkg = strings.TrimSpace(resolved.Identity.Package)
+	}
+	if pkg == "" {
+		pkg, _ = method.Config["pkg"].(string)
+		pkg = strings.TrimSpace(pkg)
+	}
+	if kind == "" || pkg == "" {
+		return ""
+	}
+	var blockers []string
+	for name, tracked := range tools {
+		if name == toolName || tracked.ObservedOnly {
+			continue
+		}
+		trackedKind := strings.TrimSpace(tracked.MethodKind)
+		if trackedKind == "" {
+			trackedKind = strings.TrimSpace(tracked.Method)
+		}
+		trackedPkg, _ := tracked.Config["pkg"].(string)
+		if trackedKind == kind && strings.TrimSpace(trackedPkg) == pkg {
+			blockers = append(blockers, name)
+		}
+	}
+	if len(blockers) == 0 {
+		return ""
+	}
+	sort.Strings(blockers)
+	return fmt.Sprintf("%s declares the same %s package %q as tracked installation(s) %s; the physical installation may be shared, so implicit installation, upgrade or replacement is blocked; inspect the existing installation, remove it explicitly with depengine, or drop a redundant tracking record with 'depengine forget' only after resolving which logical tool should keep the package", toolName, kind, pkg, strings.Join(blockers, ", "))
+}
+
+// trackedArtifactConflictMessage rejects relabeling a satisfied installation
+// when the tracked archive provenance and the selected artifact disagree.
+//
+// A present archive payload proves neither which bytes were extracted nor which
+// archive produced them. If the tracked record says depengine installed the
+// archive payload from one pinned checksum and the selected candidate pins a
+// different one, reporting 'already installed' and rewriting state with the new
+// URL/checksum would claim an installation that was never verified. Raw files
+// with a known destination are not affected: their bytes are hashed during
+// observation. Records without depengine archive ownership or without both
+// literal checksums carry no comparable evidence and keep existing behavior.
+func trackedArtifactConflictMessage(toolName string, method *config.MethodCandidate, resolved *plan.ResolvedInstallPlan, tools map[string]depstate.ToolState) string {
+	if method == nil || resolved == nil || len(resolved.Artifacts) == 0 {
+		return ""
+	}
+	if method.Kind != "http" && method.Kind != "github" {
+		return ""
+	}
+	tracked, ok := tools[toolName]
+	if !ok || tracked.ObservedOnly || !tracked.ArchivePayloadOwned() {
+		return ""
+	}
+	desired := literalArtifactChecksum(resolved.Artifacts[0].Checksum)
+	trackedChecksum, _ := tracked.Config["checksum"].(string)
+	installed := literalArtifactChecksum(trackedChecksum)
+	if desired == "" || installed == "" || desired == installed {
+		return ""
+	}
+	return fmt.Sprintf("%s is tracked as installed from artifact checksum %s, but the selected candidate pins %s; installed archive payload bytes cannot be verified from presence alone, so depengine will not relabel the existing installation as the new artifact; remove it explicitly with 'depengine remove %s' and reinstall, or remove it manually and run 'depengine forget %s'", toolName, installed, desired, toolName, toolName)
+}
+
+// literalArtifactChecksum normalizes a concrete `<algorithm>:<hex>` checksum.
+// Unpinned or runtime-resolved values (empty, `*:auto`) prove no artifact
+// identity and are not comparable.
+func literalArtifactChecksum(checksum string) string {
+	checksum = strings.ToLower(strings.TrimSpace(checksum))
+	algorithm, digest, ok := strings.Cut(checksum, ":")
+	if !ok || algorithm == "" || digest == "" || digest == "auto" {
+		return ""
+	}
+	return algorithm + ":" + digest
+}
+
 func (rc *runContext) selectedMethods(tool *config.Tool) []*config.MethodCandidate {
 	return config.SelectMethods(tool, rc.methodOrder, rc.nativeManagerName)
 }

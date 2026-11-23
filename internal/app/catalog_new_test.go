@@ -50,7 +50,7 @@ func TestCatalogNewValidatesAndAuditsGeneratedAquaRecipe(t *testing.T) {
 	if err != nil || stderr != "" || !strings.Contains(out, outPath) {
 		t.Fatalf("write: %v %s %s", err, out, stderr)
 	}
-	contents, err := os.ReadFile(outPath)
+	contents, err := os.ReadFile(outPath) //nolint:gosec // G304: outPath is created inside this test's t.TempDir().
 	if err != nil || !strings.Contains(string(contents), "pkg = \"BurntSushi/ripgrep\"") {
 		t.Fatalf("contents: %q, %v", contents, err)
 	}
@@ -62,7 +62,7 @@ func TestCatalogNewValidatesAndAuditsGeneratedAquaRecipe(t *testing.T) {
 	if _, _, err := executeCatalogNew(t, "ripgrep", "--from", "aqua:BurntSushi/ripgrep", "--version", "14.2.0", "--output", outPath); err == nil {
 		t.Fatal("existing recipe overwritten")
 	}
-	reloaded, _ := os.ReadFile(outPath)
+	reloaded, _ := os.ReadFile(outPath) //nolint:gosec // G304: outPath is created inside this test's t.TempDir().
 	if !bytes.Equal(contents, reloaded) {
 		t.Fatal("existing recipe changed")
 	}
@@ -147,7 +147,7 @@ func TestCatalogNewDoesNotOverwriteSymlink(t *testing.T) {
 	if err := writeNewCatalogRecipe(path, "example", raw); err == nil {
 		t.Fatal("must not follow or overwrite symlink")
 	}
-	got, _ := os.ReadFile(victim)
+	got, _ := os.ReadFile(victim) //nolint:gosec // G304: victim is created inside this test's t.TempDir().
 	if string(got) != "untouched" {
 		t.Fatalf("symlink target modified: %q", got)
 	}

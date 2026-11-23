@@ -205,3 +205,25 @@ func TestAuditUnreadableLockIsAnError(t *testing.T) {
 		t.Fatalf("findings missing E_LOCK_UNREADABLE: %+v", report.Findings)
 	}
 }
+
+func TestAuditFlagsRecordsOwnedByAnotherSchema(t *testing.T) {
+	schemaPath, _ := auditFixture(t, strings.Repeat("b", 64))
+	foreign := state.CanonicalSchemaPath(filepath.Join(t.TempDir(), "other", "schema.toml"))
+	if err := state.SaveLocked(&state.State{Version: state.CurrentVersion, Tools: map[string]state.ToolState{
+		"demo": {Method: "http", MethodKind: "http", OwnerSchemaPath: foreign, Config: map[string]any{"url": "https://example.com/demo"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := runAuditForTest(t, schemaPath, "json", false)
+	if err != nil {
+		t.Fatalf("audit should report, not fail: %v", err)
+	}
+	finding := findAuditFinding(report, "W_OWNERSHIP_FOREIGN_SCHEMA")
+	if finding == nil || finding.Tool != "demo" {
+		t.Fatalf("findings missing foreign-schema warning: %+v", report.Findings)
+	}
+	if !strings.Contains(finding.Message, foreign) {
+		t.Fatalf("finding does not name the foreign schema: %+v", finding)
+	}
+}

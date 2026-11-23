@@ -166,7 +166,7 @@ func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoMa
 
 	lk := auditLock(report, project, lockOverride...)
 	auditState(ctx, report, project, lk, st.Tools)
-	auditOwnership(report, st)
+	auditOwnership(report, st, project.SchemaPath)
 
 	code := 0
 	severity := report.summarize()
@@ -179,7 +179,22 @@ func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoMa
 // auditOwnership reports retained zero-reference prerequisite records whose
 // tool is no longer tracked. They are safe but only removable by forgetting
 // the prerequisite, so the report names that command.
-func auditOwnership(report *auditReport, st *state.State) {
+func auditOwnership(report *auditReport, st *state.State, schemaPath string) {
+	// Owner-schema provenance is not physical ownership, but a record created
+	// by a different project is exactly what schema-scoped bulk removal will
+	// preserve. Surface it so the operator knows before running --all.
+	current := state.CanonicalSchemaPath(schemaPath)
+	if current != "" {
+		for toolName, tracked := range st.Tools {
+			owner := state.CanonicalSchemaPath(tracked.OwnerSchemaPath)
+			if owner == "" || owner == current || tracked.ObservedOnly {
+				continue
+			}
+			report.add("ownership", "warning", "W_OWNERSHIP_FOREIGN_SCHEMA", toolName,
+				fmt.Sprintf("tool is tracked as installed by schema %s, not by this schema", tracked.OwnerSchemaPath),
+				fmt.Sprintf("run remove with that schema, or 'depengine forget %s' only after resolving which project should stop tracking it", toolName))
+		}
+	}
 	for _, owned := range st.OwnedResources {
 		if owned.Ownership != plan.OwnershipDepengine || owned.RefCount() != 0 || owned.Resource.Kind != plan.ResourcePrerequisite {
 			continue

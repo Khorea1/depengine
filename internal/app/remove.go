@@ -36,7 +36,7 @@ func newRemoveCmd() *cobra.Command {
 		Use:     "remove [tool...]",
 		Aliases: []string{"rm", "uninstall"},
 		Short:   ifPT("Remover ferramentas do sistema", "Remove tools from the system"),
-		Long:    ifPT("Observa o alvo rastreado antes da remoção. Alvos comprovadamente ausentes liberam state e ownership; ferramentas apenas observadas externamente, assim como estados drifted, unknown ou broken, não são removidas. Se a instalação mudou fora do depengine, use 'depengine forget' para largar o rastreamento e limpe manualmente.", "Observes the tracked target before removal. Proven-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually."),
+		Long:    ifPT("Observa o alvo rastreado antes da remoção. Alvos comprovadamente ausentes liberam state e ownership; ferramentas apenas observadas externamente, assim como estados drifted, unknown ou broken, não são removidas. Se a instalação mudou fora do depengine, use 'depengine forget' para largar o rastreamento e limpe manualmente.\n\nQuando outra ferramenta rastreada declara o mesmo tipo de método e pacote, a remoção é recusada para preservar um pacote possivelmente compartilhado. Com --all, ferramentas recusadas não abortam a execução: as demais continuam sendo removidas, os registros recusados permanecem intactos e o comando termina com código diferente de zero.\n\nCom --schema, --all libera apenas registros criados por esse schema; registros de outros projetos e registros legados sem dono gravado são preservados e reportados. A remoção explícita de uma ferramenta sob um schema recusa um registro de outro schema, a menos que o schema atual declare essa ferramenta; registros legados sem dono mantêm o comportamento anterior.", "Observes the tracked target before removal. Proven-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually.\n\nWhen another tracked tool declares the same method kind and package, removal is refused so a possibly shared package is preserved. With --all, refused tools do not abort the run: unrelated tools are still removed, the refused records stay intact, and the command exits non-zero.\n\nWith --schema, --all only releases records that schema created; records from other projects and legacy records without a recorded owner are preserved and reported. An explicit single-tool removal under a schema refuses a record owned by a different schema unless that schema declares the tool, and legacy records without an owner keep their previous behavior."),
 		Example: `  depengine remove bat                  # remove one tool
   depengine remove bat lsd --dry-run    # preview the removal
   depengine remove --all --force        # remove everything without prompting`,
@@ -72,6 +72,7 @@ type removeSession struct {
 	clan             string
 	state            *state.State
 	schemaTools      map[string]*config.Tool
+	schemaOwner      string
 	schemaAURHelper  string
 	dryRun           bool
 	requestedRemoval map[string]bool
@@ -123,17 +124,27 @@ func runRemoveWithExecutor(ctx context.Context, removeArgs []string, removeAll, 
 		return err
 	}
 
+	schemaOwner := ""
+	if *removeSchema != "" {
+		schemaOwner = state.CanonicalSchemaPath(*removeSchema)
+	}
 	sess := &removeSession{
 		ctx:              ctx,
 		runner:           run.OSExecRunner{},
 		executor:         executor,
 		state:            st,
 		schemaTools:      schemaTools,
+		schemaOwner:      schemaOwner,
 		schemaAURHelper:  schemaAURHelper,
 		clan:             platform.ResolveFamily(facts),
 		dryRun:           *removeDryRun,
-		requestedRemoval: collectRemovalTargets(st, removeAll, removeOnly, removeArgs),
+		requestedRemoval: collectRemovalTargets(st, removeAll, removeOnly, removeArgs, schemaOwner),
 		removedThisRun:   make(map[string]bool),
+	}
+	if *removeAll && schemaOwner != "" {
+		if preserved := preservedByOwnership(st, sess.requestedRemoval, schemaOwner); len(preserved) > 0 {
+			log.Default.Warn("preserving tools tracked by other schemas or without recorded ownership", "scope", schemaOwner, "tools", strings.Join(preserved, ", "))
+		}
 	}
 
 	proceed, err := confirmRemoveAll(removeAll, removeForce)
@@ -252,11 +263,17 @@ func gatherRemoveFacts() *platform.Facts {
 
 // collectRemovalTargets builds the set of tools scheduled for removal from
 // --all, --only, or the positional args. Pure: no I/O, no logging.
-func collectRemovalTargets(st *state.State, removeAll *bool, removeOnly *string, removeArgs []string) map[string]bool {
+func collectRemovalTargets(st *state.State, removeAll *bool, removeOnly *string, removeArgs []string, schemaOwner string) map[string]bool {
 	requestedRemoval := make(map[string]bool)
 	switch {
 	case *removeAll:
-		for toolName := range st.Tools {
+		for toolName, tracked := range st.Tools {
+			// A schema-scoped bulk removal only releases records this schema
+			// created. Legacy records (no owner) and other projects' records
+			// are preserved rather than guessed at.
+			if schemaOwner != "" && state.CanonicalSchemaPath(tracked.OwnerSchemaPath) != schemaOwner {
+				continue
+			}
 			requestedRemoval[toolName] = true
 		}
 	case *removeOnly != "":
@@ -267,6 +284,22 @@ func collectRemovalTargets(st *state.State, removeAll *bool, removeOnly *string,
 		}
 	}
 	return requestedRemoval
+}
+
+// preservedByOwnership lists tracked tools that a schema-scoped bulk removal
+// deliberately leaves alone, so the operator sees what was not targeted.
+func preservedByOwnership(st *state.State, requested map[string]bool, schemaOwner string) []string {
+	var preserved []string
+	for toolName, tracked := range st.Tools {
+		if requested[toolName] {
+			continue
+		}
+		if state.CanonicalSchemaPath(tracked.OwnerSchemaPath) != schemaOwner {
+			preserved = append(preserved, toolName)
+		}
+	}
+	sort.Strings(preserved)
+	return preserved
 }
 
 // resolveRemover maps a tool's recorded install method to the adapter that
@@ -732,6 +765,15 @@ func (s *removeSession) removeSingleTool(toolName string) bool {
 		return false
 	}
 
+	if detail := s.crossProjectRemovalBlocker(toolName, toolState); detail != "" {
+		log.Default.Error(detail)
+		return false
+	}
+	if detail := s.crossStateRemovalBlocker(toolName, toolState); detail != "" {
+		log.Default.Error(detail)
+		return false
+	}
+
 	blockers, err := s.prerequisiteBlockers(toolName)
 	if err != nil {
 		log.Default.Error("inspect prerequisite dependents", "tool", toolName, "error", err)
@@ -749,6 +791,62 @@ func (s *removeSession) removeSingleTool(toolName string) bool {
 	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Minute)
 	defer cancel()
 	return s.removeTrackedTool(ctx, toolName, false)
+}
+
+// crossProjectRemovalBlocker refuses an explicit removal issued from a schema
+// that neither created the tracking record nor declares the tool. The recorded
+// owner is provenance, not physical ownership: a tool declared by the current
+// schema remains explicitly removable, and legacy records without an owner keep
+// their previous behavior because there is no evidence to compare.
+func (s *removeSession) crossProjectRemovalBlocker(toolName string, tracked state.ToolState) string {
+	if s.schemaOwner == "" || tracked.OwnerSchemaPath == "" {
+		return ""
+	}
+	if state.CanonicalSchemaPath(tracked.OwnerSchemaPath) == s.schemaOwner {
+		return ""
+	}
+	if _, declared := s.schemaTools[toolName]; declared {
+		return ""
+	}
+	return fmt.Sprintf("tool %q is tracked as installed by schema %s, not by the schema passed to this command; refusing to remove another project's record; run remove with that schema, or use 'depengine forget %s' only after resolving which project should stop tracking it", toolName, tracked.OwnerSchemaPath, toolName)
+}
+
+// crossStateRemovalBlocker refuses to uninstall a package that another live
+// depengine state root still tracks. The per-user registry is advisory and
+// best-effort: when it cannot be read, the warning says coordination was
+// unavailable rather than claiming the two roots are disjoint.
+func (s *removeSession) crossStateRemovalBlocker(toolName string, tracked state.ToolState) string {
+	detail, err := crossStateRemovalConflict(toolName, tracked)
+	if err != nil {
+		log.Default.Warn("cross-state ownership could not be verified; the host registry is unavailable", "tool", toolName, "error", err)
+		return ""
+	}
+	return detail
+}
+
+// crossStateRemovalConflict is shared by remove and undo: both are destructive
+// paths that must stop while another live state root still tracks the resource.
+func crossStateRemovalConflict(toolName string, tracked state.ToolState) (string, error) {
+	kind := tracked.MethodKind
+	if kind == "" {
+		kind = tracked.Method
+	}
+	pkg, _ := tracked.Config["pkg"].(string)
+	if strings.TrimSpace(kind) == "" || strings.TrimSpace(pkg) == "" {
+		return "", nil
+	}
+	otherState, otherSchema, found, err := state.ConflictingHostRoot(kind, pkg)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", nil
+	}
+	owner := otherSchema
+	if owner == "" {
+		owner = otherState
+	}
+	return fmt.Sprintf("tool %q installs %s package %q, which another depengine state root still tracks (%s, owner %s); uninstalling it here would break that project; remove it from that state root first (set its XDG_STATE_HOME), or run 'depengine forget %s' in that root only after confirming it no longer needs the package", toolName, kind, pkg, otherState, owner, toolName), nil
 }
 
 // confirmRemoveAll gates --all removals behind an interactive confirmation
@@ -778,11 +876,16 @@ func confirmRemoveAllWith(removeAll, removeForce *bool, interactive bool, input 
 // the positional args. Returns hadFailure=true when any tool failed; a
 // missing target entirely is a usage error.
 func (s *removeSession) removeRequestedTools(removeAll *bool, removeOnly *string, removeArgs []string) (bool, error) {
+	if s.requestedRemoval == nil {
+		s.requestedRemoval = collectRemovalTargets(s.state, removeAll, removeOnly, removeArgs, s.schemaOwner)
+	}
 	hadFailure := false
 
 	switch {
 	case *removeAll:
-		for toolName := range s.state.Tools {
+		// Iterate the collected targets, not the whole state: a schema-scoped
+		// bulk removal must not reach past this project's ownership records.
+		for toolName := range s.requestedRemoval {
 			if !s.removeSingleTool(toolName) {
 				hadFailure = true
 			}
@@ -813,6 +916,9 @@ func persistRemoveState(ls *state.LockedState, dryRun bool) error {
 	if err := ls.Save(); err != nil {
 		log.Default.Error("failed to update state", "error", err)
 		return exitWithCode(3)
+	}
+	if err := state.RecordHostRoot(ls.State()); err != nil {
+		log.Default.Warn("host registry not updated", "error", err)
 	}
 	return nil
 }

@@ -93,6 +93,30 @@ type ToolState struct {
 	// archive destination. Removal must not infer this from filesystem presence.
 	OwnsArchivePayload bool           `json:"owns_archive_payload,omitempty"`
 	Config             map[string]any `json:"config"`
+	// OwnerSchemaPath records the schema file that created this tracking
+	// record. It is provenance for scoping destructive bulk operations, not a
+	// proof of physical ownership and not a claim on shared resources. Empty
+	// means legacy-unassigned: no automatic scoping or adoption.
+	OwnerSchemaPath string `json:"owner_schema_path,omitempty"`
+}
+
+// CanonicalSchemaPath normalizes a schema path for owner comparisons when a
+// project is loaded from different relative spellings or through a symlinked
+// directory. Symlink resolution is best-effort: a missing path still compares
+// by its cleaned absolute form.
+func CanonicalSchemaPath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	path = filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	return path
 }
 
 const legacyArchivePayloadOwnershipKey = "_http_owned_archive_payload"

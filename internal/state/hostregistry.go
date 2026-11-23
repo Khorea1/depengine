@@ -1,0 +1,316 @@
+package state
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Khorea1/depengine/internal/privatepath"
+)
+
+// The host registry is a best-effort, per-user index of tracked installations
+// across independent state roots. It exists because two XDG_STATE_HOME roots
+// sharing one package-manager prefix cannot otherwise see each other.
+//
+// It is coordination evidence, not ownership: an entry is only trusted after
+// the state file it names can still be read and still contains the resource.
+// Losing the registry (temp cleanup, reboot) removes the ability to refuse, and
+// must never be described as proof that two roots are disjoint. Callers must
+// hold the host mutation lock while reading or writing it.
+
+const (
+	hostRegistryVersion = 1
+	hostRegistryFile    = "host-roots.json"
+	hostRegistryDirName = "depengine"
+)
+
+// hostRegistryPath returns the durable per-user registry location. It lives in
+// the user configuration directory rather than the state root so independent
+// XDG_STATE_HOME roots that share a package-manager prefix still see it, and
+// rather than the temp directory so a reboot does not erase live claims.
+func hostRegistryPath() (string, error) {
+	configDir, err := os.UserConfigDir()
+	if err != nil || configDir == "" {
+		return "", fmt.Errorf("resolve per-user config directory: %w", err)
+	}
+	dir := filepath.Join(configDir, hostRegistryDirName)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, hostRegistryFile), nil
+}
+
+// legacyHostRegistryPath is the previous temp-backed location. Entries are
+// merged when the durable registry does not exist yet, so upgrading does not
+// silently forget live roots until they next run.
+func legacyHostRegistryPath() string {
+	root, err := privatepath.TempRoot()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(root, hostRegistryFile)
+}
+
+// HostRootTool is one managed resource recorded by a state root, used only to
+// detect another root that still depends on the same declared package.
+type HostRootTool struct {
+	Kind         string `json:"kind"`
+	Package      string `json:"package"`
+	Version      string `json:"version,omitempty"`
+	ObservedOnly bool   `json:"observed_only,omitempty"`
+}
+
+// HostRootRecord is one state root's published resource index.
+type HostRootRecord struct {
+	SchemaPath string         `json:"schema_path,omitempty"`
+	Tools      []HostRootTool `json:"tools"`
+	UpdatedAt  string         `json:"updated_at"`
+}
+
+type hostRegistry struct {
+	Version int                       `json:"version"`
+	Roots   map[string]HostRootRecord `json:"roots"`
+}
+
+func loadHostRegistry() (*hostRegistry, string, error) {
+	path, err := hostRegistryPath()
+	if err != nil {
+		return nil, "", err
+	}
+	registry, err := readHostRegistryFile(path)
+	if err == nil {
+		return registry, path, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, path, err
+	}
+	if legacy := legacyHostRegistryPath(); legacy != "" {
+		if merged, legacyErr := readHostRegistryFile(legacy); legacyErr == nil {
+			return merged, path, nil
+		}
+	}
+	return &hostRegistry{Version: hostRegistryVersion, Roots: map[string]HostRootRecord{}}, path, nil
+}
+
+func readHostRegistryFile(path string) (*hostRegistry, error) {
+	data, err := os.ReadFile(path) // #nosec G304 -- fixed filename inside the validated per-user directory.
+	if err != nil {
+		return nil, err
+	}
+	var registry hostRegistry
+	if err := json.Unmarshal(data, &registry); err != nil {
+		return nil, fmt.Errorf("parse host registry %s: %w", path, err)
+	}
+	if registry.Version != hostRegistryVersion {
+		return nil, fmt.Errorf("unsupported host registry version %d", registry.Version)
+	}
+	if registry.Roots == nil {
+		registry.Roots = map[string]HostRootRecord{}
+	}
+	return &registry, nil
+}
+
+// RecordHostRoot publishes the resources tracked by the current state file.
+// Failures are reported to the caller, which treats them as advisory: a missing
+// registry may hide a cross-root conflict but never authorizes a removal.
+func RecordHostRoot(st *State) error {
+	if st == nil {
+		return nil
+	}
+	statePath := DefaultPath()
+	registry, _, err := loadHostRegistry()
+	if err != nil {
+		// Start a fresh registry rather than silently keeping unreadable data.
+		registry = &hostRegistry{Version: hostRegistryVersion, Roots: map[string]HostRootRecord{}}
+	}
+	// Drop entries whose state file no longer exists: they cannot authorize a
+	// refusal and would grow the file forever.
+	for rootPath := range registry.Roots {
+		if rootPath == CanonicalSchemaPath(statePath) {
+			continue
+		}
+		if _, statErr := os.Stat(rootPath); statErr != nil {
+			delete(registry.Roots, rootPath)
+		}
+	}
+	registry.Roots[CanonicalSchemaPath(statePath)] = HostRootRecord{
+		SchemaPath: CanonicalSchemaPath(st.SchemaPath),
+		Tools:      hostRootTools(st),
+		UpdatedAt:  time.Now().UTC().Format(time.RFC3339),
+	}
+	return saveHostRegistry(registry)
+}
+
+func hostRootTools(st *State) []HostRootTool {
+	tools := make([]HostRootTool, 0, len(st.Tools))
+	for name, tracked := range st.Tools {
+		kind := tracked.MethodKind
+		if kind == "" {
+			kind = tracked.Method
+		}
+		if kind == "" {
+			continue
+		}
+		pkg, _ := tracked.Config["pkg"].(string)
+		if pkg == "" {
+			pkg = name
+		}
+		if pkg == "" {
+			continue
+		}
+		tools = append(tools, HostRootTool{Kind: kind, Package: pkg, Version: tracked.Version, ObservedOnly: tracked.ObservedOnly})
+	}
+	sort.Slice(tools, func(i, j int) bool {
+		if tools[i].Kind != tools[j].Kind {
+			return tools[i].Kind < tools[j].Kind
+		}
+		if tools[i].Package != tools[j].Package {
+			return tools[i].Package < tools[j].Package
+		}
+		return tools[i].Version < tools[j].Version
+	})
+	return tools
+}
+
+func saveHostRegistry(registry *hostRegistry) error {
+	path, err := hostRegistryPath()
+	if err != nil {
+		return err
+	}
+	if registry.Version == 0 {
+		registry.Version = hostRegistryVersion
+	}
+	data, err := json.MarshalIndent(registry, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".host-roots-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = os.Remove(tmpName) }()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(append(data, '\n')); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
+}
+
+// ConflictingHostRootForVersion reports another live state root that tracks the
+// same declared kind and package at a different concrete version. Unknown
+// versions on either side prove no incompatibility and are not treated as
+// conflicts.
+func ConflictingHostRootForVersion(kind, pkg, version string) (statePath, schemaPath, otherVersion string, found bool, err error) {
+	kind = strings.TrimSpace(kind)
+	pkg = strings.TrimSpace(pkg)
+	version = strings.TrimSpace(version)
+	if kind == "" || pkg == "" || version == "" {
+		return "", "", "", false, nil
+	}
+	currentPath := DefaultPath()
+	current := CanonicalSchemaPath(currentPath)
+	registry, _, err := loadHostRegistry()
+	if err != nil {
+		return "", "", "", false, err
+	}
+	roots := make([]string, 0, len(registry.Roots))
+	for rootPath := range registry.Roots {
+		if rootPath != current {
+			roots = append(roots, rootPath)
+		}
+	}
+	sort.Strings(roots)
+	for _, rootPath := range roots {
+		other, loadErr := LoadFrom(rootPath)
+		if loadErr != nil {
+			continue
+		}
+		for name, tracked := range other.Tools {
+			trackedKind := tracked.MethodKind
+			if trackedKind == "" {
+				trackedKind = tracked.Method
+			}
+			if strings.TrimSpace(trackedKind) != kind {
+				continue
+			}
+			trackedPkg, _ := tracked.Config["pkg"].(string)
+			if strings.TrimSpace(trackedPkg) == "" {
+				trackedPkg = name
+			}
+			if strings.TrimSpace(trackedPkg) != pkg {
+				continue
+			}
+			if tracked.Version != "" && tracked.Version != version {
+				entry := registry.Roots[rootPath]
+				return rootPath, entry.SchemaPath, tracked.Version, true, nil
+			}
+		}
+	}
+	return "", "", "", false, nil
+}
+
+// ConflictingHostRoot reports another live state root that tracks the same
+// declared kind and package. An entry is trusted only when the state file it
+// names loads and still contains the resource; missing files are abandoned
+// entries, and unreadable files are not evidence of a conflict.
+func ConflictingHostRoot(kind, pkg string) (statePath, schemaPath string, found bool, err error) {
+	kind = strings.TrimSpace(kind)
+	pkg = strings.TrimSpace(pkg)
+	if kind == "" || pkg == "" {
+		return "", "", false, nil
+	}
+	currentPath := DefaultPath()
+	current := CanonicalSchemaPath(currentPath)
+	registry, _, err := loadHostRegistry()
+	if err != nil {
+		return "", "", false, err
+	}
+	roots := make([]string, 0, len(registry.Roots))
+	for rootPath := range registry.Roots {
+		if rootPath != current {
+			roots = append(roots, rootPath)
+		}
+	}
+	sort.Strings(roots)
+	for _, rootPath := range roots {
+		other, loadErr := LoadFrom(rootPath)
+		if loadErr != nil {
+			continue // abandoned or unreadable: cannot confirm a conflict
+		}
+		for name, tracked := range other.Tools {
+			trackedKind := tracked.MethodKind
+			if trackedKind == "" {
+				trackedKind = tracked.Method
+			}
+			if strings.TrimSpace(trackedKind) != kind {
+				continue
+			}
+			trackedPkg, _ := tracked.Config["pkg"].(string)
+			if strings.TrimSpace(trackedPkg) == "" {
+				trackedPkg = name
+			}
+			if strings.TrimSpace(trackedPkg) == pkg {
+				entry := registry.Roots[rootPath]
+				return rootPath, entry.SchemaPath, true, nil
+			}
+		}
+	}
+	return "", "", false, nil
+}

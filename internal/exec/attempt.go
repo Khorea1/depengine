@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -221,6 +222,9 @@ func (ex *Executor) gateUnpinnableReplacement(ac *candidateAttempt, result *Tool
 	// The native upgrade path already knows a replacement is required. Check
 	// its journal target before potentially adding a missing package source.
 	if ac.resolution != nil && ac.resolution.requireUpgrade {
+		if ex.refuseSharedPackageMutation(ac, result) {
+			return finishTool
+		}
 		return ex.preflightReplacementTarget(ac, result)
 	}
 	projection, err := plan.ProjectLock(*ac.resolved)
@@ -284,6 +288,14 @@ func (ex *Executor) gateAlreadyInstalled(ac *candidateAttempt, result *ToolResul
 	if !decision.Required {
 		return ex.finishAlreadyInstalled(ac, result)
 	}
+	// Only a real transition can mutate the package; a satisfied target is
+	// reported as already installed without touching a possibly shared one.
+	if ex.refuseSharedPackageMutation(ac, result) {
+		return finishTool
+	}
+	if ex.refuseCrossStateMutation(ac, result) {
+		return finishTool
+	}
 	ac.transition = decision.Transition
 	if ac.transition == plan.TransitionUpgrade {
 		return ex.preflightReplacementTarget(ac, result)
@@ -316,6 +328,10 @@ func (ex *Executor) preflightReplacementTarget(ac *candidateAttempt, result *Too
 func (ex *Executor) finishAlreadyInstalled(ac *candidateAttempt, result *ToolResult) attemptOutcome {
 	if err := ac.prepared.rollback(ac.toolCtx); err != nil {
 		ex.failCandidate(ac, result, fmt.Sprintf("close unused candidate preparation: %v", err))
+		return finishTool
+	}
+	if detail := trackedArtifactConflictMessage(ac.tool.Name, ac.method, ac.resolved, ac.run.trackedTools); detail != "" {
+		ex.failCandidate(ac, result, detail)
 		return finishTool
 	}
 	result.Status = StatusAlready
@@ -373,6 +389,63 @@ func (ex *Executor) probeSourceAvailability(ac *candidateAttempt, result *ToolRe
 		return finishTool
 	}
 	return proceed
+}
+
+// refuseSharedPackageMutation refuses a mutating install, upgrade or
+// replacement of a package that another tracked tool already records under the
+// same method kind and package specifier. Already-satisfied targets are not
+// blocked: they cause no host mutation. A possibly shared physical
+// installation is never changed implicitly on behalf of a different logical
+// tool.
+func (ex *Executor) refuseSharedPackageMutation(ac *candidateAttempt, result *ToolResult) bool {
+	detail := ac.run.declaredSharedPackageConflict(ac.tool.Name, ac.method, ac.resolved)
+	if detail == "" {
+		return false
+	}
+	ex.failCandidate(ac, result, detail)
+	return true
+}
+
+// refuseCrossStateMutation refuses to replace a package another live state
+// root tracks at a different concrete version. The other root's record is
+// revalidated by ConflictingHostRootForVersion; unknown versions prove no
+// incompatibility and keep the previous behavior.
+func (ex *Executor) refuseCrossStateMutation(ac *candidateAttempt, result *ToolResult) bool {
+	if ac.method == nil || ac.resolved == nil {
+		return false
+	}
+	pkg := ac.resolved.Identity.Package
+	if pkg == "" {
+		pkg, _ = ac.method.Config["pkg"].(string)
+	}
+	version := ac.resolved.Identity.Version
+	if version == "" {
+		version, _ = ac.method.Config["version"].(string)
+	}
+	if !comparableVersion(version) {
+		return false
+	}
+	otherState, otherSchema, otherVersion, found, err := state.ConflictingHostRootForVersion(ac.method.Kind, pkg, version)
+	if err != nil {
+		ex.logWarn(ac.toolCtx, "cross-state ownership could not be verified", "tool", ac.tool.Name, "error", err)
+		return false
+	}
+	if !found {
+		return false
+	}
+	owner := "schema " + otherSchema
+	if otherSchema == "" {
+		owner = "no recorded schema"
+	}
+	detail := fmt.Sprintf("installing %q would replace %s package %q with version %s, but state root %s (%s) tracks version %s; resolve it there first (set that XDG_STATE_HOME and upgrade, remove, or forget it) before changing the shared package here", ac.tool.Name, ac.method.Kind, pkg, version, otherState, owner, otherVersion)
+	ex.failCandidate(ac, result, detail)
+	return true
+}
+
+// comparableVersion rejects selectors that do not name one concrete version.
+func comparableVersion(version string) bool {
+	version = strings.TrimSpace(version)
+	return version != "" && version != "latest"
 }
 
 // prepareMissingSources materializes absent sources transactionally. The WAL

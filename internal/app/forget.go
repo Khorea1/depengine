@@ -86,6 +86,9 @@ func runForgetContext(ctx context.Context, toolName string, jsonOut bool) error 
 		log.Default.Error("save state", "error", err)
 		return exitWithCode(3)
 	}
+	if err := state.RecordHostRoot(ls.State()); err != nil {
+		log.Default.Warn("host registry not updated", "error", err)
+	}
 
 	log.Default.Info("forgotten", "tool", toolName)
 	if jsonOut {

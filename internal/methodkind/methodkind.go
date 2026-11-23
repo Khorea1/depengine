@@ -360,6 +360,14 @@ var Contracts = finalizeContracts([]Contract{
 	{Kind: "nix", Capabilities: CapabilitySourceSelection, Fields: fields(pkgField, map[string]Field{
 		"source": {Type: String, NonEmpty: true, Effects: EffectResolve | EffectExecute | EffectVerify},
 	}), AllowString: true, AllowTrue: true, CanRemove: true},
+	// rustup installs entire Rust toolchains, not crates: `pkg` is the
+	// toolchain selector (stable, beta, nightly, a dated nightly, or an exact
+	// release). It is never a blind fallback (DefaultOrder 0) because a tool
+	// name is not a toolchain name. `profile` only affects the install
+	// invocation; component and target drift is not modeled yet.
+	{Kind: "rustup", Package: PackageMetadata{ComponentType: PackageComponentApplication}, Fields: fields(pkgField, map[string]Field{
+		"profile": {Type: String, Enum: []string{"minimal", "default", "complete"}, Effects: EffectExecute},
+	}), AllowString: true, CanRemove: true},
 	{Kind: "asdf", DefaultOrder: 29, Capabilities: CapabilityExactVersion, Fields: fields(pkgField, map[string]Field{
 		"version": {Type: String, NonEmpty: true, Effects: EffectExecute | EffectVerify},
 		"backend": {Type: String, NonEmpty: true, Enum: []string{"aqua", "cargo", "github", "go", "npm", "pipx"}, Effects: EffectResolve | EffectExecute | EffectVerify},

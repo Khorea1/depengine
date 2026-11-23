@@ -101,6 +101,12 @@ func (ex *Executor) identifyBatchCandidates(ctx context.Context, rc *runContext,
 				resolutions[toolName] = resolution
 				break // leave the tool for the serial path's terminal diagnostic
 			}
+			// The batch shortcut must not install over a package another tracked
+			// tool records; the serial path reports the shared-target diagnostic.
+			if rc.declaredSharedPackageConflict(toolName, method, resolvedPlan) != "" {
+				resolutions[toolName] = resolution
+				break
+			}
 			verification, ok := ex.batchPresence(toolCtx, tool, method, resolvedPlan)
 			if !ok {
 				// A failed or broken V2 observation is not evidence that the

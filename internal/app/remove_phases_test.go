@@ -314,16 +314,16 @@ func TestCollectRemovalTargets(t *testing.T) {
 	all, no := true, false
 	only, empty := "b", ""
 
-	if got := collectRemovalTargets(st, &all, &empty, nil); len(got) != 2 || !got["a"] || !got["b"] {
+	if got := collectRemovalTargets(st, &all, &empty, nil, ""); len(got) != 2 || !got["a"] || !got["b"] {
 		t.Errorf("--all: got %v", got)
 	}
-	if got := collectRemovalTargets(st, &no, &only, []string{"a"}); len(got) != 1 || !got["b"] {
+	if got := collectRemovalTargets(st, &no, &only, []string{"a"}, ""); len(got) != 1 || !got["b"] {
 		t.Errorf("--only: got %v", got)
 	}
-	if got := collectRemovalTargets(st, &no, &empty, []string{"a"}); len(got) != 1 || !got["a"] {
+	if got := collectRemovalTargets(st, &no, &empty, []string{"a"}, ""); len(got) != 1 || !got["a"] {
 		t.Errorf("args: got %v", got)
 	}
-	if got := collectRemovalTargets(st, &no, &empty, nil); len(got) != 0 {
+	if got := collectRemovalTargets(st, &no, &empty, nil, ""); len(got) != 0 {
 		t.Errorf("default: got %v", got)
 	}
 }

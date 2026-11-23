@@ -97,6 +97,15 @@ func (ex *Executor) toolStateForResult(
 	} else if hadExisting {
 		toolState.Version = existing.Version
 	}
+	// Only a real installation or commit creates an owner label. A satisfied
+	// observation neither adopts a legacy record nor rewrites another project's
+	// provenance, so bulk removal scoping cannot be forged by running install in
+	// an unrelated project.
+	if result.Status == StatusInstalled || result.InstallCommitted {
+		toolState.OwnerSchemaPath = depstate.CanonicalSchemaPath(ex.schemaPath)
+	} else if hadExisting {
+		toolState.OwnerSchemaPath = existing.OwnerSchemaPath
+	}
 	return toolState
 }
 
@@ -167,6 +176,12 @@ func (ex *Executor) writeState(ctx context.Context, schema *config.Schema, repor
 	}
 	if err := lockedState.Save(); err != nil {
 		return fmt.Errorf("state save failed: %w", err)
+	}
+	// Publish this root's resources for cross-root removal checks. Failures are
+	// advisory: the registry is coordination evidence, not ownership, and a
+	// missing entry never authorizes a removal.
+	if err := depstate.RecordHostRoot(lockedState.State()); err != nil {
+		ex.logWarn(ctx, "host registry", "error", err)
 	}
 	return nil
 }

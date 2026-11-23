@@ -5,8 +5,9 @@ Reviewed on 2026-09-26 with golangci-lint v2.13.2, without the
 reported 420 diagnostics: 72 in production and 348 in tests. Successive
 hardening passes reduced production findings through 56, 52, and 43, then to
 zero. The final fixture pass reduced the remaining 348 test diagnostics to zero
-without excluding `gosec` globally or by test package. The current uncapped
-scan reports no `gosec` diagnostics. These historical counts are scanner
+without excluding `gosec` globally or by test package. Rechecked on
+2026-11-23 after the catalog and Go-release work: the uncapped scan again
+reports no `gosec` diagnostics. These historical counts are scanner
 diagnostics, not a count or severity score of confirmed vulnerabilities.
 
 Reproduce with a temporary configuration:
@@ -53,6 +54,8 @@ general lint baseline still covers unrelated non-`gosec` backlog.
 | G703 | `internal/state/snapshot.go`, snapshot write | Generated timestamp filename under the operator-selected owner-only state root. No untrusted archive/document filename reaches this write; a narrow suppression records that reviewed boundary. |
 | G301/G703 | `internal/lock/transaction.go`, transaction guard | Reviewed. The guard path is derived from the caller-selected lockfile path: the parent directory is symlink-canonicalized and absolutized, the filename is `filepath.Base(path)`, and the guard adds a fixed prefix/suffix before a regular-file check. The parent keeps `0755` because project lockfiles may live in a shared, traversable repository directory; the guard file itself stays `0600` and its identity is re-verified after open. |
 | G204/G702/G703 | `internal/lock/transaction_test.go`, crash-recovery child | Reviewed. The test re-executes its own test binary with a fixed `-test.run` selector to obtain a genuinely separate process; the ready-file path is supplied by the parent test inside a temporary directory. |
+| G304 | `internal/app/catalog_new_test.go`, `internal/httpdownload/checksum_json_test.go` | Reviewed on 2026-11-23. Every reported read addresses a file the same test created under `t.TempDir()`; the catalog tests read back generated recipes, and the checksum test reads the installed artifact. Narrow call-site suppressions record that fixture boundary instead of excluding the linter. |
+| G304 | `internal/httpdownload/version_go.go`, Go release index sidecar | Reviewed on 2026-11-23. The path is produced by `os.CreateTemp` in this process, downloaded into by `downloadSidecar`, read with a 16 MiB bound, and removed on return. A narrow suppression records that the value is not caller- or network-controlled. |
 
 ## Test fixture disposition
 

@@ -402,12 +402,7 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 		return exitWithCode(3)
 	}
 	ex := newProjectExecutor(s, clan, facts, run.OSExecRunner{})
-	tracked, hasTracked := current.Tools[toolName]
-	var trackedPtr *depstate.ToolState
-	if hasTracked {
-		trackedPtr = &tracked
-	}
-	attempts := ex.ExplainToolWithTrackedState(ctx, tool, clan, trackedPtr)
+	attempts := ex.ExplainToolWithTrackedTools(ctx, tool, clan, current.Tools)
 	report := buildWhyReport(toolName, tool, s.Provenance[toolName], attempts)
 	if *whyJSON {
 		if err := writeMachineOutput(os.Stdout, "why", report); err != nil {
@@ -503,12 +498,7 @@ func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifes
 	reports := make([]*whyReport, 0, len(names))
 	for _, name := range names {
 		tool := s.Tools[name]
-		tracked, hasTracked := current.Tools[name]
-		var trackedPtr *depstate.ToolState
-		if hasTracked {
-			trackedPtr = &tracked
-		}
-		attempts := ex.ExplainToolWithTrackedState(ctx, tool, clan, trackedPtr)
+		attempts := ex.ExplainToolWithTrackedTools(ctx, tool, clan, current.Tools)
 		reports = append(reports, buildWhyReport(name, tool, s.Provenance[name], attempts))
 	}
 

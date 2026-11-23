@@ -51,7 +51,7 @@ func applyVersionIdentity(identity *plan.ResolvedIdentity, cfg map[string]any, c
 		// must be established by publisher metadata, not by the selector.
 		// Leaving this unknown also lets frozen locks compare the requested
 		// intent without incorrectly rejecting the canonical release label.
-		if !(contract.Kind == "http" && stringValue(cfg, "version_source") == "go-json") {
+		if contract.Kind != "http" || stringValue(cfg, "version_source") != "go-json" {
 			identity.Version = intent.Value
 		}
 	}

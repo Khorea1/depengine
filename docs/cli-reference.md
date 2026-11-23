@@ -456,7 +456,7 @@ Examples:
 
 ## `depengine remove [tool...] [flags]`
 
-Observes the tracked target before removal. Proven-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually.
+Observes the tracked target before removal. Proven-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually.  When another tracked tool declares the same method kind and package, removal is refused so a possibly shared package is preserved. With --all, refused tools do not abort the run: unrelated tools are still removed, the refused records stay intact, and the command exits non-zero.  With --schema, --all only releases records that schema created; records from other projects and legacy records without a recorded owner are preserved and reported. An explicit single-tool removal under a schema refuses a record owned by a different schema unless that schema declares the tool, and legacy records without an owner keep their previous behavior.
 
 Aliases: `rm`, `uninstall`.
 
@@ -815,7 +815,8 @@ derived from `detail` text: `when_not_matched`, `no_distribution`,
 `capability_mismatch`, `no_adapter`, `adapter_unavailable`, `package_not_found`,
 `host_incompatible`, `plan_resolution_failed`, `specialization_failed`,
 `verify_failed`, `state_unresolved`, `source_resolution_failed`,
-`source_probe_failed`, `blocked_by_terminal_error`, `method_only` and `virtual`.
+`source_probe_failed`, `blocked_by_terminal_error`, `tracked_method_conflict`,
+`shared_declared_target`, `method_only` and `virtual`.
 Secret references are reported as `<secret reference>` and credential-bearing
 values stay redacted.
 

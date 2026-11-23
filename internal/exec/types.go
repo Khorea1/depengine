@@ -115,6 +115,7 @@ const (
 	ReasonPackageNotFound       = "package_not_found"
 	ReasonBlockedByTerminal     = "blocked_by_terminal_error"
 	ReasonTrackedMethodConflict = "tracked_method_conflict"
+	ReasonSharedDeclaredTarget  = "shared_declared_target"
 	ReasonExternallyObserved    = "externally_observed"
 	ReasonMethodOnly            = "method_only"
 )

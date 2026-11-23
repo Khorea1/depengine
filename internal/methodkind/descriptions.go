@@ -9,6 +9,7 @@ var kindDescriptions = map[string]string{
 	"scoop":      "Scoop packages on Windows.",
 	"choco":      "Chocolatey packages on Windows.",
 	"cargo":      "Rust crates from crates.io or a Git source, via cargo install.",
+	"rustup":     "Rust toolchains (stable, beta, nightly, dated nightly, or an exact release) via rustup.",
 	"go":         "Go packages via go install.",
 	"pipx":       "Isolated Python CLI tools via pipx.",
 	"uv":         "Python CLI tools via uv tool.",

@@ -396,6 +396,13 @@ func removeUndoTools(ctx context.Context, toRemove []string, curState *state.Sta
 			hadFailure = true
 			continue
 		}
+		if detail, err := crossStateRemovalConflict(name, toolState); err != nil {
+			log.Default.Warn("cross-state ownership could not be verified; the host registry is unavailable", "tool", name, "error", err)
+		} else if detail != "" {
+			log.Default.Error(detail)
+			hadFailure = true
+			continue
+		}
 
 		log.Default.Info("removing tool added after snapshot", "tool", name, "method", toolState.Method)
 
@@ -510,6 +517,9 @@ func finalizeUndo(ls *state.LockedState, curState, snapState *state.State, toRem
 	if err := ls.Save(); err != nil {
 		log.Default.Error("save state after undo", "error", err)
 		return exitWithCode(3)
+	}
+	if err := state.RecordHostRoot(ls.State()); err != nil {
+		log.Default.Warn("host registry not updated", "error", err)
 	}
 
 	if hadFailure {

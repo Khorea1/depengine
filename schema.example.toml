@@ -611,3 +611,15 @@ asset = "br-{version}-{os_any}_musl_{arch_any}.tar.gz"
 when = { os = ["windows"], arch = ["x86_64"] }
 asset = "br-{version}-{os_any}_{arch_any}.zip"
 entrypoints = { br = "br.exe" }
+
+
+# --- Rust toolchains through rustup ---
+# rustup installs entire toolchains, not crates. `pkg` is the toolchain
+# selector: a channel (stable, beta, nightly), a dated nightly
+# (nightly-2026-11-08), or an exact release (1.83.0). `profile`
+# (minimal/default/complete) only affects the install invocation; component
+# and target drift is not observed yet.
+[tools.rust]
+[tools.rust.rustup]
+pkg = "1.83.0"
+profile = "minimal"

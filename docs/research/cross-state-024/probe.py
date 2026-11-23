@@ -64,7 +64,11 @@ def main(binary: Path, root: Path) -> None:
     packed = run('npm pack local package', ['npm', 'pack', package, '--json',
                                             '--ignore-scripts', '--pack-destination', root / 'pack'])
     check('npm pack succeeded', packed.returncode == 0)
-    tarball = root / 'pack' / json.loads(packed.stdout)[0]['filename']
+    # npm >= 11 returns a name-keyed object for `pack --json`; older
+    # releases return a one-element array.
+    metadata = json.loads(packed.stdout)
+    entry = metadata[NAME] if isinstance(metadata, dict) else metadata[0]
+    tarball = root / 'pack' / entry['filename']
     tarbytes = tarball.read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
