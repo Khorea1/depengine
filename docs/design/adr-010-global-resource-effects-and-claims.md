@@ -1,6 +1,6 @@
 # ADR-010: Resource effects and project claims for shared host installations
 
-Status: **Proposed: design gate, not approved for runtime enforcement** (2026-11-18)
+Status: **Partially decided; enforcement still gated** (amended 2026-11-23).
 Tracking: `dep-vd0`; related: `dep-fv6`, `dep-xfg`, `dep-1xv`, `dep-q43`.
 Test/rollout plan: `.dev/plans/plan-global-resource-effects-and-claims.md`.
 
@@ -30,6 +30,58 @@ operations. They retain `unknown` completeness and opaque removal effects;
 cleanup of persisted owned resources and actual removal hook execution still
 require contract-level verification before enforcement. See
 `.dev/reports/verification-integration-checkpoint-2026-11-18.md`.
+
+## Amended decisions (2026-11-23)
+
+The following choices are now made. They are recorded so later work does not
+re-litigate them, and so the still-gated parts are explicit.
+
+1. **Project identity is the canonical schema path, recorded as provenance.**
+   `ToolState.owner_schema_path` stores the canonicalized schema file that
+   created a tracking record, written only by a real install or commit. It is
+   *not* an ownership grant. Renames/copies produce legacy-unassigned records
+   rather than silent adoption, and a satisfied observation never acquires one.
+   A stable project ID (rename tracking, repository identity) is deferred; it
+   must not be inferred from a path.
+2. **Bulk destructive operations are scoped by that provenance.** `remove --all
+   --schema X` releases only `X`'s records and reports what it preserved;
+   explicit per-tool removal under a schema refuses another schema's record
+   unless the current schema declares the tool. This is the boundary between
+   *releasing a project's claim* and *physically uninstalling*: the record is a
+   project claim, the uninstall is a host mutation, and only host-verified
+   ownership can authorize the second.
+3. **Cross-kind overlap stays `unknown`.** No new equivalence vocabulary will
+   be invented from names, paths or manager labels. Adapters may only add keys
+   backed by real observations; until then, comparisons remain unknown, and an
+   unknown conflict refuses automated mutation.
+4. **Cross-root coordination is implemented as a best-effort registry, not a
+   durable ledger** (delivery 030). Independent `XDG_STATE_HOME` roots publish
+   at `$XDG_CONFIG_HOME/depengine/host-roots.json` under the host mutation lock;
+   removals and incompatible install/upgrade replacements revalidate the other
+   root's state file before refusing; missing files are abandoned entries; an
+   unreadable registry warns and never claims disjointness. Real two-root npm
+   probes passed 32/32 (removal) and 23/23 (install). It remains per
+   `XDG_CONFIG_HOME` and per OS user, matches declared kind plus package
+   (plus concrete version for replacement), and has no state-version migration,
+   adoption policy or cross-kind evidence.
+5. **Lock order is fixed:** per-user host mutation lock, then the state-root
+   lock, then the schema lockfile, then host guards acquired in sorted order.
+   New guards must be acquired before any mutation and held through claim
+   commit; a discovered late resource aborts and replans rather than expanding a
+   partially held set.
+6. **Legacy records stay unassigned.** They are not adopted by paths, checksums
+   or presence. Explicit single-tool removal keeps working; schema-scoped bulk
+   removal preserves them and reports that it did.
+
+ADR-010 remains a gate for: a durable claim ledger, state-version migration, and
+enforcement in `AdapterV2`/batch/undo. Deliveries 028–030 are the implemented
+slices: artifact provenance, owner-schema scoping, and a best-effort per-user
+host registry that refuses a removal while another live state root tracks the
+same declared kind and package (32/32 real npm checks; see
+[delivery 030](../research/2026-11-23-cross-state-refusal-030.md)). The registry
+is temp-backed, per OS user, and kind/package-only, so it does not satisfy the
+durability or cross-kind requirements of a full ledger and must never be
+reported as physical ownership.
 
 ## Question
 

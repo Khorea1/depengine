@@ -33,6 +33,10 @@ const (
 	// ValidateSchema runs, so it surfaces via schema parse error handling
 	// rather than as a ValidationError.
 	ErrDupeTool ErrorCode = "E_DUPE_TOOL"
+	// ErrToolNotFound is emitted by the CLI when a command names a tool the
+	// effective schema does not declare. It is a usage error (exit 2), not a
+	// failed desired-state check (exit 1).
+	ErrToolNotFound ErrorCode = "E_TOOL_NOT_FOUND"
 	// ErrSchemaNotFound is emitted by the CLI when a schema-consuming command
 	// cannot find the declared schema file. It is not a schema finding, but it
 	// shares the error envelope so every --json consumer parses one shape.

@@ -42,6 +42,41 @@ func TestSharedPackageTargetCannotBeRemovedOrPlanned(t *testing.T) {
 	}
 }
 
+// `remove --all` and `remove --only` must refuse the shared pair for every
+// requested tool and leave the whole tracked state untouched, so a bulk
+// operation cannot partially remove a physical package.
+func TestRemoveAllAndOnlyRefuseSharedPackageWithoutMutatingState(t *testing.T) {
+	primary := state.ToolState{Method: "npm", MethodKind: "npm", Config: map[string]any{"pkg": "same"}}
+	alias := state.ToolState{Method: "npm", MethodKind: "npm", ObservedOnly: true, Config: map[string]any{"pkg": "same"}}
+	for _, tc := range []struct {
+		name string
+		all  bool
+		only string
+	}{
+		{"all", true, ""},
+		{"only", false, "primary"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := &state.State{Tools: map[string]state.ToolState{"primary": primary, "alias": alias}}
+			sess := &removeSession{ctx: context.Background(), state: st, removedThisRun: map[string]bool{}}
+			all, only := tc.all, tc.only
+			hadFailure, err := sess.removeRequestedTools(&all, &only, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !hadFailure {
+				t.Fatal("shared package removal reported success")
+			}
+			if len(st.Tools) != 2 {
+				t.Fatalf("refused removal mutated tracked state: %+v", st.Tools)
+			}
+			if st.Tools["primary"].Config["pkg"] != "same" {
+				t.Fatalf("managed record changed: %+v", st.Tools["primary"])
+			}
+		})
+	}
+}
+
 func TestSharedPackageTargetCannotBeRemovedByUndo(t *testing.T) {
 	primary := state.ToolState{Method: "npm", MethodKind: "npm", Config: map[string]any{"pkg": "same"}}
 	alias := state.ToolState{Method: "npm", MethodKind: "npm", ObservedOnly: true, Config: map[string]any{"pkg": "same"}}

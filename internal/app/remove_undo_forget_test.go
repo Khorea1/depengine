@@ -1021,6 +1021,52 @@ func TestRemoveAllWithSharedPrerequisiteIsOrderIndependent(t *testing.T) {
 	}
 }
 
+// `remove --all` must not let a refused shared package stop unrelated removals,
+// and must never leave a partial removal of the shared pair behind.
+func TestRemoveAllRefusesSharedPackageAndRemovesUnrelatedTool(t *testing.T) {
+	stateHome := t.TempDir()
+	binDir := t.TempDir()
+	homeDir := t.TempDir()
+	sharedBin := fakeBinary(t, binDir, "shared")
+	soloBin := fakeBinary(t, binDir, "solo")
+	sharedPkg := "example.test/cmd/shared"
+	writeTestFullState(t, stateHome, state.State{
+		Version: state.CurrentVersion,
+		Tools: map[string]state.ToolState{
+			"primary": prerequisiteGoToolState(sharedPkg, true),
+			"alias": {
+				Method: "go", MethodKind: "go", ObservedOnly: true,
+				InstalledAt: "2026-08-01T00:00:00Z", Config: map[string]any{"pkg": sharedPkg},
+			},
+			"solo": prerequisiteGoToolState("example.test/cmd/solo", true),
+		},
+	})
+
+	code, out := runCommand(t, "remove",
+		append([]string{"XDG_STATE_HOME=" + stateHome, "HOME=" + homeDir}, goBinEnvironment(binDir)...),
+		"--all", "--force",
+	)
+	if code == 0 {
+		t.Fatalf("remove --all exit = 0 despite a refused shared package (output: %s)", out)
+	}
+	st := loadTestState(t, stateHome)
+	if _, ok := st.Tools["solo"]; ok {
+		t.Fatalf("unrelated tool was not removed: %+v", st.Tools)
+	}
+	if _, err := os.Stat(soloBin); !os.IsNotExist(err) {
+		t.Fatalf("unrelated binary still present after removal (err=%v)", err)
+	}
+	if _, ok := st.Tools["primary"]; !ok {
+		t.Fatalf("managed owner of the shared package was lost: %+v", st.Tools)
+	}
+	if _, ok := st.Tools["alias"]; !ok {
+		t.Fatalf("shared alias record was lost: %+v", st.Tools)
+	}
+	if _, err := os.Stat(sharedBin); err != nil {
+		t.Fatalf("shared package was partially removed: %v", err)
+	}
+}
+
 func TestPrerequisiteCleanupFailureRetainsZeroRefOwnershipForRetry(t *testing.T) {
 	stateHome := t.TempDir()
 	binDir := t.TempDir()

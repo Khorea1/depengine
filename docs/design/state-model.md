@@ -144,18 +144,66 @@ It is an interim concurrency safeguard, **not**
 completion of the global claims/admission protocol in ADR-010. Long-running
 installs can delay unrelated mutations; fine-grained concurrency remains open.
 
-## Known cross-state destructive-operation gap
+## Cross-state coordination is best-effort, not ownership
 
 The [delivery 024 real npm probe](../research/2026-11-22-cross-state-ownership-024.md)
-shows that two independent `XDG_STATE_HOME` roots can share one npm prefix.
-State A's `remove` successfully deletes a package that state B still records as
-`observed_only`. The per-user mutation lock above prevents interleaving but
-cannot see or arbitrate the other state's claims. With two separate schemas
-sharing **one** state root, delivery 023's same-method/same-package blocker
-refuses the removal. This is a **known safety gap**, not proof that all other
-cross-state resources conflict or that the two roots are independent physical
-namespaces. Until ADR-010 has a tested durable host-level claim protocol, use a
-canonical state root for schemas sharing physical package-manager resources.
+showed that two independent `XDG_STATE_HOME` roots can share one npm prefix and
+that state A's `remove` deleted a package state B still recorded. Delivery 030
+adds a per-user host registry (`$XDG_CONFIG_HOME/depengine/host-roots.json`,
+0600) that each successful state write publishes, keyed by canonical state file path with the
+schema path and every tracked `kind`/`package`. Removal refuses when another
+**live** root still tracks the same declared resource; an entry is trusted only
+after the named state file loads and still contains it. Missing files are
+abandoned entries, and an unreadable registry produces a warning, never a claim
+of disjointness.
+
+Removal — including the `undo` path, which checks before adapter lookup —
+refuses on any tracked resource; an install or upgrade refuses only when the
+other live root records a *different concrete version* of the same kind and
+package, so a compatible shared use still proceeds while a version replacement
+requires resolving the other root first.
+
+This closes the live-roots case and was verified by the
+[030 real npm probe](../research/2026-11-23-cross-state-refusal-030.md) (32/32
+checks, removal path) and by the
+[031 real npm two-version probe](../research/2026-11-23-cross-state-install-031.md)
+(23/23, install/upgrade path). It is not the ADR-010 durable ledger: the registry survives reboots but roots with a
+different `XDG_CONFIG_HOME` are invisible; a legacy temp-backed registry is
+read as fallback until the new location exists; it is per OS user, matches only declared kind plus package
+(cross-kind overlap stays `unknown`), and assumes the host mutation lock held by
+the CLI. Registry loss removes the refusal but is never proof of safety.
+
+With two separate schemas sharing **one** state root, delivery 023's same-method
+blocker refuses the removal, and schema-scoped `remove --all` stops at that
+schema's ownership records (see the next section).
+
+## Owner-schema provenance scopes destructive bulk operations
+
+Delivery 023 and the npm probes left one shared-state hazard: `remove --all` and
+an explicit removal named under one project's schema could release a record
+created by another project in the same state root. `ToolState.owner_schema_path`
+now records the schema file that created the record when depengine actually
+installs or commits a tool. A satisfied observation never writes it, so running
+`install` in an unrelated project cannot acquire a record.
+
+Removal uses it only as **provenance**, never as physical ownership:
+
+- `remove --all --schema X` targets only records whose canonical owner is `X`.
+  Other projects' records and legacy records without an owner are preserved and
+  reported; they are not failures.
+- An explicit single-tool removal under `--schema X` refuses a record owned by
+  another schema unless `X` declares that tool. Legacy records without an owner
+  keep their previous behavior.
+- Without `--schema`, removal is host-scoped as before; the operator named no
+  project to scope against.
+
+The field is backward compatible: existing state files load with an empty owner,
+and old binaries ignore the new key. It does **not** establish cross-state
+identity (independent `XDG_STATE_HOME` roots remain blind to each other), does
+not prove that two records with different owners describe disjoint physical
+resources, and does not replace the ADR-010 claim ledger or its admission
+protocol. A schema rename or copy changes the recorded string; those records
+become legacy-unassigned rather than silently adopted.
 
 ## Claim arbitration is not persisted ownership
 

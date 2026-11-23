@@ -1,5 +1,89 @@
 # Roadmap
 
+**Cross-state removal refusal, delivery 030 (2026-11-23):** Two independent
+`XDG_STATE_HOME` roots could still delete each other's packages (024). Each
+successful state write now publishes a per-user registry entry (schema, tracked
+kind/package); removal refuses when another live root still tracks the same
+declared resource, after re-reading that root's state file. An unreadable
+registry warns instead of pretending the roots are disjoint, and abandoned
+entries are ignored. A [real npm two-root probe](research/2026-11-23-cross-state-refusal-030.md)
+passed 32/32 checks: refusal in dry-run and real removal, package preserved,
+release only after the other root's explicit `forget`, and the 023 shared-state
+control unchanged. Limits: the registry is per OS user and per `XDG_CONFIG_HOME` (alternate
+config homes are invisible), matches only kind plus package, and assumes the
+CLI's host mutation lock. Install/upgrade now refuse replacing a package
+another live root tracks at a different concrete version, confirmed by a
+[real npm two-version probe](research/2026-11-23-cross-state-install-031.md)
+(23/23) while equal or unknown versions keep working. The durable ADR-010
+ledger is still gated.
+
+**Owner-schema provenance, delivery 029 (2026-11-23):** Tracking records now
+store the schema file that created them, written only by a real install or
+commit. `remove --all --schema` releases only that schema's records and reports
+what it preserved; an explicit removal under a schema refuses another schema's
+record unless the current schema declares the tool; host-scoped removal without
+`--schema` is unchanged. Legacy records load unassigned and keep prior behavior.
+This is provenance for shared-state bulk scoping, not physical ownership: the
+independent-`XDG_STATE_HOME` hazard, cross-kind overlap and the ADR-010 claim
+ledger remain open. [ADR-010](design/adr-010-global-resource-effects-and-claims.md#amended-decisions-2026-11-23)
+now records the settled decisions (project identity as provenance, scoped bulk
+removal, unknown cross-kind overlap, lock order) and the acceptance criteria the
+cross-root registry must meet. See
+[state model](design/state-model.md#owner-schema-provenance-scopes-destructive-bulk-operations).
+
+**HTTP artifact provenance, delivery 028 (2026-11-23):** A satisfied HTTP/GitHub
+archive installation is no longer relabeled with a different pinned artifact.
+Archive payload presence proves neither which bytes were extracted nor which
+archive produced them, so when the tracked record shows depengine owns the
+archive payload and its pinned checksum differs from the selected candidate,
+install fails naming both artifacts and leaves state untouched. Unchanged
+checksums remain idempotent and raw files keep byte verification. This is a
+refusal to falsify provenance, not installed-byte identity: unpinned recipes,
+PATH-only archives, the status view and cross-root ownership stay open under
+`dep-fv6` and ADR-010. [Evidence](research/2026-11-23-http-artifact-provenance-028.md).
+
+**Rust toolchains, delivery 027 (2026-11-23):** Rust now has a first-class
+`rustup` method alongside `cargo`: `pkg` is the toolchain selector (`stable`,
+`nightly`, a dated nightly, or an exact release) with an optional install-time
+`profile`. Observation matches only the declared selector plus an optional host
+triple, so a dated nightly never satisfies a bare `nightly`, and removal
+uninstalls exactly that toolchain. Install passes `--no-self-update` so a
+toolchain install never mutates rustup itself. [Real isolated probe](research/2026-11-23-rust-toolchain-027.md)
+passed 29/29 checks against rustup 1.29.3, with the host's toolchains unchanged.
+Components/targets and channel locking remain open: component/target drift is
+not observable yet, and `stable`/`beta`/`nightly` record no resolved release.
+This is a recorded Rust-focused exception to the new-feature freeze, not a
+general backend expansion.
+
+**Shared declared target on install, delivery 025 (2026-11-23):** The 023 guard covered
+removal, dry-run, undo and upgrade discovery, but install still reached the
+replacement path when another tracked tool recorded the same method kind and
+`pkg`, failing with a misleading diagnostic instead of naming the conflict.
+`install`/`upgrade` now refuse the mutating transition with
+`shared_declared_target` before sources, hooks or installer commands, a native
+batch candidate with the same collision falls back to that serial refusal, and
+`why` reports the same class rather than presenting the candidate as runnable.
+An already-satisfied target stays `already installed` because it mutates
+nothing. Hermetic fake-adapter tests cover install, native batch, and `why`;
+[the real npm probe](research/2026-11-23-shared-target-install-025.md) passed
+25/25 assertions in two isolated runs, preserving the managed version, then
+requiring an explicit operator removal before the alias could install.
+This is still declared kind plus package string only: cross-manager aliases,
+alternate package names, PATH collisions, legacy records without package
+metadata, and independent state roots remain unproven, not disjoint.
+[Delivery 026](research/2026-11-23-shared-target-install-026.md) repeated the
+scenario with real pipx against a local PEP 503 index: 25/25 assertions in two
+runs, no `pipx install|uninstall|upgrade` attempted during the refusal. A
+baseline binary from `HEAD` failed only the three diagnostic checks and left the
+venv unchanged, so 025 is a diagnostic/defense-in-depth change, not a
+reproduction of a destructive mutation. Both binaries were then re-run against
+the earlier real-npm probes with no behavioral drift: 022 external ownership
+30/30, 023 shared alias removal 21/21, and 024 cross-state 30/30 with the hazard
+still reproduced and the one-state control still blocking. The 022–024 harnesses
+needed one npm 11+ compatibility fix (`pack --json` now returns a name-keyed
+object); recorded results are unchanged. The ADR-010 gate and new-feature
+freeze remain.
+
 **Cross-state ownership gate 024 (2026-11-22):** Real npm experiment with two
 independent `XDG_STATE_HOME` directories sharing one npm prefix reproduced a
 safety gap: removal from state A deletes a package still observed by state B.
@@ -350,6 +434,14 @@ Work on the current execution model comes before adding more installer types.
   rejects version-suffixed installation when the providing module contains
   `replace` directives. The README now points users at GitHub release artifacts
   or a source-checkout build instead.
+- [x] Restore a clean uncapped lint gate after the catalog and Go-release work.
+  A full `golangci-lint run` on 2026-11-23 reported 10 findings (2 `errcheck`,
+  5 `gosec`, 3 `staticcheck`) in `internal/httpdownload/version_go.go`,
+  `internal/planner/identity.go` and two test files. Unchecked `Remove`/`Close`
+  errors are now explicit, capitalized error strings and a negated conjunction
+  were normalized, and four `G304` reads of test-owned temporary paths plus one
+  `os.CreateTemp` sidecar read carry narrow reviewed suppressions documented in
+  `gosec-triage.md`. `golangci-lint run` now passes with zero issues.
 - [x] Tighten the runtime-dependency claim. Distinguish the single-file
   `CGO_ENABLED=0` release contract from platform system interfaces and Unix
   host requirements used by OS detection (`sh` and standard utilities).

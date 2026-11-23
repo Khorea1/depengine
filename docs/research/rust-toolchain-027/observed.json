@@ -1,0 +1,138 @@
+{
+  "binary": "/tmp/depengine-rust-027",
+  "checks": {
+    "validate_accepts_rustup_toolchain": true,
+    "install_exits_zero": true,
+    "install_reports_rust_installed": true,
+    "install_uses_declared_selector_and_profile": true,
+    "install_never_self_updates_rustup": true,
+    "installed_toolchain_visible_in_isolated_home": true,
+    "install_invoked_once": true,
+    "second_install_exits_zero": true,
+    "second_install_reports_already_installed": true,
+    "second_install_does_not_reinstall": true,
+    "check_reports_satisfied": true,
+    "why_names_rustup_method": true,
+    "why_names_the_toolchain": true,
+    "bare_nightly_is_not_satisfied_by_release": true,
+    "dated_nightly_is_not_satisfied_by_release": true,
+    "profile_change_reports_already_installed": true,
+    "profile_change_does_not_reinstall": true,
+    "rustup_true_is_rejected": true,
+    "unsupported_profile_is_rejected": true,
+    "dry_run_exits_zero": true,
+    "dry_run_mentions_rustup_method": true,
+    "dry_run_runs_no_install": true,
+    "dry_run_leaves_no_toolchain": true,
+    "remove_exits_zero": true,
+    "remove_uninstalls_declared_toolchain": true,
+    "toolchain_absent_after_remove": true,
+    "second_remove_does_not_uninstall_again": true,
+    "host_toolchains_unchanged": true,
+    "isolated_home_left_empty": true
+  },
+  "operations": [
+    {
+      "name": "validate",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "\n\u2713 schema is valid\n"
+    },
+    {
+      "name": "install",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "depengine install\n  schema  /tmp/de-027-run/work/schema.toml\n  target  cachyos (arch) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n  \u2713 rust: installed via rustup\n1 installed (5.673s)\n\nShare schema.toml in git so others can reproduce your declared tool set:\n  git add schema.toml depengine.lock && git commit\n\nNext: run 'depengine update' to pin exact identities in depengine.lock\n"
+    },
+    {
+      "name": "rustup-list",
+      "exit": 0,
+      "stdout": "1.83.0-x86_64-unknown-linux-gnu (active, default)\n",
+      "stderr": ""
+    },
+    {
+      "name": "install-again",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "depengine install\n  schema  /tmp/de-027-run/work/schema.toml\n  target  cachyos (arch) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n  \u2713 rust: already installed (rustup)\n1 already (3ms)\n"
+    },
+    {
+      "name": "check",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "  \u2713 rust satisfies desired state (via rustup)\n"
+    },
+    {
+      "name": "why",
+      "exit": 0,
+      "stdout": "Why rust?  1 candidate method, first available wins\n\n  \u2713 rustup  already installed: ready to install [pkg=1.83.0]\n\n",
+      "stderr": ""
+    },
+    {
+      "name": "check-nightly",
+      "exit": 1,
+      "stdout": "",
+      "stderr": "  \u2717 nightly desired state is absent: \n"
+    },
+    {
+      "name": "check-dated",
+      "exit": 1,
+      "stdout": "",
+      "stderr": "  \u2717 nightly desired state is absent: \n"
+    },
+    {
+      "name": "install-profile-change",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "depengine install\n  schema  /tmp/de-027-run/work/profile-complete.toml\n  target  cachyos (arch) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n  \u2713 rust: already installed (rustup)\n1 already (3ms)\n"
+    },
+    {
+      "name": "validate-true",
+      "exit": 2,
+      "stdout": "",
+      "stderr": "error: true.toml: invalid schema:\n4:1: tools.rust.rustup: this method requires a config table; example: [tools.rust.rustup]; docs: docs/schema-reference.md#method-reference\n"
+    },
+    {
+      "name": "validate-bad-profile",
+      "exit": 2,
+      "stdout": "",
+      "stderr": "error: bad-profile.toml: invalid schema:\n6:1: tools.rust.rustup.profile: expected one of minimal, default, complete; docs: docs/schema-reference.md#method-reference\n"
+    },
+    {
+      "name": "dry-run",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "depengine install \u2014 dry run (planning only)\n  schema  /tmp/de-027-run/work/schema.toml\n  target  cachyos (arch) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n  \u2192 rust: commit: would install via rustup (dry-run)\n    step install\n1 would install (3ms)\n\nDry run \u2014 read-only resolution/checks may run; mutation steps were not executed. Remove --dry-run to install.\n"
+    },
+    {
+      "name": "rustup-list",
+      "exit": 0,
+      "stdout": "no installed toolchains\n",
+      "stderr": "warn: no toolchain installed and no default toolchain set\nhelp: run 'rustup default stable' to download the latest stable release of Rust and set it as your default toolchain.\n"
+    },
+    {
+      "name": "remove",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "  INFO   removed tool=rust method=rustup\n"
+    },
+    {
+      "name": "rustup-list",
+      "exit": 0,
+      "stdout": "no installed toolchains\n",
+      "stderr": ""
+    },
+    {
+      "name": "remove-again",
+      "exit": 1,
+      "stdout": "",
+      "stderr": "  WARN   tool not installed, nothing to remove tool=rust\n"
+    },
+    {
+      "name": "rustup-list",
+      "exit": 0,
+      "stdout": "no installed toolchains\n",
+      "stderr": ""
+    }
+  ]
+}

@@ -828,6 +828,7 @@ installer-script payloads (`.sh`, `.bash`, `.zsh`, `.ksh`, `.ps1`, `.psm1`,
 |--------|-------------------|---------|
 | `native` | Auto-detected distro manager (apt/pacman/dnf/brew/...) | `fd = { apt = "fd-find" }` |
 | `cargo` | Cargo crates; exact `version`, named `registry`, or Git source with `branch`/`tag`/`rev` | `ripgrep = { cargo = { pkg = "ripgrep", registry = "corp", version = "14.1.1" } }` |
+| `rustup` | Rust toolchains; `pkg` is the toolchain selector (`stable`, `beta`, `nightly`, `nightly-2026-11-08`, or an exact release such as `1.83.0`), optional install-time `profile` (`minimal`, `default`, `complete`) | `rust = { rustup = { pkg = "1.83.0", profile = "minimal" } }` |
 | `go` | Go package path via `go install`; exact `version` avoids `@latest` | `stringer = { go = { pkg = "golang.org/x/tools/cmd/stringer", version = "v0.36.0" } }` |
 | `pip` | Python packages; optional exact `version`, verified with `pip show` | `ruff = { pip = { pkg = "ruff", version = "0.13.1" } }` |
 | `pipx` | Python CLI tools, isolated environments | `organize = { pipx = "organize-tool" }` |
@@ -871,6 +872,17 @@ installer-script payloads (`.sh`, `.bash`, `.zsh`, `.ksh`, `.ps1`, `.psm1`,
 | `github` | Recommended for GitHub Releases; matches an asset *pattern* against the real asset list (see above) | `yq = { github = { repo = "mikefarah/yq", asset = "yq_{os_any}_{arch_any}" } }` |
 | `http` | Download + extract + checksum (see field table above) | `fastfetch = { http = { url = "...", checksum = "sha256:auto" } }` |
 | `deb` | Download a Debian package and track its exact dpkg package identity for observe/remove | `delta = { deb = { url = "https://example.test/git-delta_0.20.1_amd64.deb", pkg = "git-delta" } }` |
+
+`rustup` manages whole toolchains, so its managed identity is the declared
+selector rather than a crate or binary name: observation matches only that
+selector (a dated nightly never satisfies a bare `nightly`), and removal
+uninstalls exactly that toolchain. Channels are mutable, so `stable` is not a
+lockable identity; pin the toolchain with an exact release selector when the
+build must not move. `profile` only affects the install invocation, and
+component/target drift is not observed yet, so declaring a toolchain is not a
+claim that its components match. A distro `rust` package and a rustup-managed
+toolchain can coexist in separate roots; depengine does not treat them as the
+same owned resource.
 
 ### Ecosystem desired-state coverage
 
@@ -1333,6 +1345,26 @@ then change the preference and reinstall. If the installation was removed
 externally, inspect the host and use `depengine forget <tool>` to release the
 tracking record; **forget does not remove software**. Coexistence and automatic
 cross-manager migrations are not supported by this safety boundary.
+
+**Shared declared package targets.** A second logical tool that declares the
+same method kind and package specifier as an existing tracked installation is a
+possible alias of the same physical package. `install` reports
+`shared_declared_target` and refuses to install, upgrade or replace that
+package, and `depengine why` returns the same class instead of presenting the
+candidate as runnable. An already-satisfied target is still reported as
+installed because it requires no host mutation. This guard compares declared
+kind and package strings only: cross-manager aliases, alternate package names,
+PATH or executable collisions, and records without package metadata remain
+unproven, not disjoint. Separate `XDG_STATE_HOME` roots are outside this guard
+entirely; use one canonical state root for schemas sharing a physical manager
+namespace.
+
+Two tools in the **same schema** that declare the same package are not rejected
+up front. The first installation becomes the managed owner; the second observes
+the package this run installed and is recorded as `observed_only`, never as a
+second owner (`TestSameRunDuplicatePackageYieldsSingleManagedOwner`). Removing
+the managed owner is then blocked by the shared-package guard until the duplicate
+record is resolved.
 
 `kind` selects the adapter. A candidate subtable name selects that same kind
 only when it is a known method name; otherwise it is a label and the subtable

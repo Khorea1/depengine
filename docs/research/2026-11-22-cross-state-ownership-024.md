@@ -1,5 +1,11 @@
 # Delivery 024 — Cross-state ownership is not enforced
 
+> **Superseded for live roots (2026-11-23):** [delivery 030](2026-11-23-cross-state-refusal-030.md)
+> adds a per-user host registry that refuses a removal while another live state
+> root still tracks the same declared package (real npm, 32/32 checks). This
+> document remains the historical reproduction; the durable-ledger limits and
+> the temp-cleanup blind spot are recorded in 030.
+
 **Base:** delivery 023, `e4cd921e`. **Date:** 2026-11-22 (America/Recife).
 **Scope:** reproducible safety evidence and decision boundary; no production behavior change.
 

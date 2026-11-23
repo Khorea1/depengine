@@ -80,6 +80,11 @@ func runStatus(ctx context.Context, statusSchema, statusManifest *string, status
 
 	schemaPath, stop := resolveStatusSchemaPath(st, statusSchema)
 	if stop {
+		// The human message is already on stderr. Machine output still owes
+		// exactly one envelope: an empty state is data, not a missing document.
+		if *statusFormat == "json" {
+			return renderStatusJSON([]toolStatus{})
+		}
 		return nil
 	}
 

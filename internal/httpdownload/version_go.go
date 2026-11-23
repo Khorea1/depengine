@@ -68,7 +68,7 @@ func compareGoVersions(a, b [3]int) int {
 // line, or an exact version. It never falls back to a different version.
 func selectGoRelease(index []goReleaseIndexEntry, requested string) (goReleaseIndexEntry, error) {
 	if requested == "" {
-		return goReleaseIndexEntry{}, errors.New("Go version selector is empty")
+		return goReleaseIndexEntry{}, errors.New("go version selector is empty")
 	}
 	// Recipe selectors are numeric; the "go" prefix is reserved for
 	// publisher labels so it cannot leak into requested lock identities.
@@ -105,7 +105,7 @@ func selectGoRelease(index []goReleaseIndexEntry, requested string) (goReleaseIn
 		}
 	}
 	if found == nil {
-		return goReleaseIndexEntry{}, fmt.Errorf("Go version %q unavailable in stable release metadata", requested)
+		return goReleaseIndexEntry{}, fmt.Errorf("go version %q unavailable in stable release metadata", requested)
 	}
 	return *found, nil
 }
@@ -126,15 +126,16 @@ func resolveGoVersionedArtifact(ctx context.Context, rn run.Runner, mc *config.M
 	}
 	tmpPath := tmp.Name()
 	_ = tmp.Close()
-	defer os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }()
 	if err := downloadSidecar(ctx, rn, indexURL, tmpPath, ""); err != nil {
 		return "", "", "", fmt.Errorf("go-json: fetch release index: %w", err)
 	}
+	//nolint:gosec // G304: tmpPath is created by this process via os.CreateTemp for a bounded sidecar read.
 	file, err := os.Open(tmpPath)
 	if err != nil {
 		return "", "", "", err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	const maxBytes = 16 << 20
 	var entries []goReleaseIndexEntry
 	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))

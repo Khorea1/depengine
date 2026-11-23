@@ -1,6 +1,51 @@
 # Changelog
 
 ## Unreleased
+- Refuse an install or upgrade that would replace a package another live state
+  root tracks at a different concrete version, revalidating that root's state
+  file and naming both versions and roots. Unknown or equal versions keep the
+  previous behavior. Verified with a real npm two-root, two-version loopback
+  probe (23/23): replacement refused in dry-run and install, equal versions
+  shared, removal still waiting for the other root's release (031). The
+  cross-state removal check also covers `undo`, which fails before adapter
+  lookup and leaves the tracked record intact.
+- Refuse a removal while another live depengine state root tracks the same
+  declared method kind and package. Successful state writes publish a durable per-user
+  resource index under `$XDG_CONFIG_HOME/depengine` (legacy temp index read as
+  fallback); a removal trusts an entry only after that root's
+  state file still loads and still contains the package, names the conflicting
+  root and schema, and leaves the package and state untouched. Verified with a
+  real npm two-root loopback probe (32/32); a different `XDG_CONFIG_HOME` or another OS user
+  remains a documented blind spot, never proof of disjointness (030).
+- Record which schema created each tracking record (`owner_schema_path`) and use
+  it as provenance, not ownership: `remove --all --schema` only targets records
+  that schema created, preserving and reporting other projects' records and
+  legacy-unassigned ones; an explicit removal under a schema refuses a record
+  owned by another schema unless that schema declares the tool. Install-only
+  provenance means a satisfied observation never acquires a record. This scopes
+  records inside one state root; the live cross-root refusal is delivery 030,
+  and neither replaces the ADR-010 ledger. `audit` warns with
+  `W_OWNERSHIP_FOREIGN_SCHEMA` when a tracked record was created by another
+  schema, before an operator runs a scoped bulk removal.
+- Make `status --json` on an empty state emit exactly one versioned envelope
+  with `data: []` instead of nothing, keeping the human message on stderr and
+  exit 0 so machine consumers can distinguish empty state from a failed capture.
+- Treat an undeclared tool in `check` as a usage error: exit 2 with the
+  available tool names instead of exit 1, which stays reserved for a declared
+  tool that does not satisfy its desired state. `--json` now emits an
+  `E_TOOL_NOT_FOUND` envelope, and nothing observes the host for a mistyped name.
+- Refuse to relabel a satisfied HTTP/GitHub **archive** installation when the
+  tracked record was installed from a different pinned checksum. Presence is
+  not evidence of extracted bytes, so the tool fails with both artifact
+  identities instead of rewriting state with a provenance it never verified;
+  unchanged checksums stay idempotent and raw files keep byte verification.
+  Hermetic executor regressions cover refusal, state preservation and the
+  comparability exclusions (028).
+- Add a first-class `rustup` method for Rust toolchains: `pkg` is the toolchain
+  selector and `profile` only affects the install invocation. Observation
+  matches the declared selector (a dated nightly never satisfies `nightly`),
+  installs pass `--no-self-update`, and removal uninstalls exactly that
+  toolchain. A real isolated rustup probe passed 29/29 checks (027).
 - **Safety research 024 (2026-11-22):** Reproduced an independent-state ownership
   gap with real npm: different `XDG_STATE_HOME` roots sharing one npm prefix
   can remove a package still tracked by another state. Two schemas in one

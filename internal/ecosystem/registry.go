@@ -202,6 +202,10 @@ func RegisterAll(aurHelper string) {
 	// go has special Check (falls back to tool.Name for binary name).
 	exec.Register(NewGoAdapter())
 
+	// rustup manages Rust toolchains, whose identity is a selector rather than
+	// a package name.
+	exec.Register(NewRustupAdapter())
+
 	// The rest use the generic BaseAdapter pattern.
 	for name, cfg := range Configs {
 		if name == "cargo" || name == "go" || name == "mas" {

@@ -213,7 +213,7 @@ Examples:
 .fi
 .TP
 .B "depengine remove [tool...] [flags]"
-Observes the tracked target before removal. Proven\-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually.
+Observes the tracked target before removal. Proven\-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually. When another tracked tool declares the same method kind and package, removal is refused so a possibly shared package is preserved. With \-\-all, refused tools do not abort the run: unrelated tools are still removed, the refused records stay intact, and the command exits non\-zero. With \-\-schema, \-\-all only releases records that schema created; records from other projects and legacy records without a recorded owner are preserved and reported. An explicit single\-tool removal under a schema refuses a record owned by a different schema unless that schema declares the tool, and legacy records without an owner keep their previous behavior.
 Aliases: rm, uninstall.
 .PP
 Examples:

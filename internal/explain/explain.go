@@ -450,6 +450,9 @@ func methodExample(kind string, contract *methodkind.Contract) string {
 	if contract.Kind == "native" || native.IsNativeManagerName(kind) {
 		return "myapp = { " + kind + ` = "myapp" }`
 	}
+	if contract.Kind == "rustup" {
+		return `rust = { rustup = "stable" }`
+	}
 	fields := requiredFields(contract)
 	if len(fields) == 0 && len(contract.SourceAlternatives) > 0 {
 		fields = append(fields, contract.SourceAlternatives[0]...)

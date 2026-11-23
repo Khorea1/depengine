@@ -67,7 +67,7 @@ func TestJSONChecksumFetchAndVerify(t *testing.T) {
 	if hits != 1 {
 		t.Fatalf("metadata hits=%d", hits)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "verified"))
+	data, err := os.ReadFile(filepath.Join(dir, "verified")) //nolint:gosec // G304: dir is this test's t.TempDir().
 	if err != nil || string(data) != string(payload) {
 		t.Fatalf("got=%q err=%v", data, err)
 	}

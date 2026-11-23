@@ -64,6 +64,7 @@ var fieldSemantics = map[string]FieldSemantic{
 	"pkg_overrides":        SemanticPackageIdentity,
 	"platform":             SemanticPolicy,
 	"prefix":               SemanticPlacement,
+	"profile":              SemanticExecution,
 	"package_id":           SemanticVerificationIdentity,
 	"prerelease":           SemanticVersionIdentity,
 	"product_name":         SemanticVerificationIdentity,
