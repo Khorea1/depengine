@@ -11,6 +11,15 @@ and terminal npm failure. **Only npm actually installed/removed software.**
 Real native-manager installs, partial-mutation failures, Arch/Termux/Windows
 and pipx installation remain release gates; the feature freeze remains.
 
+**Real two-manager gate 020 (2026-11-22):** The
+[020 real npm+pipx acceptance](research/2026-11-22-real-two-manager-020.md)
+installed and removed disposable packages with **both** real managers, verifying
+bidirectional preference-conflict diagnostics, exact version/inventory,
+tracked method identity, executable entrypoints, and cleared state. Two fresh
+runs each passed 41/41 checks. This is not a test of shared physical resources,
+implicit migration, crash recovery, or native-manager mutation. Feature freeze
+and independent native/host release gates remain.
+
 **Real partial-effect gate 019 (2026-11-22):** The
 [real npm postinstall failure probe](research/2026-11-22-real-postinstall-failure-019.md)
 executed npm 10.9.2 against a loopback registry. The package's real
