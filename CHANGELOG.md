@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Safety research 024 (2026-11-22):** Reproduced an independent-state ownership
+  gap with real npm: different `XDG_STATE_HOME` roots sharing one npm prefix
+  can remove a package still tracked by another state. Two schemas in one
+  shared state root remain blocked by delivery 023. Added a reproducible
+  30-assertion experiment and ADR-010 design gate; no production code changed.
 - Block destructive operations on a tracked package target when another
   logical tool in the same state declares the same method kind and package,
   including an externally observed alias. Remove, dry-run, undo and upgrade

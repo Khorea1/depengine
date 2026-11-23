@@ -144,6 +144,19 @@ It is an interim concurrency safeguard, **not**
 completion of the global claims/admission protocol in ADR-010. Long-running
 installs can delay unrelated mutations; fine-grained concurrency remains open.
 
+## Known cross-state destructive-operation gap
+
+The [delivery 024 real npm probe](../research/2026-11-22-cross-state-ownership-024.md)
+shows that two independent `XDG_STATE_HOME` roots can share one npm prefix.
+State A's `remove` successfully deletes a package that state B still records as
+`observed_only`. The per-user mutation lock above prevents interleaving but
+cannot see or arbitrate the other state's claims. With two separate schemas
+sharing **one** state root, delivery 023's same-method/same-package blocker
+refuses the removal. This is a **known safety gap**, not proof that all other
+cross-state resources conflict or that the two roots are independent physical
+namespaces. Until ADR-010 has a tested durable host-level claim protocol, use a
+canonical state root for schemas sharing physical package-manager resources.
+
 ## Claim arbitration is not persisted ownership
 
 `internal/state.InstallationClaim` and `ClaimLedger` are a **planning

@@ -407,6 +407,16 @@ the tool, first remove the external installation yourself, then `forget` and
 it again. Pre-022 state entries have no reliable provenance information;
 they retain their historical semantics and require operator review.
 
+**State-root ownership boundary:** two schemas that share one depengine state
+can be checked for exact same-manager/same-package aliases, but independent
+`XDG_STATE_HOME` roots are **not** automatically aware of one another. If those
+roots share the same npm prefix or another physical package-manager namespace,
+removal from one root may delete a package still tracked by the other. Keep
+one canonical state root for schemas that share package-manager resources,
+and inspect other installations before destructive changes. The host mutation
+lock serializes depengine commands but does not resolve cross-root ownership.
+See the [real npm cross-state reproduction](docs/research/2026-11-22-cross-state-ownership-024.md).
+
 The complete command and flag reference is in
 [`docs/cli-reference.md`](docs/cli-reference.md).
 
