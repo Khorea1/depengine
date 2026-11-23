@@ -140,11 +140,11 @@ func TestGPGRefetchIntegrityFailureAbortsWithoutFallback(t *testing.T) {
 	}
 }
 
-func TestInstallAvailabilityFailureKeepsFallback(t *testing.T) {
+func TestInstallNotStartedAllowsFallback(t *testing.T) {
 	github := &terminalResolveAdapter{
 		testMockAdapter: testMockAdapter{
 			kindValue:   "github",
-			installFunc: func(string) error { return errors.New("connection reset by peer") },
+			installFunc: func(string) error { return errors.Join(ErrInstallNotStarted, errors.New("no installer invoked")) },
 		},
 	}
 	fallback := &terminalResolveAdapter{testMockAdapter: testMockAdapter{kindValue: "fallback"}}

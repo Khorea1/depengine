@@ -1,0 +1,223 @@
+{
+  "tracked": {
+    "commands": [
+      {
+        "command": "install",
+        "exit": 0,
+        "installed_via": [
+          "cargo"
+        ]
+      },
+      {
+        "command": "status",
+        "exit": 0,
+        "status": [
+          "installed"
+        ]
+      },
+      {
+        "command": "remove-dry",
+        "exit": 0,
+        "removed": [],
+        "failed": [
+          "probe"
+        ]
+      },
+      {
+        "command": "remove",
+        "exit": 0,
+        "removed": [
+          "probe"
+        ],
+        "failed": []
+      },
+      {
+        "command": "status",
+        "exit": 0,
+        "status": [
+          "missing"
+        ]
+      }
+    ],
+    "mutations": [
+      {
+        "manager": "cargo",
+        "argv": [
+          "install",
+          "--version",
+          "1.2.3",
+          "viability-probe"
+        ]
+      },
+      {
+        "manager": "cargo",
+        "argv": [
+          "uninstall",
+          "viability-probe"
+        ]
+      }
+    ],
+    "final_inventory": {
+      "cargo": {},
+      "npm": {}
+    }
+  },
+  "unavailable": {
+    "commands": [
+      {
+        "command": "why",
+        "exit": 0,
+        "candidate_status": [
+          "cargo:skip_unavailable",
+          "npm:would_install"
+        ],
+        "selected": "npm"
+      },
+      {
+        "command": "install",
+        "exit": 0,
+        "installed_via": [
+          "npm"
+        ]
+      }
+    ],
+    "mutations": [
+      {
+        "manager": "npm",
+        "argv": [
+          "install",
+          "-g",
+          "viability-probe@1.2.3"
+        ]
+      }
+    ],
+    "final_inventory": {
+      "cargo": {},
+      "npm": {
+        "viability-probe": "1.2.3"
+      }
+    }
+  },
+  "failure-before": {
+    "commands": [
+      {
+        "command": "why",
+        "exit": 0,
+        "candidate_status": [
+          "cargo:would_install",
+          "npm:would_install"
+        ],
+        "selected": "cargo"
+      },
+      {
+        "command": "install",
+        "exit": 1,
+        "installed_via": []
+      },
+      {
+        "command": "status",
+        "exit": 0,
+        "status": [
+          "missing"
+        ]
+      },
+      {
+        "command": "remove",
+        "exit": 1,
+        "removed": [],
+        "failed": [
+          "probe"
+        ]
+      },
+      {
+        "command": "status",
+        "exit": 0,
+        "status": [
+          "missing"
+        ]
+      }
+    ],
+    "mutations": [
+      {
+        "manager": "cargo",
+        "argv": [
+          "install",
+          "--version",
+          "1.2.3",
+          "viability-probe"
+        ]
+      }
+    ],
+    "final_inventory": {
+      "cargo": {},
+      "npm": {}
+    },
+    "before_removal_inventory": {
+      "cargo": {},
+      "npm": {}
+    }
+  },
+  "failure-after": {
+    "commands": [
+      {
+        "command": "why",
+        "exit": 0,
+        "candidate_status": [
+          "cargo:would_install",
+          "npm:would_install"
+        ],
+        "selected": "cargo"
+      },
+      {
+        "command": "install",
+        "exit": 1,
+        "installed_via": []
+      },
+      {
+        "command": "status",
+        "exit": 0,
+        "status": [
+          "missing"
+        ]
+      },
+      {
+        "command": "remove",
+        "exit": 1,
+        "removed": [],
+        "failed": [
+          "probe"
+        ]
+      },
+      {
+        "command": "status",
+        "exit": 0,
+        "status": [
+          "missing"
+        ]
+      }
+    ],
+    "mutations": [
+      {
+        "manager": "cargo",
+        "argv": [
+          "install",
+          "--version",
+          "1.2.3",
+          "viability-probe"
+        ]
+      }
+    ],
+    "final_inventory": {
+      "cargo": {
+        "viability-probe": "1.2.3"
+      },
+      "npm": {}
+    },
+    "before_removal_inventory": {
+      "cargo": {
+        "viability-probe": "1.2.3"
+      },
+      "npm": {}
+    }
+  }
+}

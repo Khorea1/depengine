@@ -195,24 +195,35 @@ func validBatchPkgName(name string) bool {
 	return pkgNameRegexp.MatchString(name)
 }
 
-func (ex *Executor) batchNativeInstall(ctx context.Context, rc *runContext, candidates []batchCandidate) bool {
+type batchInstallOutcome uint8
+
+const (
+	batchNotStarted batchInstallOutcome = iota
+	batchSucceeded
+	batchEffectsUnknown
+)
+
+// batchNativeInstall distinguishes an optimization that never ran from one
+// whose native manager returned an error after it may have changed the host.
+// Retrying a failed batch per-tool can produce duplicate/partial installs.
+func (ex *Executor) batchNativeInstall(ctx context.Context, rc *runContext, candidates []batchCandidate) (batchInstallOutcome, string) {
 	// A one-package "batch" is the same mutation the serial fallback would
 	// perform. Avoid executing it twice when the package manager times out or
 	// otherwise fails.
 	if len(candidates) < 2 {
-		return false
+		return batchNotStarted, ""
 	}
 
 	pkgs := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
 		if candidate.resolvedPlan == nil || candidate.resolvedPlan.Identity.Package == "" || !validBatchPkgName(candidate.resolvedPlan.Identity.Package) {
-			return false
+			return batchNotStarted, ""
 		}
 		pkgs = append(pkgs, candidate.resolvedPlan.Identity.Package)
 	}
 	cmd := native.BuildBatchInstallCmd(rc.clan, pkgs)
 	if cmd == nil {
-		return false
+		return batchNotStarted, ""
 	}
 
 	timeout := ex.methodTimeout * time.Duration(max(1, len(pkgs)))
@@ -235,12 +246,12 @@ func (ex *Executor) batchNativeInstall(ctx context.Context, rc *runContext, cand
 		result.Err = methodTimeoutError(context.Cause(batchCtx), ex.toolTimeout, timeout, result.Err)
 	}
 	if result.Err != nil || result.ExitCode != 0 {
-		ex.outputf("  ⚡  batch install failed (%s), falling back to per-tool install\n", formatBatchError(result))
+		ex.outputf("  ⚡  batch install failed (%s); effects unknown, per-tool retry blocked\n", formatBatchError(result))
 		ex.logWarn(ctx, "batch", "clan", rc.clan, "packages", strings.Join(pkgs, " "), "status", "failed", "error", result.Err, "exit_code", result.ExitCode)
-		return false
+		return batchEffectsUnknown, formatBatchError(result)
 	}
 	ex.logDebug(ctx, "batch", "clan", rc.clan, "packages", strings.Join(pkgs, " "), "status", "succeeded")
-	return true
+	return batchSucceeded, ""
 }
 
 func formatBatchError(result run.Result) string {

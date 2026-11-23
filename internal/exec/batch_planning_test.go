@@ -119,19 +119,17 @@ func TestBatchV2ProbeStatesPreserveSerialFallback(t *testing.T) {
 
 func TestVerifyBatchV2OnlyPresentCommitsBatchResult(t *testing.T) {
 	for _, tt := range []struct {
-		name          string
-		presence      plan.PresenceState
-		observeErr    error
-		wantRemaining int
-		wantTools     int
-		observedPkg   string
+		name        string
+		presence    plan.PresenceState
+		observeErr  error
+		observedPkg string
 	}{
-		{name: "present", presence: plan.PresencePresent, wantTools: 1},
-		{name: "present but drifted", presence: plan.PresencePresent, observedPkg: "other", wantRemaining: 1},
-		{name: "absent", presence: plan.PresenceAbsent, wantRemaining: 1},
-		{name: "unknown", presence: plan.PresenceUnknown, wantRemaining: 1},
-		{name: "broken", presence: plan.PresenceBroken, wantRemaining: 1},
-		{name: "error", observeErr: errors.New("probe failed"), wantRemaining: 1},
+		{name: "present", presence: plan.PresencePresent},
+		{name: "present but drifted", presence: plan.PresencePresent, observedPkg: "other"},
+		{name: "absent", presence: plan.PresenceAbsent},
+		{name: "unknown", presence: plan.PresenceUnknown},
+		{name: "broken", presence: plan.PresenceBroken},
+		{name: "error", observeErr: errors.New("probe failed")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			adapter := &batchIdentityAdapter{
@@ -151,12 +149,16 @@ func TestVerifyBatchV2OnlyPresentCommitsBatchResult(t *testing.T) {
 			candidate := batchCandidate{toolName: tool.Name, tool: tool, method: tool.Methods[0], resolvedPlan: resolved}
 			report := &ExecReport{}
 			rc := batchProbeRunContext(ex, nil, report)
-			remaining := ex.verifyBatchInstall(rc, []batchCandidate{candidate}, nil, nil)
-			if len(remaining) != tt.wantRemaining || len(report.Tools) != tt.wantTools {
-				t.Fatalf("verifyBatchInstall() = remaining %d, report tools %d; want %d, %d", len(remaining), len(report.Tools), tt.wantRemaining, tt.wantTools)
+			remaining := ex.verifyBatchInstall(rc, []batchCandidate{candidate}, nil)
+			if len(remaining) != 0 || len(report.Tools) != 1 {
+				t.Fatalf("verifyBatchInstall() = remaining %d, report tools %d; want no retry and one result", len(remaining), len(report.Tools))
 			}
-			if tt.wantTools == 1 && report.Tools[0].Status != StatusInstalled {
-				t.Fatalf("status = %v, want installed", report.Tools[0].Status)
+			want := StatusFailed
+			if tt.name == "present" {
+				want = StatusInstalled
+			}
+			if report.Tools[0].Status != want {
+				t.Fatalf("status = %v, want %v", report.Tools[0].Status, want)
 			}
 			if adapter.checkCalls != 0 {
 				t.Fatalf("Check() calls = %d, want 0 for V2", adapter.checkCalls)
@@ -236,7 +238,7 @@ func TestVerifiedBatchInstallReportsSameResolvedPlan(t *testing.T) {
 	}
 
 	adapter.presence = plan.PresencePresent
-	remaining = ex.verifyBatchInstall(rc, candidates, remaining, make(map[string]*candidateResolutionSeed))
+	remaining = ex.verifyBatchInstall(rc, candidates, remaining)
 	if len(remaining) != 0 || len(report.Tools) != 1 || report.Tools[0].Status != StatusInstalled {
 		t.Fatalf("verified batch = remaining %d, report %+v; want installed", len(remaining), report.Tools)
 	}
@@ -341,8 +343,8 @@ func TestBatchNativeInstallSkipsSingleton(t *testing.T) {
 		resolvedPlan: &resolved,
 	}
 
-	if ex.batchNativeInstall(context.Background(), rc, []batchCandidate{candidate}) {
-		t.Fatal("batchNativeInstall() accepted a singleton candidate")
+	if outcome, _ := ex.batchNativeInstall(context.Background(), rc, []batchCandidate{candidate}); outcome != batchNotStarted {
+		t.Fatalf("batchNativeInstall() outcome=%v, want batchNotStarted for singleton", outcome)
 	}
 	if len(runner.Calls) != 0 {
 		t.Fatalf("runner calls = %d, want 0 for singleton batch", len(runner.Calls))

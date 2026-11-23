@@ -176,8 +176,8 @@ func TestFailedCandidateRetainsLazyDependencyExplicitlyInReportAndState(t *testi
 	if helper == nil || helper.Status != StatusInstalled {
 		t.Fatalf("helper result = %#v, want explicit installed lazy dependency", helper)
 	}
-	if owner == nil || owner.Status != StatusInstalled || owner.MethodKind != "http" {
-		t.Fatalf("owner result = %#v, want successful fallback", owner)
+	if owner == nil || owner.Status != StatusFailed || owner.MethodKind != "go" {
+		t.Fatalf("owner result = %#v, want failure without unsafe fallback", owner)
 	}
 	if len(owner.Methods) < 1 || owner.Methods[0].Status != "failed" {
 		t.Fatalf("owner attempts = %#v, want failed primary candidate before fallback", owner.Methods)
@@ -190,8 +190,8 @@ func TestFailedCandidateRetainsLazyDependencyExplicitlyInReportAndState(t *testi
 	if _, ok := st.Tools["helper"]; !ok {
 		t.Fatalf("retained prerequisite is absent from state: %#v", st.Tools)
 	}
-	if _, ok := st.Tools["owner"]; !ok {
-		t.Fatalf("fallback owner is absent from state: %#v", st.Tools)
+	if _, ok := st.Tools["owner"]; ok {
+		t.Fatalf("failed owner was incorrectly recorded as installed: %#v", st.Tools)
 	}
 	resource, err := plan.PrerequisiteResource("helper")
 	if err != nil {
