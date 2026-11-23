@@ -6,7 +6,9 @@ comparative decision gate in
 [the viability review](research/2026-11-22-product-viability-review.md)
 has evidence. The [investment decision 012](research/2026-11-22-viability-decision-012.md)
 recommends against expanding a universal manager-of-managers and keeps the
-freeze in place. The first
+freeze in place. The [adequacy correction 013](research/2026-11-22-alternative-adequacy-review-013.md)
+clarifies that overlapping alternatives are **not** proven to be adequate
+substitutes for the intended workflow. The first
 [reproducible observations](research/2026-11-22-viability-experiments-009.md)
 and the [controlled lifecycle demonstration](research/2026-11-22-viability-demonstration-010.md)
 plus the [fallback correctness spike](research/2026-11-22-fallback-contract-spike-011.md)

@@ -1,5 +1,12 @@
 # depengine viability decision 012: would we build it today?
 
+> **Subsequent correction (review 013):** The presence of overlapping
+> alternatives does not establish that those alternatives adequately replace
+> the intended depengine experience. The 012 default-to-composition investment
+> hypothesis is **not a verified sufficiency finding**; read the
+> [adequacy reassessment](2026-11-22-alternative-adequacy-review-013.md).
+> The feature freeze remains in effect; no rewrite or abandonment is approved.
+
 Date: 2026-11-22
 Baseline: `da88c2fa` (delivery 011)
 Scope: product viability and smallest defensible scope; **no implementation changes**.
