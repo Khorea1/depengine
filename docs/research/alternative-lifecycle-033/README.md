@@ -50,6 +50,13 @@ name.
    npm and one using pipx, both with `pkg = "cowsay"`, install two physical
    copies. Removing the npm tool removes only the npm copy. Cross-kind overlap
    remains unknown, exactly as ADR-010 documents.
+7. **Interrupted npm postinstall.** A local registry serves a fixture whose
+   postinstall writes a marker and sleeps; the npm process is `SIGKILL`ed once
+   the marker exists. metapac's retry reinstalls and succeeds because npm 9
+   left no inventory entry. depengine reports the outcome as unknown, persists
+   no success, and the retry exits 3 with an unresolved-install-attempt block
+   until an explicit `forget`. depengine also refuses to adopt the package
+   metapac had installed before the interruption.
 
 ## Limits
 
@@ -64,5 +71,8 @@ name.
 - metapac supports per-hostname backend lists, so part of host-specific policy
   is expressible there; the missing piece is per-tool fallback ordering plus
   duplicate and ownership detection.
-- No static analysis, maintenance-cost measurement (Gate D), or partial-failure
-  scenario (Gate C) was run here.
+- No static analysis or maintenance-cost measurement (Gate D) was run here.
+  Gate C is only partially covered: scenario 7 interrupts the installer, but
+  npm 9 removed its staging entry, so a *surviving* partially installed package
+  was not reproduced, and a manager that mutates and then reports failure
+  (019) was not compared.

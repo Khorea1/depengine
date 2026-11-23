@@ -12,3 +12,7 @@ RUN cargo install metapac --version 0.10.3 --locked
 
 WORKDIR /work
 CMD ["bash"]
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends procps \
+ && rm -rf /var/lib/apt/lists/*
