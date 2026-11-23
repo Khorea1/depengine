@@ -10,10 +10,12 @@ creating a second manager copy; and one unchanged schema selected npm or pipx
 according to availability, while metapac's per-backend declarations installed
 both. It also found counter-evidence: two logical tools using different kinds
 for the same package name still install two copies in depengine, the documented
-cross-kind `unknown`. Gates C (partial mutation) and D (maintenance cost) remain
-unmeasured, so the feature freeze, ADR-010 gate and viability decision stay in
-force. Next evidence work: real partial-failure comparison, then a scoped
-maintenance count.
+cross-kind `unknown`. A killed npm postinstall also showed depengine refusing
+retry until inspection and `forget`, while metapac retried successfully because
+npm 9 removed its staging entry. Gate C is therefore only partly measured and
+Gate D (maintenance cost) is unmeasured, so the feature freeze, ADR-010 gate
+and viability decision stay in force. Next evidence work: a manager that mutates
+then reports failure, then a scoped maintenance count.
 
 **Cross-state version fail-closed, delivery 032 (2026-11-23):** Delivery 031
 only refused a cross-root replacement when both roots recorded a different

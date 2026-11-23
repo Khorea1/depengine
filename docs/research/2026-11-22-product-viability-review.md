@@ -201,7 +201,8 @@ from their primary documentation.
 [Research 033](2026-11-23-alternative-lifecycle-033.md) installed metapac 0.10.3
 and ran it against real npm and pipx in disposable containers, alongside
 depengine at `408035e`. It found reproducible differences in ownership tracking,
-duplicate refusal and per-host method selection, plus counter-evidence:
-depengine also installs two copies when two logical tools use different kinds
-for the same package name. Gates C's partial-failure branch and D's maintenance
-cost remain unmeasured, so the freeze and the decision gate are unchanged.
+duplicate refusal, per-host method selection and interrupted-install recovery,
+plus counter-evidence: depengine also installs two copies when two logical tools
+use different kinds for the same package name. Gate C's surviving-partial-install
+branch and Gate D's maintenance cost remain unmeasured, so the freeze and the
+decision gate are unchanged.

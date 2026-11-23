@@ -138,6 +138,95 @@ echo '=== npm after remove'; npm ls -g --depth=0
 echo '=== pipx after remove'; pipx list --short 2>/dev/null || pipx list
 """,
     ),
+    7: (
+        "interrupted_postinstall_adoption",
+        "A killed npm postinstall is retried silently by metapac and blocked by depengine.",
+        r"""
+set -u
+export HOME=/root
+mkdir -p /fixture && cd /fixture
+cat > package.json <<'EOF'
+{"name":"depengine-partial-033","version":"1.0.0","bin":{"depengine-partial-033":"index.js"},"scripts":{"postinstall":"node postinstall.js"}}
+EOF
+cat > index.js <<'EOF'
+console.log('fixture');
+EOF
+cat > postinstall.js <<'EOF'
+const fs = require('fs');
+fs.writeFileSync('/tmp/depengine-side-effect', 'postinstall ran\n');
+setTimeout(() => process.exit(0), 60000);
+EOF
+npm pack --pack-destination /tmp >/dev/null 2>&1; echo "PACK_EXIT=$?"
+node -e "const fs=require('fs');const p=require('/fixture/package.json');p.dist={tarball:'http://127.0.0.1:4873/depengine-partial-033/-/depengine-partial-033-1.0.0.tgz'};fs.writeFileSync('/tmp/packument.json',JSON.stringify({name:p.name,'dist-tags':{latest:p.version},versions:{[p.version]:p}}))"
+cat > /tmp/registry.js <<'EOF'
+const http = require('http'), fs = require('fs');
+const pack = fs.readFileSync('/tmp/packument.json');
+const tgz = '/tmp/depengine-partial-033-1.0.0.tgz';
+http.createServer((req, res) => {
+  if (req.url === '/depengine-partial-033') { res.writeHead(200, {'content-type': 'application/json'}); res.end(pack); return; }
+  if (req.url.startsWith('/depengine-partial-033/-/')) { res.writeHead(200, {'content-type': 'application/octet-stream'}); fs.createReadStream(tgz).pipe(res); return; }
+  res.writeHead(404); res.end();
+}).listen(4873, '127.0.0.1');
+EOF
+node /tmp/registry.js & REGISTRY=$!
+export NPM_CONFIG_REGISTRY=http://127.0.0.1:4873/
+
+wait_for_marker() {
+  for _ in $(seq 1 120); do [ -f /tmp/depengine-side-effect ] && return 0; sleep 0.5; done
+  return 1
+}
+kill_installer() {
+  pkill -9 -f 'postinstall.js' 2>/dev/null || true
+  pkill -9 -f 'npm-cli.js' 2>/dev/null || true
+  pkill -9 -f 'npm exec' 2>/dev/null || true
+}
+
+mkdir -p "$HOME/.config/metapac/groups"
+printf 'enabled_backends = ["npm"]\n' > "$HOME/.config/metapac/config.toml"
+printf 'npm = { packages = ["depengine-partial-033"] }\n' > "$HOME/.config/metapac/groups/fixture.toml"
+
+echo '=== metapac sync interrupted during postinstall'
+metapac sync --no-confirm & META=$!
+if wait_for_marker; then echo 'MARKER_OBSERVED=yes'; else echo 'MARKER_OBSERVED=no'; fi
+kill_installer
+wait $META 2>/dev/null; echo "METAPAC_INTERRUPTED_EXIT=$?"
+echo '=== npm inventory after interruption'; npm ls -g --depth=0
+echo '=== rerun metapac sync'
+metapac sync --no-confirm; echo "METAPAC_RERUN_EXIT=$?"
+echo '=== npm inventory after rerun'; npm ls -g --depth=0
+echo '=== depengine sees the interrupted package'
+mkdir -p /project && cd /project
+cat > schema.toml <<'EOF'
+schema_version = 1
+[tools.partial]
+[tools.partial.npm]
+pkg = "depengine-partial-033"
+EOF
+depengine install --schema schema.toml --no-manifest --no-catalog; echo "DEPENGINE_OVER_INTERRUPTED_EXIT=$?"
+depengine status --schema schema.toml; echo "DEPENGINE_STATUS_EXIT=$?"
+
+# Clean up the metapac copy and the observation record, then use a fresh
+# state root so depengine actually reaches npm instead of refusing an
+# externally observed record.
+npm uninstall -g depengine-partial-033 >/dev/null 2>&1 || true
+rm -f /tmp/depengine-side-effect
+export XDG_STATE_HOME=/root/dep-state-7
+
+echo '=== depengine install interrupted during postinstall'
+depengine install --schema schema.toml --no-manifest --no-catalog & DEP=$!
+if wait_for_marker; then echo 'DEPENGINE_MARKER_OBSERVED=yes'; else echo 'DEPENGINE_MARKER_OBSERVED=no'; fi
+if npm ls -g --depth=0 2>/dev/null | grep -q depengine-partial-033; then echo 'NPM_VISIBLE_AT_KILL=yes'; else echo 'NPM_VISIBLE_AT_KILL=no'; fi
+kill_installer
+wait $DEP 2>/dev/null; echo "DEPENGINE_INTERRUPTED_EXIT=$?"
+echo '=== npm inventory after depengine interruption'; npm ls -g --depth=0
+echo '=== rerun depengine install'
+depengine install --schema schema.toml --no-manifest --no-catalog; echo "DEPENGINE_RERUN_EXIT=$?"
+depengine status --schema schema.toml; echo "DEPENGINE_STATUS2_EXIT=$?"
+echo '=== inventory after depengine rerun'; npm ls -g --depth=0
+
+kill $REGISTRY 2>/dev/null || true
+""",
+    ),
     5: (
         "portable_schema_per_host_method",
         "One unchanged schema selects the available manager; metapac needs per-backend declarations.",
