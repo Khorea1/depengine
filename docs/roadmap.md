@@ -27,9 +27,10 @@ candidate to the serial refusal instead of mutating it in the shared batch
 command. The removal path is unchanged and still
 refuses on any tracked resource. Read-only registry queries (`remove
 --dry-run`, cross-root checks) also no longer create the per-user config
-directory; only a real state publish writes the registry. Hermetic state and
-executor regressions cover all three refusal shapes plus the read-only
-no-write guarantee. [ADR-010](design/adr-010-global-resource-effects-and-claims.md#amended-decisions-2026-11-23)
+directory; only a real state publish writes the registry. `why` reports the same refusal as `cross_state_conflict`
+rather than presenting the candidate as runnable. Hermetic state and
+executor regressions cover all three refusal shapes, the batch deferral, the
+`why` parity and the read-only no-write guarantee. [ADR-010](design/adr-010-global-resource-effects-and-claims.md#amended-decisions-2026-11-23)
 records the decision: unknown is not equal. Re-running the real two-root npm
 probes against this binary remains pending.
 

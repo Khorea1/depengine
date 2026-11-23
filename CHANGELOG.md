@@ -7,8 +7,9 @@
   assuming compatibility, because it cannot know whether the shared package
   would change. Equal concrete versions still share. Native batch planning
   defers to that serial refusal rather than mutating inside a shared batch
-  command. Read-only registry queries (including `remove --dry-run`) no longer
-  create `$XDG_CONFIG_HOME/depengine`.
+  command. `why` reports the same conflict as `cross_state_conflict` instead of
+  presenting the candidate as runnable. Read-only registry queries (including
+  `remove --dry-run` and `why`) no longer create `$XDG_CONFIG_HOME/depengine`.
 - Refuse an install or upgrade that would replace a package another live state
   root tracks at a different concrete version, revalidating that root's state
   file and naming both versions and roots. Unknown or equal versions keep the

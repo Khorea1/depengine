@@ -431,16 +431,20 @@ func (ex *Executor) refuseCrossStateMutation(ac *candidateAttempt, result *ToolR
 // crossStatePackage and crossStateVersion read the same concrete identity the
 // transition would install, falling back to the declared method config.
 func crossStatePackage(resolved *plan.ResolvedInstallPlan, method *config.MethodCandidate) string {
-	if pkg := resolved.Identity.Package; pkg != "" {
-		return pkg
+	if resolved != nil {
+		if pkg := resolved.Identity.Package; pkg != "" {
+			return pkg
+		}
 	}
 	pkg, _ := method.Config["pkg"].(string)
 	return pkg
 }
 
 func crossStateVersion(resolved *plan.ResolvedInstallPlan, method *config.MethodCandidate) string {
-	if version := resolved.Identity.Version; version != "" {
-		return version
+	if resolved != nil {
+		if version := resolved.Identity.Version; version != "" {
+			return version
+		}
 	}
 	version, _ := method.Config["version"].(string)
 	return version

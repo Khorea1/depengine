@@ -247,6 +247,19 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 			continue
 		}
 
+		// Mirror the executor's cross-state gate. The registry is advisory;
+		// an unreadable one cannot prove the candidate is safe, but `why` must
+		// not invent a conflict it could not read either.
+		if detail, conflictErr := crossStateMutationConflict(tool.Name, method.Kind, crossStatePackage(resolvedPlan, method), crossStateVersion(resolvedPlan, method)); conflictErr == nil && detail != "" {
+			attempt.Status = "failed"
+			attempt.ReasonCode = ReasonCrossStateConflict
+			attempt.Error = detail
+			blockedByTerminal = detail
+			blockedByTrackedMethod = true
+			appendAttempt(attempt, method)
+			continue
+		}
+
 		// Source presence is read-only candidate selection, mirroring
 		// Execute: a missing declared source makes the repository/index
 		// answer inconclusive, so availability is deferred rather than
