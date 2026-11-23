@@ -151,17 +151,21 @@ showed that two independent `XDG_STATE_HOME` roots can share one npm prefix and
 that state A's `remove` deleted a package state B still recorded. Delivery 030
 adds a per-user host registry (`$XDG_CONFIG_HOME/depengine/host-roots.json`,
 0600) that each successful state write publishes, keyed by canonical state file path with the
-schema path and every tracked `kind`/`package`. Removal refuses when another
+schema path and every tracked `kind`/`package`. Reading it never creates the
+config directory or any file: only a real publication writes, so dry runs and
+read-only cross-root checks stay side-effect free. Removal refuses when another
 **live** root still tracks the same declared resource; an entry is trusted only
 after the named state file loads and still contains it. Missing files are
 abandoned entries, and an unreadable registry produces a warning, never a claim
 of disjointness.
 
 Removal — including the `undo` path, which checks before adapter lookup —
-refuses on any tracked resource; an install or upgrade refuses only when the
-other live root records a *different concrete version* of the same kind and
-package, so a compatible shared use still proceeds while a version replacement
-requires resolving the other root first.
+refuses on any tracked resource. An install or upgrade mutates the shared
+package only when both roots prove the *same concrete version*; a different
+concrete version, a missing version or a mutable channel on either side is an
+unproven conflict and refuses. Unknown is not equal: a version that cannot be
+compared could still resolve to different bytes, so a compatible shared use is
+never assumed.
 
 This closes the live-roots case and was verified by the
 [030 real npm probe](../research/2026-11-23-cross-state-refusal-030.md) (32/32

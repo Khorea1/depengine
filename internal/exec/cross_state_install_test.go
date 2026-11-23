@@ -30,6 +30,136 @@ func (a *versionedPkgAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool 
 	return &resolved, nil
 }
 
+// seedOtherRoot records one tool in a second independent state root and leaves
+// the process pointed back at root A.
+func seedOtherRoot(t *testing.T, tmp string, tracked depstate.ToolState) {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "root-b"))
+	if err := depstate.Save(&depstate.State{Version: depstate.CurrentVersion, Tools: map[string]depstate.ToolState{"other": tracked}}); err != nil {
+		t.Fatal(err)
+	}
+	other, err := depstate.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := depstate.RecordHostRoot(other); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "root-a"))
+}
+
+// Installing a different package version while another root tracks the same
+// package at an unknown version cannot be proven compatible; it must refuse.
+func TestCrossStateInstallRefusesWhenOtherRootsVersionIsUnknown(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	seedOtherRoot(t, tmp, depstate.ToolState{
+		Method: "npm", MethodKind: "npm", Config: map[string]any{"pkg": "probe"},
+	})
+
+	installs := 0
+	adapter := &versionedPkgAdapter{
+		testMockAdapter: &testMockAdapter{
+			kindValue: "npm", stateful: true,
+			installFunc: func(string) error { installs++; return nil },
+		},
+		pkg:     "probe",
+		version: "2.0.0",
+	}
+	ex := preferenceGuardExecutor(adapter)
+	report, err := ex.Execute(context.Background(), preferenceGuardSchema(&config.MethodCandidate{
+		Kind:   "npm",
+		Config: map[string]any{"pkg": "probe", "version": "2.0.0"},
+	}), "linux")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	got := report.Tools[0]
+	if got.Status != StatusFailed || !strings.Contains(got.Error, "cannot prove") {
+		t.Fatalf("unknown other version was not a fail-closed conflict: %+v", got)
+	}
+	if installs != 0 {
+		t.Fatalf("installs = %d, want none", installs)
+	}
+}
+
+// The native batch shortcut is only an optimization; it must not install a
+// package another live state root tracks at an unproven version.
+func TestCrossStateNativeBatchFallsBackToSerialRefusal(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	seedOtherRoot(t, tmp, depstate.ToolState{
+		Method: "native", MethodKind: "native", Version: "1.0.0", Config: map[string]any{"pkg": "shared-pkg", "version": "1.0.0"},
+	})
+
+	native := &sharedPackageAdapter{kind: "native", pkg: "shared-pkg"}
+	ex := preferenceGuardExecutor(native)
+	ex.facts.DistroID = "arch"
+	schema := &config.Schema{
+		Defaults: config.Defaults{Manager: "native", MethodOrder: []string{"native"}},
+		Tools: map[string]*config.Tool{
+			"alias": {Name: "alias", Methods: []*config.MethodCandidate{
+				{Kind: "native", Config: map[string]any{"pkg": "shared-pkg"}},
+			}},
+			"other": {Name: "other", Methods: []*config.MethodCandidate{
+				{Kind: "native", Config: map[string]any{"pkg": "other"}},
+			}},
+		},
+	}
+
+	report, err := ex.Execute(context.Background(), schema, "arch")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	results := make(map[string]ToolResult)
+	for _, r := range report.Tools {
+		results[r.Tool] = r
+	}
+	if results["alias"].Status != StatusFailed || !strings.Contains(results["alias"].Error, "cannot prove") {
+		t.Fatalf("native batch bypassed the cross-state guard: %+v", results["alias"])
+	}
+	if results["other"].Status != StatusInstalled {
+		t.Fatalf("unrelated native tool must still install: %+v", results["other"])
+	}
+}
+
+// An unversioned install cannot prove it preserves another root's concrete
+// version either; it must refuse rather than resolve to whatever is current.
+func TestCrossStateInstallRefusesWhenDesiredVersionIsUnknown(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	seedOtherRoot(t, tmp, depstate.ToolState{
+		Method: "npm", MethodKind: "npm", Version: "1.0.0", Config: map[string]any{"pkg": "probe", "version": "1.0.0"},
+	})
+
+	installs := 0
+	adapter := &versionedPkgAdapter{
+		testMockAdapter: &testMockAdapter{
+			kindValue: "npm", stateful: true,
+			installFunc: func(string) error { installs++; return nil },
+		},
+		pkg: "probe",
+	}
+	ex := preferenceGuardExecutor(adapter)
+	report, err := ex.Execute(context.Background(), preferenceGuardSchema(&config.MethodCandidate{
+		Kind:   "npm",
+		Config: map[string]any{"pkg": "probe"},
+	}), "linux")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	got := report.Tools[0]
+	if got.Status != StatusFailed || !strings.Contains(got.Error, "cannot prove") {
+		t.Fatalf("unknown desired version was not a fail-closed conflict: %+v", got)
+	}
+	if installs != 0 {
+		t.Fatalf("installs = %d, want none", installs)
+	}
+}
+
 func TestCrossStateInstallCannotReplaceAnotherRootsVersion(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
