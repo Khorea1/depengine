@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Add a reproducible acceptance probe for real npm postinstall failure: a local
+  package creates an external side effect, exits 42, and depengine stops without
+  falling back to an eligible pipx method. No production code changed; native
+  managers and other hosts remain unverified.
 - Fix tool-wide exact-version requests with npm/pnpm/Yarn and legacy v1 locks:
   do not resolve an incompatible `latest` registry pin, clear old mutable pins,
   and refuse frozen stale pins. Skip native index sync and elevation preflight

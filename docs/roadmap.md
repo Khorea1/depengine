@@ -11,6 +11,16 @@ and terminal npm failure. **Only npm actually installed/removed software.**
 Real native-manager installs, partial-mutation failures, Arch/Termux/Windows
 and pipx installation remain release gates; the feature freeze remains.
 
+**Real partial-effect gate 019 (2026-11-22):** The
+[real npm postinstall failure probe](research/2026-11-22-real-postinstall-failure-019.md)
+executed npm 10.9.2 against a loopback registry. The package's real
+`postinstall` wrote an external side-effect marker and exited 42; depengine
+reported an unknown installation outcome, did not try an eligible pipx
+fallback and did not record a successful installation. Ten checks passed.
+This closes **one npm partial-effect scenario**, not the native image,
+real multi-manager duplicate, interrupted-operation, or cross-host release
+gates. New-feature freeze remains in effect.
+
 **Correctness freeze (2026-11-22):** The product identity decision is settled
 provisionally in [014](research/2026-11-22-product-direction-014.md), with
 [013](research/2026-11-22-alternative-adequacy-review-013.md) correcting the
