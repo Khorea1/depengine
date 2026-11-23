@@ -192,5 +192,16 @@ go test ./internal/config ./internal/exec ./internal/app \
 
 `internal/config` reported **no matching tests** for that exact expression.
 These tests provide evidence of selected implementation properties, **not**
-real-host success or competitive superiority. No alternative CLI was installed
-or run; competitor comparisons above were made from their primary documentation.
+real-host success or competitive superiority. At the time of this review no
+alternative CLI was installed or run; competitor comparisons above were made
+from their primary documentation.
+
+## Addendum 2026-11-23: first comparative probe
+
+[Research 033](2026-11-23-alternative-lifecycle-033.md) installed metapac 0.10.3
+and ran it against real npm and pipx in disposable containers, alongside
+depengine at `408035e`. It found reproducible differences in ownership tracking,
+duplicate refusal and per-host method selection, plus counter-evidence:
+depengine also installs two copies when two logical tools use different kinds
+for the same package name. Gates C's partial-failure branch and D's maintenance
+cost remain unmeasured, so the freeze and the decision gate are unchanged.
