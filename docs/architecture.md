@@ -340,3 +340,18 @@ go build -o depengine .
 
 The integration suite under `tests/integration` is slower and needs containers
 plus network access.
+
+### Observation is not ownership (delivery 022)
+
+A satisfied adapter observation can prove the target is present but not who
+installed it. When `install` first observes a tool with no matching state entry,
+`ToolState.observed_only` is persisted as `true`; it is a read-only observation,
+not authorization for removal, upgrade, replacement, source cleanup, or
+prerequisite ownership claims. Repeated observations retain the marker; an
+install committed by depengine creates a normal managed state record instead.
+`status` and `audit` distinguish the two kinds of state. For observed-only
+tools, `remove`, `undo`, `upgrade`, and automated repair fail closed; `forget`
+can discard only the observation. Old on-disk state records have no provenance
+bit and cannot be reclassified safely without further evidence; their previous
+behavior remains for compatibility. Cross-schema physical ownership is a
+separate unresolved problem.

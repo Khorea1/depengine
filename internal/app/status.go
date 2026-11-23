@@ -36,7 +36,7 @@ func newStatusCmd() *cobra.Command {
 		Use:     "status",
 		Aliases: []string{"st"},
 		Short:   ifPT("Mostrar estado das ferramentas em relação ao schema", "Show tool installation state vs schema"),
-		Long:    ifPT("Reconcilia o estado rastreado com a identidade observada no host. Os status incluem installed, missing, outdated, unknown e broken.", "Reconciles tracked state with identity observed on the host. Status values include installed, missing, outdated, unknown, and broken."),
+		Long:    ifPT("Reconcilia o estado rastreado com a identidade observada no host. Os status incluem installed, observed (presente mas não gerenciado), missing, outdated, unknown e broken.", "Reconciles tracked state with identity observed on the host. Statuses include installed, observed (present but not managed), missing, outdated, unknown, and broken."),
 		Example: `  depengine status              # schema vs state vs host
   depengine status --orphans    # installed tools missing from schema
   depengine status --format json`,
@@ -200,6 +200,7 @@ func loadStatusSchema(schemaPath string, statusManifest *string, statusNoManifes
 type toolStatus struct {
 	Name         string                   `json:"name"`
 	Status       string                   `json:"status"`
+	ObservedOnly bool                     `json:"observed_only,omitempty"`
 	Method       string                   `json:"method,omitempty"`
 	Version      string                   `json:"version,omitempty"`
 	Updated      string                   `json:"updated,omitempty"`
@@ -263,7 +264,9 @@ func reconcileStatusTools(ctx context.Context, rows []toolStatus, installed map[
 		}
 		switch verification.State {
 		case plan.StateSatisfied:
-			if definitionDrift {
+			if ts.ObservedOnly {
+				row.Status = "observed"
+			} else if definitionDrift {
 				row.Status = "outdated"
 			} else {
 				row.Status = "installed"
@@ -282,13 +285,16 @@ func reconcileStatusTools(ctx context.Context, rows []toolStatus, installed map[
 }
 
 // classifyStatusTools compares installed state against the schema (plus lock)
-// and labels every tool as installed, orphaned, outdated, or missing. A nil
-// schema means state-only reporting: everything counts as installed.
+// and labels tools as installed, observed, orphaned, outdated, or missing.
+// A nil schema reports persisted managed/observed origin without reconciliation.
 func classifyStatusTools(installed map[string]state.ToolState, s *config.Schema, lk *lock.Lock, orphansOnly bool) []toolStatus {
 	var tools []toolStatus
 
 	for name, ts := range installed {
 		status := "installed"
+		if ts.ObservedOnly {
+			status = "observed"
+		}
 		if s != nil {
 			if _, inSchema := s.Tools[name]; !inSchema {
 				status = "orphaned"
@@ -305,11 +311,12 @@ func classifyStatusTools(installed map[string]state.ToolState, s *config.Schema,
 			}
 		}
 		tools = append(tools, toolStatus{
-			Name:    name,
-			Status:  status,
-			Method:  ts.Method,
-			Version: ts.Version,
-			Updated: ts.InstalledAt,
+			Name:         name,
+			Status:       status,
+			ObservedOnly: ts.ObservedOnly,
+			Method:       ts.Method,
+			Version:      ts.Version,
+			Updated:      ts.InstalledAt,
 		})
 	}
 
@@ -429,6 +436,8 @@ func statusRank(s string) int {
 		return 3
 	case "orphaned":
 		return 4
+	case "observed":
+		return 4
 	default: // installed
 		return 5
 	}
@@ -443,7 +452,7 @@ func statusStyled(c *cliStyle, padded, status string) string {
 		return c.red(padded)
 	case "outdated":
 		return c.yellow(padded)
-	case "unknown", "orphaned":
+	case "unknown", "orphaned", "observed":
 		return c.yellow(padded)
 	default: // installed
 		return c.green(padded)

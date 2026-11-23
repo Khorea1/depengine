@@ -83,7 +83,7 @@ func newUndoCmd() *cobra.Command {
 		Use:     "undo",
 		Aliases: []string{"rollback"},
 		Short:   ifPT("Reverter para um snapshot anterior do estado", "Revert to a previous state snapshot"),
-		Long:    ifPT("Reverte para um snapshot anterior do estado. A remoção de ferramentas adicionadas depois do snapshot verifica o alvo registrado antes de agir; observações drifted, unknown ou broken preservam o state e falham.", "Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; drifted, unknown or broken observations preserve state and fail."),
+		Long:    ifPT("Reverte para um snapshot anterior do estado. A remoção de ferramentas adicionadas depois do snapshot verifica o alvo registrado antes de agir; ferramentas apenas observadas externamente e observações drifted, unknown ou broken preservam o state e falham.", "Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail."),
 		Example: `  depengine undo --list                # list available snapshots
   depengine undo --snapshot <path>     # restore one snapshot`,
 		GroupID: groupManage,
@@ -386,6 +386,11 @@ func removeUndoTools(ctx context.Context, toRemove []string, curState *state.Sta
 	hadFailure := false
 	for _, name := range toRemove {
 		toolState := curState.Tools[name]
+		if toolState.ObservedOnly {
+			log.Default.Error("undo cannot remove externally observed tool: depengine never installed it", "tool", name)
+			hadFailure = true
+			continue
+		}
 
 		log.Default.Info("removing tool added after snapshot", "tool", name, "method", toolState.Method)
 

@@ -387,6 +387,7 @@ behavior.
 | `depengine audit` | Reconcile schema, lock, state, and host identity |
 | `depengine remove <tool>` | Remove a tool |
 | `depengine forget <tool>` | Remove tracked state or explicitly release an unresolved install attempt after inspecting the host; does not uninstall |
+
 | `depengine update` | Resolve lockable mutable references and write `depengine.lock` |
 | `depengine self update` | Rebuild and atomically replace the running executable from source |
 | `depengine upgrade` | Upgrade using the lockfile where supported |
@@ -394,6 +395,17 @@ behavior.
 | `depengine undo` | Restore a previous install snapshot |
 | `depengine sbom` | Export CycloneDX or SPDX SBOM data |
 | `depengine completion <shell>` | Print a completion script for bash, zsh, fish, or PowerShell |
+
+**Externally present packages are not automatically owned.** If an install
+finds a previously untracked package already satisfied, depengine records it
+with `observed_only: true` and reports `observed` in `status`. It does **not**
+treat this as authorization to remove, undo, upgrade, or implicitly repair the
+package. `depengine forget <tool>` drops the observation but leaves the
+external package untouched. To let depengine install and subsequently manage
+the tool, first remove the external installation yourself, then `forget` and
+`install`. A fresh `install` while the external package remains simply observes
+it again. Pre-022 state entries have no reliable provenance information;
+they retain their historical semantics and require operator review.
 
 The complete command and flag reference is in
 [`docs/cli-reference.md`](docs/cli-reference.md).

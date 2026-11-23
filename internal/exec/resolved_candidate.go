@@ -18,6 +18,9 @@ func (ex *Executor) ExecuteResolvedUpgradeCandidate(ctx context.Context, schema 
 	if schema == nil || tool == nil || method == nil || resolved == nil {
 		return ToolResult{}, fmt.Errorf("schema, tool, method, and resolved plan are required")
 	}
+	if expectedPrevious.ObservedOnly {
+		return ToolResult{}, fmt.Errorf("cannot upgrade externally observed tool %q: depengine did not install it", tool.Name)
+	}
 	if schema.Tools[tool.Name] != tool {
 		return ToolResult{}, fmt.Errorf("tool %q is not the schema's candidate", tool.Name)
 	}

@@ -68,6 +68,7 @@ func (ex *Executor) toolStateForResult(
 		DefinitionHash:     depstate.DefinitionHash(tool),
 		DesiredStateHash:   depstate.DesiredStateHash(tool),
 		RootRequested:      rootRequested,
+		ObservedOnly:       result.Status == StatusAlready && (!hadExisting || existing.ObservedOnly),
 		OwnsArchivePayload: result.OwnsArchivePayload,
 		Config:             configForResolvedTarget(&config.MethodCandidate{Kind: result.MethodKind, Config: result.Config}, result.PlanIntent),
 	}
@@ -137,6 +138,9 @@ func (ex *Executor) writeState(ctx context.Context, schema *config.Schema, repor
 			continue
 		}
 		existing, hadExisting := current.Tools[result.Tool]
+		if hadExisting && existing.ObservedOnly && (result.Status != StatusAlready || result.InstallCommitted) {
+			return fmt.Errorf("cannot promote observed-only tool %q to a managed installation; inspect and forget the external observation first", result.Tool)
+		}
 		current.Tools[result.Tool] = ex.toolStateForResult(ctx, tool, result, existing, hadExisting, !tool.DependencyOnly)
 		// Commit ordinary installation identity and release its entry marker
 		// in the SAME atomic state write. A crash before this Save keeps the
@@ -146,6 +150,9 @@ func (ex *Executor) writeState(ctx context.Context, schema *config.Schema, repor
 				return fmt.Errorf("unresolved install attempt for %s has a different method identity", result.Tool)
 			}
 			delete(current.InstallAttempts, result.Tool)
+		}
+		if current.Tools[result.Tool].ObservedOnly {
+			continue // observing an external tool never claims resources
 		}
 		if len(result.ResourceUses) > 0 {
 			owned, err := plan.ClaimResourceUses(current.OwnedResources, result.Tool, result.ResourceUses)
@@ -173,13 +180,17 @@ func (ex *Executor) claimSchemaDependencyResources(current *depstate.State, sche
 	}
 
 	for ownerName, ownerResult := range committed {
+		if current.Tools[ownerName].ObservedOnly {
+			continue // external observations are not resource owners
+		}
 		owner := schema.Tools[ownerName]
 		if owner == nil {
 			continue
 		}
 		for _, dependencyName := range owner.EffectiveRequires(ex.facts) {
-			if _, tracked := current.Tools[dependencyName]; !tracked {
-				// Virtual dependency groups have no host resource to own.
+			dependencyState, tracked := current.Tools[dependencyName]
+			if !tracked || dependencyState.ObservedOnly {
+				// Virtual or externally observed dependencies are not owned resources.
 				continue
 			}
 			resource, err := plan.PrerequisiteResource(dependencyName)

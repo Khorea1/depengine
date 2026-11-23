@@ -254,6 +254,13 @@ func collectOutdatedTools(ctx context.Context, st *state.State, s *config.Schema
 		if only != "" && name != only {
 			continue
 		}
+		if ts.ObservedOnly {
+			discoveryFailures = append(discoveryFailures, upgradeResult{
+				Tool: name, Status: "failed", OldVer: ts.Version, Method: ts.Method,
+				Error: "tool was observed outside depengine; upgrade is not authorized; inspect it and use 'depengine forget " + name + "' to drop observation without modifying the host",
+			})
+			continue
+		}
 
 		tool, ok := s.Tools[name]
 		if !ok {

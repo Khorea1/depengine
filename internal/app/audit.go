@@ -258,7 +258,14 @@ func auditState(ctx context.Context, report *auditReport, project *loadedProject
 			// Virtual tools have nothing to install.
 			continue
 		}
+		if row.ObservedOnly {
+			report.add("ownership", "warning", "W_TOOL_EXTERNAL_OBSERVED", row.Name,
+				"tool was observed in an external manager but was not installed or adopted by depengine",
+				"do not remove or upgrade through depengine; run 'depengine forget "+row.Name+"' to drop the observation without touching the host")
+		}
 		switch row.Status {
+		case "observed":
+			// The warning above distinguishes an external observation from managed state.
 		case "missing":
 			report.add("state", "warning", "W_TOOL_MISSING", row.Name,
 				"schema expects this tool but state has no installation",
