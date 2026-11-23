@@ -1,0 +1,61 @@
+{
+  "checks": {
+    "blocked switch preserved npm ownership": true,
+    "blocked switch preserved pipx ownership": true,
+    "initial npm absent": true,
+    "initial pipx absent": true,
+    "no host-native manager invoked": true,
+    "npm CLI executable works": true,
+    "npm final absent": true,
+    "npm installation via depengine exit": true,
+    "npm installed exact version": true,
+    "npm managed status exit": true,
+    "npm not installed during pipx selection": true,
+    "npm remove by tracked manager exit": true,
+    "npm removed": true,
+    "npm state cleared after removal": true,
+    "npm status reports owned method/version": true,
+    "npm still absent after blocked switch": true,
+    "npm still installed after blocked switch": true,
+    "npm to pipx blocked exit": true,
+    "npm to pipx conflict diagnosed": true,
+    "npm to pipx conflict explained": true,
+    "npm to pipx why exit": true,
+    "npm version": true,
+    "pipx CLI executable works": true,
+    "pipx bootstrap obtained pip from loopback": true,
+    "pipx installation via depengine exit": true,
+    "pipx installed exact version": true,
+    "pipx managed status exit": true,
+    "pipx not installed during npm selection": true,
+    "pipx remove by tracked manager exit": true,
+    "pipx removed": true,
+    "pipx state cleared after removal": true,
+    "pipx status reports owned method/version": true,
+    "pipx still absent after blocked switch": true,
+    "pipx still installed after blocked switch": true,
+    "pipx to npm blocked exit": true,
+    "pipx to npm conflict diagnosed": true,
+    "pipx to npm conflict explained": true,
+    "pipx to npm why exit": true,
+    "pipx version": true,
+    "tracked method is npm": true,
+    "tracked method is pipx": true
+  },
+  "registry_routes": [
+    "depengine-dual-npm-020",
+    "depengine-dual-npm-020/-/depengine-dual-npm-020-1.2.3.tgz",
+    "simple/depengine-dual-pipx-020/",
+    "simple/pip/",
+    "wheelhouse/depengine_dual_pipx_020-1.2.3-py3-none-any.whl",
+    "wheelhouse/pip-25.1.1-py3-none-any.whl"
+  ],
+  "runtime": {
+    "npm": "10.9.2",
+    "pipx": "1.7.1"
+  },
+  "summary": {
+    "passed": 41,
+    "total": 41
+  }
+}

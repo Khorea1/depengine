@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Validate the real npm+pipx lifecycle with one logical tool, isolated local
+  registries and both package managers executing actual install/remove:
+  bidirectional preference-switch conflicts preserve tracked identity, while
+  status, versions and removal remain consistent. The reproducible 020 probe
+  passed 41/41 checks twice; this is not a native-manager or crash-recovery test.
 - Add a reproducible acceptance probe for real npm postinstall failure: a local
   package creates an external side effect, exits 42, and depengine stops without
   falling back to an eligible pipx method. No production code changed; native
