@@ -2,6 +2,15 @@
 
 **Product direction (decision 014, 2026-11-22):** Continue depengine as an independent policy-first manager-of-managers, not a new universal installer. See [product decision 014](research/2026-11-22-product-direction-014.md). The viability/positioning review is sufficient to direct correctness work; alternative availability does not justify abandoning a differentiated workflow. **Freeze on new features, recipes and backend expansion remains** until phase-aware fallback, implicit-duplicate prevention, and version obligations are verified in the required environments. Controlled fixes landed in 015–017 (the 017 tool-wide version requirement is opt-in); real-manager integration remains a release gate.
 
+**Real-manager gate 018 (2026-11-22):** A Linux probe using real npm and
+an isolated loopback registry uncovered and repaired a v1 `latest`-pin conflict
+with tool-wide exact versions from 017, as well as native index synchronization
+before capability rejection. The reproducible [018 real-npm evidence](research/2026-11-22-real-npm-integration-018.md)
+passed 21 checks for npm installation/removal, version drift, method change,
+and terminal npm failure. **Only npm actually installed/removed software.**
+Real native-manager installs, partial-mutation failures, Arch/Termux/Windows
+and pipx installation remain release gates; the feature freeze remains.
+
 **Correctness freeze (2026-11-22):** The product identity decision is settled
 provisionally in [014](research/2026-11-22-product-direction-014.md), with
 [013](research/2026-11-22-alternative-adequacy-review-013.md) correcting the

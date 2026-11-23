@@ -567,7 +567,7 @@ func ResolveLegacyV1(ctx context.Context, s *config.Schema, rn run.Runner) (*Loc
 				l.clearContainerDigest[key] = struct{}{}
 			}
 
-			if selector, mutable := packageMutableSelector(name, method); mutable {
+			if selector, mutable := packageMutableSelector(name, method); mutable && tool.Version == "" {
 				pin.PackageSelector = selector
 				if method.LockedVersion != "" {
 					pin.PackageVersion = method.LockedVersion
@@ -811,7 +811,7 @@ func validateFrozenV1(s *config.Schema, l *Lock) error {
 					return fmt.Errorf("lock: frozen lock needs update: container tag changed for %q", key)
 				}
 			}
-			if selector, mutable := packageMutableSelector(name, method); mutable {
+			if selector, mutable := packageMutableSelector(name, method); mutable && tool.Version == "" {
 				if pin.PackageVersion == "" || pin.PackageSelector == "" {
 					return fmt.Errorf("lock: frozen lock needs update: missing resolved package version for %q", key)
 				}
@@ -987,7 +987,7 @@ func ApplyLegacyV1(s *config.Schema, l *Lock) {
 				}
 			}
 
-			if selector, mutable := packageMutableSelector(name, method); mutable && pin.PackageVersion != "" && pin.PackageSelector != "" {
+			if selector, mutable := packageMutableSelector(name, method); mutable && tool.Version == "" && pin.PackageVersion != "" && pin.PackageSelector != "" {
 				if err := validatePackagePin(pin); err == nil && pin.PackageSelector == selector {
 					method.LockedVersion = pin.PackageVersion
 				} else if pin.PackageSelector != selector {

@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Fix tool-wide exact-version requests with npm/pnpm/Yarn and legacy v1 locks:
+  do not resolve an incompatible `latest` registry pin, clear old mutable pins,
+  and refuse frozen stale pins. Skip native index sync and elevation preflight
+  when the native method cannot satisfy the exact version. Validated with real
+  npm in an isolated local registry/prefix; no native package install tested.
 - Add an opt-in exact `version` requirement at tool level. Version-aware
   candidates receive the same requested version without mutating the declared
   schema; methods that cannot honor it are skipped, and conflicting method-local
