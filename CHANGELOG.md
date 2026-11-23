@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Block destructive operations on a tracked package target when another
+  logical tool in the same state declares the same method kind and package,
+  including an externally observed alias. Remove, dry-run, undo and upgrade
+  now refuse the collision without altering state. A real npm two-name / one-
+  package regression passes 21/21; this is not cross-manager resource
+  ownership enforcement (023).
 - Distinguish externally preexisting packages from depengine-installed ones:
   persist `observed_only` for a satisfied but previously untracked tool, show
   `observed` in status and a warning in audit, and block remove/undo/upgrade,

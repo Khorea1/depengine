@@ -1,0 +1,31 @@
+{
+  "checks": {
+    "alias externally observed": true,
+    "alias observation preserved on conflict": true,
+    "depengine installs primary exit": true,
+    "depengine observes alias exit": true,
+    "forget alias metadata exit": true,
+    "forget only drops alias": true,
+    "no native commands": true,
+    "npm pack succeeded": true,
+    "npm version works": true,
+    "package initially absent": true,
+    "physical package installed": true,
+    "physical package preserved after preview": true,
+    "physical package preserved when alias exists": true,
+    "physical package removed": true,
+    "primary managed": true,
+    "primary state cleared": true,
+    "primary state preserved on conflict": true,
+    "remove primary after forget exit": true,
+    "remove primary dry-run with alias present exit": true,
+    "remove primary with alias present exit": true,
+    "same physical package exists": true
+  },
+  "host_manager_operations": 0,
+  "network": "loopback only",
+  "npm": "real",
+  "passed": 21,
+  "scenario": "real npm shared physical target aliases",
+  "total": 21
+}

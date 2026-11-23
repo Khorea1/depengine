@@ -261,6 +261,13 @@ func collectOutdatedTools(ctx context.Context, st *state.State, s *config.Schema
 			})
 			continue
 		}
+		if blockers := sharedPackageTargetBlockers(st.Tools, name); len(blockers) != 0 {
+			discoveryFailures = append(discoveryFailures, upgradeResult{
+				Tool: name, Status: "failed", OldVer: ts.Version, Method: ts.Method,
+				Error: fmt.Sprintf("potentially shared package target; other tracked tools refer to the same method and package: %s", strings.Join(blockers, ", ")),
+			})
+			continue
+		}
 
 		tool, ok := s.Tools[name]
 		if !ok {
