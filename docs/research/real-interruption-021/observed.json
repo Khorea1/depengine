@@ -1,0 +1,52 @@
+{
+  "automatic_restart": {
+    "blocked": true,
+    "install_attempt_retained": true,
+    "postinstall_repeated": false,
+    "tool_state_committed": false
+  },
+  "checks": {
+    "completed install commits state and marker atomically": true,
+    "completed install removable": true,
+    "depengine killed by SIGKILL": true,
+    "entry marker persisted before host mutation": true,
+    "explicit forget released entry marker": true,
+    "explicit fresh install completed": true,
+    "explicit reinstall ran postinstall a second time": true,
+    "external cleanup succeeded": true,
+    "final npm inventory empty": true,
+    "final state clear": true,
+    "first attempt not recorded as completed": true,
+    "independent npm process group terminated": true,
+    "interrupted npm appears installed": true,
+    "marker retained after blocked restart": true,
+    "no duplicate postinstall side effects": true,
+    "no implicit adoption": true,
+    "no native system mutations": true,
+    "no npm installer orphan after kill": true,
+    "npm real postinstall entered before kill": true,
+    "restart blocked": true
+  },
+  "first": {
+    "external_side_effect_recorded": true,
+    "independent_npm_groups_terminated": true,
+    "install_attempt_persisted": true,
+    "npm_inventory_reports_package": true,
+    "npm_orphans_remaining": false,
+    "sigkill": true,
+    "tool_state_committed": false
+  },
+  "manual_reconciliation": {
+    "explicit_install_succeeded": true,
+    "external_cleanup_succeeded": true,
+    "final_installation_absent": true,
+    "forget_succeeded": true,
+    "install_attempt_cleared_after_success": true,
+    "remove_succeeded": true
+  },
+  "scope": "Linux real npm: SIGKILL of installer process tree during postinstall",
+  "summary": {
+    "passed": 20,
+    "total": 20
+  }
+}

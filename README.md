@@ -386,7 +386,7 @@ behavior.
 | `depengine diff` | Compare two state files |
 | `depengine audit` | Reconcile schema, lock, state, and host identity |
 | `depengine remove <tool>` | Remove a tool |
-| `depengine forget <tool>` | Remove a tool from state without uninstalling it |
+| `depengine forget <tool>` | Remove tracked state or explicitly release an unresolved install attempt after inspecting the host; does not uninstall |
 | `depengine update` | Resolve lockable mutable references and write `depengine.lock` |
 | `depengine self update` | Rebuild and atomically replace the running executable from source |
 | `depengine upgrade` | Upgrade using the lockfile where supported |
@@ -624,6 +624,7 @@ layers, available managers, elevation, and lock state without changing anything.
 | `schema.toml` is rejected | Run `depengine validate`. The error includes `line:column`, a minimal example, and a docs link. Use `depengine explain <term>` for field help. |
 | One tool fails while others install | Run `depengine why <tool>` to see candidate selection and `depengine doctor` to check manager availability. |
 | `--frozen-lockfile` rejects the lock | Run `depengine update`, review the change, and commit the refreshed lock. |
+| An install is blocked by an `unresolved install attempt` | An earlier installer may have been interrupted after changing the host. Inspect package inventory and external side effects; clean up manually if needed, then explicitly `depengine forget <tool>` to acknowledge the uncertainty. This does not uninstall packages. |
 | A hook or build command is blocked | Review the code, then rerun with `--allow-arbitrary-code`. |
 | Windows refuses to replace the executable | Use a release artifact or rerun the bootstrap script; Windows cannot swap a running binary. |
 

@@ -20,7 +20,7 @@ func newForgetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "forget <tool>",
 		Short:   ifPT("Esquecer uma ferramenta sem tentar removê-la do sistema", "Forget a tool from state without removing it from the system"),
-		Long:    ifPT("Remove o rastreamento da ferramenta; o sistema não é alterado. Para um nome não rastreado, libera reivindicações pendentes de recursos compartilhados e descarta um registro de ownership de pré-requisito com zero referências; recusa enquanto ferramentas rastreadas ainda exigirem o pré-requisito.", "Drop the tool's tracking; the system is untouched. For an untracked name, releases dangling shared-resource claims and drops a zero-reference prerequisite ownership record; refuses while tracked tools still require the prerequisite."),
+		Long:    ifPT("Remove o rastreamento da ferramenta e libera tentativas de instalação não resolvidas após inspeção manual; o sistema não é alterado. Para um nome não rastreado, libera reivindicações pendentes de recursos compartilhados e descarta um registro de ownership de pré-requisito com zero referências; recusa enquanto ferramentas rastreadas ainda exigirem o pré-requisito.", "Drop the tool's tracking and acknowledge unresolved install attempts after manual inspection; the system is untouched. For an untracked name, releases dangling shared-resource claims and drops a zero-reference prerequisite ownership record; refuses while tracked tools still require the prerequisite."),
 		Example: `  depengine forget nvim   # drop install state; the system is untouched`,
 		GroupID: groupManage,
 		Args:    cobra.ExactArgs(1),
@@ -51,10 +51,13 @@ func runForgetContext(ctx context.Context, toolName string, jsonOut bool) error 
 	}
 	defer func() { _ = ls.Close() }()
 	st := ls.State()
+	_, pendingInstall := st.InstallAttempts[toolName]
 	if _, ok := st.Tools[toolName]; !ok {
-		if err := forgetUntrackedTool(st, toolName); err != nil {
-			log.Default.Error("forget", "tool", toolName, "error", err)
-			return exitWithCode(1)
+		if !pendingInstall {
+			if err := forgetUntrackedTool(st, toolName); err != nil {
+				log.Default.Error("forget", "tool", toolName, "error", err)
+				return exitWithCode(1)
+			}
 		}
 	} else {
 		// Forget drops tracking, not host resources. Release the tool's claims so
@@ -76,6 +79,9 @@ func runForgetContext(ctx context.Context, toolName string, jsonOut bool) error 
 		}
 		delete(st.Tools, toolName)
 	}
+	// Explicit forget acknowledges that the operator inspected the external
+	// effects. It does not uninstall anything or verify lifecycle completion.
+	delete(st.InstallAttempts, toolName)
 	if err := ls.Save(); err != nil {
 		log.Default.Error("save state", "error", err)
 		return exitWithCode(3)

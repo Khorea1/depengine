@@ -1,0 +1,28 @@
+{
+  "automatic_restart": {
+    "blocked": false,
+    "install_attempt_retained": false,
+    "postinstall_repeated": false,
+    "tool_state_committed": true
+  },
+  "baseline_commit": "6fccba86",
+  "checks_passed": 16,
+  "checks_total": 20,
+  "failed_contract_checks": [
+    "entry marker persisted before host mutation",
+    "marker retained after blocked restart",
+    "no implicit adoption",
+    "restart blocked"
+  ],
+  "first": {
+    "external_side_effect_recorded": true,
+    "independent_npm_groups_terminated": true,
+    "install_attempt_persisted": false,
+    "npm_inventory_reports_package": true,
+    "npm_orphans_remaining": false,
+    "sigkill": true,
+    "tool_state_committed": false
+  },
+  "interpretation": "uncompleted npm postinstall was adopted as satisfied because the package appeared in npm inventory",
+  "scope": "Linux real npm SIGKILL; same corrected process-tree harness as delivery 021"
+}

@@ -17,6 +17,17 @@ func ValidateNoSecrets(s *State) error {
 	if s == nil {
 		return nil
 	}
+	for toolName, attempt := range s.InstallAttempts {
+		if err := validateValueNoSecrets(toolName, "install_attempts.key"); err != nil {
+			return err
+		}
+		if err := validateValueNoSecrets(attempt.Method, "install_attempts."+toolName+".method"); err != nil {
+			return err
+		}
+		if err := validateValueNoSecrets(attempt.MethodKind, "install_attempts."+toolName+".method_kind"); err != nil {
+			return err
+		}
+	}
 	for toolName, tool := range s.Tools {
 		if err := validateValueNoSecrets(tool.Config, "tools."+toolName+".config"); err != nil {
 			return err

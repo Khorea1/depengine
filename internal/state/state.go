@@ -37,6 +37,7 @@ type State struct {
 	SchemaModifiedAt        string                             `json:"schema_modified_at"`
 	Tools                   map[string]ToolState               `json:"tools"`
 	OwnedResources          []plan.OwnedResourceState          `json:"owned_resources,omitempty"`
+	InstallAttempts         map[string]InstallAttempt          `json:"install_attempts,omitempty"`
 	PreparationPlans        map[string]plan.PreparationPlan    `json:"preparation_plans,omitempty"`
 	PreparationJournals     map[string]plan.PreparationJournal `json:"preparation_journals,omitempty"`
 	ReplacementTransactions map[string]ReplacementTransaction  `json:"replacement_transactions,omitempty"`
@@ -45,6 +46,16 @@ type State struct {
 	// to detect corrupted or tampered state files. Current state formats require this field
 	// on every persisted document; older checksum-less formats are rejected.
 	Checksum string `json:"checksum,omitempty"`
+}
+
+// InstallAttempt records a persisted installer entry boundary. Its presence
+// means the installer may have modified the host but its completion has not
+// been atomically confirmed in ToolState. Inventory presence alone cannot
+// establish that lifecycle scripts completed.
+type InstallAttempt struct {
+	Method     string `json:"method"`
+	MethodKind string `json:"method_kind"`
+	StartedAt  string `json:"started_at"`
 }
 
 // ToolState records one installed tool.
@@ -357,6 +368,11 @@ func validateStateSemantics(s *State) error {
 	}
 	if err := plan.ValidateOwnedResourceSnapshot(s.OwnedResources); err != nil {
 		return fmt.Errorf("owned resources: %w", err)
+	}
+	for tool, attempt := range s.InstallAttempts {
+		if tool == "" || attempt.Method == "" || attempt.MethodKind == "" {
+			return fmt.Errorf("install attempt %q has incomplete method identity", tool)
+		}
 	}
 	if len(s.PreparationPlans) != len(s.PreparationJournals) {
 		return fmt.Errorf("preparation transactions: %d plans for %d journals", len(s.PreparationPlans), len(s.PreparationJournals))

@@ -138,6 +138,15 @@ func (ex *Executor) writeState(ctx context.Context, schema *config.Schema, repor
 		}
 		existing, hadExisting := current.Tools[result.Tool]
 		current.Tools[result.Tool] = ex.toolStateForResult(ctx, tool, result, existing, hadExisting, !tool.DependencyOnly)
+		// Commit ordinary installation identity and release its entry marker
+		// in the SAME atomic state write. A crash before this Save keeps the
+		// marker, preventing implicit adoption of an incomplete install.
+		if attempt, pending := current.InstallAttempts[result.Tool]; pending && result.InstallCommitted {
+			if attempt.Method != result.Method || attempt.MethodKind != result.MethodKind {
+				return fmt.Errorf("unresolved install attempt for %s has a different method identity", result.Tool)
+			}
+			delete(current.InstallAttempts, result.Tool)
+		}
 		if len(result.ResourceUses) > 0 {
 			owned, err := plan.ClaimResourceUses(current.OwnedResources, result.Tool, result.ResourceUses)
 			if err != nil {

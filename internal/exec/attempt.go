@@ -590,6 +590,17 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 		return finishTool
 	}
 
+	// The normal no-source path had no WAL. Persist an entry marker even when
+	// the native inventory can later report the package as present: an
+	// interrupted install script is not equivalent to a completed installation.
+	ordinaryAttempt := ac.prepared.tx == nil && ex.schemaPath != ""
+	if ordinaryAttempt {
+		if attemptErr := ex.beginOrdinaryInstallAttempt(ac.toolCtx, ac.tool.Name, ac.displayKind, ac.method.Kind); attemptErr != nil {
+			methodCancel()
+			ex.failCandidate(ac, result, attemptErr.Error())
+			return finishTool
+		}
+	}
 	err := ac.adapter.InstallResolved(methodCtx, runner, ac.tool, ac.method, ac.reported)
 	if err == nil {
 		verification, verifyErr := ex.VerifyResolvedCandidate(methodCtx, ac.tool, ac.method, ac.resolved)
@@ -659,6 +670,12 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 	if errors.Is(err, ErrInstallNotStarted) && !ac.preHookRan &&
 		len(ac.method.Requires) == 0 && len(ac.method.Sources) == 0 && len(ac.resources) == 0 &&
 		methodCause == nil && ac.toolCtx.Err() == nil {
+		if ordinaryAttempt {
+			if clearErr := ex.discardUnstartedInstallAttempt(ac.toolCtx, ac.tool.Name); clearErr != nil {
+				ex.failCandidate(ac, result, fmt.Sprintf("release proven-unstarted install attempt: %v", clearErr))
+				return finishTool
+			}
+		}
 		ex.skipCandidate(ac, result, "failed", err.Error())
 		ex.logWarn(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "install_not_started", "error", err.Error())
 		return nextMethod
