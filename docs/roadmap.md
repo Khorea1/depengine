@@ -1,6 +1,6 @@
 # Roadmap
 
-**Product direction (decision 014, 2026-11-22):** Continue depengine as an independent policy-first manager-of-managers, not a new universal installer. See [product decision 014](research/2026-11-22-product-direction-014.md). The viability/positioning review is sufficient to direct correctness work; alternative availability does not justify abandoning a differentiated workflow. **Freeze on new features, recipes and backend expansion remains** until phase-aware fallback, implicit-duplicate prevention and version obligations are verified. The existing safety failures remain release blockers; do not claim them resolved.
+**Product direction (decision 014, 2026-11-22):** Continue depengine as an independent policy-first manager-of-managers, not a new universal installer. See [product decision 014](research/2026-11-22-product-direction-014.md). The viability/positioning review is sufficient to direct correctness work; alternative availability does not justify abandoning a differentiated workflow. **Freeze on new features, recipes and backend expansion remains** until phase-aware fallback, implicit-duplicate prevention, and version obligations are verified in the required environments. Controlled fixes landed in 015–016; real-manager integration remains a release gate.
 
 **Correctness freeze (2026-11-22):** The product identity decision is settled
 provisionally in [014](research/2026-11-22-product-direction-014.md), with
@@ -10,8 +10,11 @@ The [009–010 demonstrations](research/2026-11-22-viability-demonstration-010.m
 and [011 contract spike](research/2026-11-22-fallback-contract-spike-011.md)
 identified concrete lifecycle defects. Delivery 015 addresses the serial and
 native-batch **unknown-install-outcome retry** paths with a fail-closed contract;
-real-manager integration and preference-change behavior still block lifting the
-freeze. No new recipes, methods, or feature expansion until those gates pass.
+delivery 016 blocks implicit method switching based on persisted install identity,
+including native batch and `why`. Both fixes passed controlled regressions;
+real-manager integration, explicit migration/coexistence policy, and tool-wide
+version obligations still block lifting the freeze. No new recipes, methods,
+or feature expansion until those gates pass.
 
 Long-lived unfinished work. Last reviewed: 2026-11-19.
 

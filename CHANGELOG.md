@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Stop implicit method migration/coexistence when a tracked installation would
+  be handled by another method or a different labeled candidate. A preference
+  change now fails before source preparation, lifecycle hooks, prerequisites,
+  or installation, preserving the tracked origin. Unavailable alternatives may
+  still fall back to the tracked method. Native batch planning respects the
+  same boundary, and `why` reports the conflict with a stable reason code.
 - Stop cross-manager fallback after an `InstallResolved` error with unknown
   external effects, including native batch failures and unverifiable batch
   members. Only explicitly proven pre-entry failures without earlier mutating

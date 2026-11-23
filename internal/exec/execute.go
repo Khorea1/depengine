@@ -110,6 +110,9 @@ func (ex *Executor) Execute(ctx context.Context, s *config.Schema, clan string) 
 	if err := ex.recoverAndRecord(housekeepingCtx, rc); err != nil {
 		return nil, err
 	}
+	if err := ex.loadTrackedTools(rc); err != nil {
+		return nil, err
+	}
 
 	var runErr error
 	if err := ctx.Err(); err != nil {
