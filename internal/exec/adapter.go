@@ -14,7 +14,7 @@
 //	  │     │      ├─ adapter.Available()?    → no → skip
 //	  │     │      ├─ adapter.Observe() says present? → yes → skip
 //	  │     │      ├─ adapter.InstallResolved() → ok → SUCCESS
-//	  │     │      └─ InstallResolved() failed  → try next method
+//	  │     │      └─ InstallResolved() failed  → stop on unknown effects
 //	  │     │
 //	  │     ├─ 2b. If any method succeeded → run postinstall (if any)
 //	  │     └─ 2c. If all failed            → log error, CONTINUE
@@ -50,7 +50,11 @@ var ErrQuarantineUnsupported = errors.New("replacement quarantine unsupported")
 // Every adapter provides plan resolution (ResolvePlan), presence observation
 // (Observe), resolved-plan execution (InstallResolved), removal
 // (Remove/CanRemove), repository availability (CheckAvailable), and host
-// compatibility (CheckHostCompatibility). The core contract has no optional
+// compatibility (CheckHostCompatibility). After InstallResolved starts any
+// target mutation, errors must be treated as potentially effectful; adapters
+// may wrap ErrInstallNotStarted only when no mutation has begun. A nonzero
+// subprocess exit, timeout, or absent package inventory is not that proof.
+// The core contract has no optional
 // methods; adapters may additionally implement narrow capability interfaces
 // such as ElevationRequirer and ReplacementQuarantiner when the executor can
 // use a safer or more precise behavior.

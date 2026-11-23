@@ -8,6 +8,17 @@ import (
 	"github.com/Khorea1/depengine/internal/ghrelease"
 )
 
+// ErrInstallNotStarted is an adapter assertion that InstallResolved returned
+// before starting any target mutation. Only use it when that fact is known
+// independently of a subprocess exit status: a failed command, timeout, or
+// observed absence does not prove that nothing was modified. The executor
+// additionally checks that no pre-hook, prerequisite or configured source
+// could have mutated the host before accepting fallback.
+//
+// This classification applies only to InstallResolved failures. Resolution
+// errors are read-only and retain their own terminal/recoverable policy.
+var ErrInstallNotStarted = errors.New("install did not start")
+
 // ErrIntegrityMismatch identifies integrity verification failures where the
 // downloaded bytes do not match the declared trust inputs (checksum,
 // signature). It is terminal per the github-distributions contract: a bad
@@ -19,7 +30,8 @@ import (
 // that package already defines its own mismatch error, which this package
 // cannot import without an import cycle. Until the adapters wrap this
 // sentinel, only errors explicitly marked with it (or *IntegrityError) take
-// the terminal path; unmarked install failures keep historic fallback.
+// the terminal path; unmarked install failures after installer entry must
+// stop, even when their error type is not terminal at read-only gates.
 var ErrIntegrityMismatch = errors.New("integrity verification failed")
 
 // IntegrityError is the typed terminal form of an integrity failure observed
@@ -90,8 +102,11 @@ func (e *terminalError) Unwrap() error { return e.err }
 //     errors at all, they skip;
 //   - transport, API, and availability failures (fetch errors, missing
 //     packages, unavailable adapters);
-//   - anything unmarked, preserving the historic v1 fallback for candidates
-//     without distributions.
+//   - anything unmarked at read-only gates, preserving pre-mutation fallback.
+//
+// InstallResolved errors have a stricter, phase-specific contract in
+// installCandidate: unknown effects stop even for errors classified as
+// recoverable here. Do not reuse this classifier to authorize a retry.
 func IsTerminalMethodError(err error) bool {
 	if err == nil {
 		return false

@@ -662,19 +662,27 @@ func (ex *Executor) runBatchPhase(rc *runContext, survivorLevel []string) ([]str
 	}
 
 	if len(candidates) > 1 && rc.clan != "" {
-		switch {
-		case ex.dryRun:
+		if ex.dryRun {
 			ex.reportBatchDryRun(rc, candidates)
-		case ex.batchNativeInstall(omitBatchSecretEnvironment(rc.ctx, candidates), rc, candidates):
-			remaining = ex.verifyBatchInstall(rc, candidates, remaining, resolutions)
-		default:
-			// Batch failed — transparent fallback to per-tool.
-			// remaining already excludes tools recorded as StatusAlready by
-			// identifyBatchCandidates; we just add the candidates back so they
-			// go through the serial path.
-			for _, c := range candidates {
-				remaining = append(remaining, c.toolName)
-				resolutions[c.toolName] = &candidateResolutionSeed{method: c.method, resolved: c.resolvedPlan}
+		} else {
+			outcome, detail := ex.batchNativeInstall(omitBatchSecretEnvironment(rc.ctx, candidates), rc, candidates)
+			switch outcome {
+			case batchSucceeded:
+				remaining = ex.verifyBatchInstall(rc, candidates, remaining)
+			case batchEffectsUnknown:
+				for _, c := range candidates {
+					reason := fmt.Sprintf("native batch install via %s failed (%s); effects may remain; inspect manager state before retrying", rc.nativeManagerName, detail)
+					ex.recordToolResult(rc.ctx, rc, &ToolResult{
+						Tool: c.toolName, Status: StatusFailed, Method: displayMethodKind(c.method),
+						MethodKind: c.method.Kind, Error: reason, PlanIntent: c.resolvedPlan,
+						Methods: []MethodAttempt{{Kind: c.method.Kind, Status: "failed", Error: reason, PlanIntent: c.resolvedPlan}},
+					})
+				}
+			case batchNotStarted:
+				for _, c := range candidates {
+					remaining = append(remaining, c.toolName)
+					resolutions[c.toolName] = &candidateResolutionSeed{method: c.method, resolved: c.resolvedPlan}
+				}
 			}
 		}
 	} // else: no candidates — remaining from identifyBatchCandidates is correct
@@ -703,9 +711,8 @@ func (ex *Executor) reportBatchDryRun(rc *runContext, candidates []batchCandidat
 // verifyBatchInstall checks every batch-installed tool individually: only
 // tools whose Check passes are marked installed (the manager returning
 // exit 0 does not guarantee every package landed — some managers silently
-// skip unknown package names). The rest fall back to the serial path,
-// which re-tries native and then any remaining methods.
-func (ex *Executor) verifyBatchInstall(rc *runContext, candidates []batchCandidate, remaining []string, resolutions map[string]*candidateResolutionSeed) []string {
+// skip unknown package names). Unknown outcomes stop, never retry silently.
+func (ex *Executor) verifyBatchInstall(rc *runContext, candidates []batchCandidate, remaining []string) []string {
 	for _, c := range candidates {
 		verification, ok := ex.batchPresence(omitToolSecretEnvironment(rc.ctx, c.tool), c.tool, c.method, c.resolvedPlan)
 		if ok && verification.State == plan.StateSatisfied {
@@ -728,10 +735,14 @@ func (ex *Executor) verifyBatchInstall(rc *runContext, candidates []batchCandida
 			}
 			ex.recordToolResult(rc.ctx, rc, &tr)
 		} else {
-			remaining = append(remaining, c.toolName)
-			if resolutions != nil {
-				resolutions[c.toolName] = &candidateResolutionSeed{method: c.method, resolved: c.resolvedPlan}
-			}
+			// Even when the batch command exited zero, an unverified member
+			// may have partial effects. Never silently retry by another method.
+			reason := "native batch install did not verify the resolved target; effects may remain; inspect manager state before retrying"
+			ex.recordToolResult(rc.ctx, rc, &ToolResult{
+				Tool: c.toolName, Status: StatusFailed, Method: displayMethodKind(c.method),
+				MethodKind: c.method.Kind, Error: reason, PlanIntent: c.resolvedPlan,
+				Methods: []MethodAttempt{{Kind: c.method.Kind, Status: "failed", Error: reason, PlanIntent: c.resolvedPlan}},
+			})
 		}
 	}
 	return remaining

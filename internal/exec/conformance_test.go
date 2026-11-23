@@ -59,10 +59,9 @@ func (a *perToolNativeAdapter) Install(_ context.Context, _ run.Runner, tool *co
 func (a *perToolNativeAdapter) InstallResolved(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate, _ *plan.ResolvedInstallPlan) error {
 	return a.Install(ctx, rn, tool, mc)
 }
-func TestBatchDoesNotChangeMethodSelection(t *testing.T) {
-	// Two tools: fd (native fails -> falls back to git), bat (native succeeds).
-	// Batch should attempt a combined native install, fail, then transparently
-	// fall back per-tool. The method selection must be identical to serial.
+func TestFailedBatchBlocksPerToolRetry(t *testing.T) {
+	// Two tools share a native batch that fails after invocation. Its effects
+	// are unknown, so neither the native methods nor Git may be retried.
 	installed := make(map[string]bool)
 	nativeAdp := &perToolNativeAdapter{installed: installed}
 	nativeAdp.kindValue = "native"
@@ -104,37 +103,17 @@ func TestBatchDoesNotChangeMethodSelection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if report.Success != 2 {
-		t.Fatalf("expected 2 successes, got %d. Tools: %+v", report.Success, report.Tools)
+	if report.Failed != 2 || report.Success != 0 {
+		t.Fatalf("report = %+v, want both batch members failed without retry", report.Tools)
 	}
-
-	results := make(map[string]ToolResult)
-	for _, r := range report.Tools {
-		results[r.Tool] = r
+	for _, item := range report.Tools {
+		if item.Status != StatusFailed || item.MethodKind != "native" ||
+			len(item.Methods) != 1 || !strings.Contains(item.Error, "effects may remain") {
+			t.Fatalf("result = %+v, want uncertain batch failure and no Git fallback", item)
+		}
 	}
-
-	// fd: native failed in batch AND in serial fallback -> installed via git
-	fd, ok := results["fd"]
-	if !ok {
-		t.Fatal("fd not found in results")
-	}
-	if fd.Status != StatusInstalled {
-		t.Fatalf("fd expected StatusInstalled, got %v", fd.Status)
-	}
-	if fd.Method != "git" {
-		t.Fatalf("fd expected method 'git' (native failed, fell back), got %q — batch failure consumed native attempt!", fd.Method)
-	}
-
-	// bat: native failed in batch but succeeded in serial fallback -> installed via native
-	bat, ok := results["bat"]
-	if !ok {
-		t.Fatal("bat not found in results")
-	}
-	if bat.Status != StatusInstalled {
-		t.Fatalf("bat expected StatusInstalled, got %v", bat.Status)
-	}
-	if bat.Method != "native" {
-		t.Fatalf("bat expected method 'native', got %q — batch failure consumed native attempt!", bat.Method)
+	if len(installed) != 0 {
+		t.Fatalf("per-tool adapters ran after uncertain batch: %v", installed)
 	}
 }
 

@@ -2,21 +2,16 @@
 
 **Product direction (decision 014, 2026-11-22):** Continue depengine as an independent policy-first manager-of-managers, not a new universal installer. See [product decision 014](research/2026-11-22-product-direction-014.md). The viability/positioning review is sufficient to direct correctness work; alternative availability does not justify abandoning a differentiated workflow. **Freeze on new features, recipes and backend expansion remains** until phase-aware fallback, implicit-duplicate prevention and version obligations are verified. The existing safety failures remain release blockers; do not claim them resolved.
 
-**Feature freeze (2026-11-22):** Product viability is under review. No new
-features, recipe expansion, or architectural refactoring until the
-comparative decision gate in
-[the viability review](research/2026-11-22-product-viability-review.md)
-has evidence. The [investment decision 012](research/2026-11-22-viability-decision-012.md)
-recommends against expanding a universal manager-of-managers and keeps the
-freeze in place. The [adequacy correction 013](research/2026-11-22-alternative-adequacy-review-013.md)
-clarifies that overlapping alternatives are **not** proven to be adequate
-substitutes for the intended workflow. The first
-[reproducible observations](research/2026-11-22-viability-experiments-009.md)
-and the [controlled lifecycle demonstration](research/2026-11-22-viability-demonstration-010.md)
-plus the [fallback correctness spike](research/2026-11-22-fallback-contract-spike-011.md)
-are partial and do not lift the freeze. Correctness/security fixes remain
-admissible. The historical
-backlog below is **not** authorization to resume feature work.
+**Correctness freeze (2026-11-22):** The product identity decision is settled
+provisionally in [014](research/2026-11-22-product-direction-014.md), with
+[013](research/2026-11-22-alternative-adequacy-review-013.md) correcting the
+mistaken inference that overlapping competitors are adequate substitutes.
+The [009–010 demonstrations](research/2026-11-22-viability-demonstration-010.md)
+and [011 contract spike](research/2026-11-22-fallback-contract-spike-011.md)
+identified concrete lifecycle defects. Delivery 015 addresses the serial and
+native-batch **unknown-install-outcome retry** paths with a fail-closed contract;
+real-manager integration and preference-change behavior still block lifting the
+freeze. No new recipes, methods, or feature expansion until those gates pass.
 
 Long-lived unfinished work. Last reviewed: 2026-11-19.
 

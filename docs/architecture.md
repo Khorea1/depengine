@@ -86,6 +86,19 @@ call's clan. Status, upgrade, removal, and undo do not depend on a preceding run
 Subprocesses go through `internal/run.Runner`. Adapters should not call
 `exec.Command` directly.
 
+**Fallback is phase-aware.** Candidate eligibility, availability, and
+read-only resolution may exclude a method and try another. After
+`InstallResolved` is invoked, an untyped error, timeout or cancellation leaves
+possible external effects: the executor reports a terminal uncertain outcome,
+not a new manager attempt. A method may assert `exec.ErrInstallNotStarted`
+only when it can prove target mutation did not start, and only when no earlier
+pre-hook, prerequisite or configured source has potentially mutated the host.
+Native multi-package batch invocations have the same boundary: command failure
+or an unverified member stops retries for affected tools. A refusal to retry is
+not automatic cleanup or a claim that a failed manager left a package installed.
+See [adapter authoring](adapter-authoring.md) and the
+[015 controlled regression report](research/2026-11-22-fallback-safety-repair-015.md).
+
 `platform.ResolveFamily()` classifies the host without inspecting installed
 manager binaries. The `native` method selects one default provider for that
 family. Competing managers, such as winget, Scoop, and Chocolatey, are explicit

@@ -483,29 +483,20 @@ func (ex *Executor) requireMethodPrerequisites(ac *candidateAttempt, result *Too
 	return proceed
 }
 
-// installCandidate executes the dry-run terminal or the real commit+install
-// sequence. Plain install failures fall through to the next method; every
-// other path finishes the tool.
-func (ex *Executor) reconcileFailedOwnerCommit(ac *candidateAttempt) (committed, notApplied bool, err error) {
+// reconcileFailedOwnerCommit checks whether a failed installer nonetheless
+// committed its desired target. A negative observation cannot prove that no
+// unrelated effects occurred, so it never resolves the WAL as not applied.
+func (ex *Executor) reconcileFailedOwnerCommit(ac *candidateAttempt) (bool, error) {
 	if ac == nil || ac.prepared.tx == nil || ac.planIntent == nil || ac.adapter == nil {
-		return false, false, errors.New("owner commit recovery context is incomplete")
+		return false, errors.New("owner commit recovery context is incomplete")
 	}
 	observation := ex.observeRecoveryCandidate(ac.toolCtx, ac.tool, ac.method, ac.planIntent, ac.adapter)
 	desired := projectVerificationIdentity(ac.method, ac.planIntent.Identity)
 	decision, err := ac.prepared.tx.locked.PreparationRecovery(ac.prepared.tx.key, ac.prepared.tx.plan, &desired, &observation)
 	if err != nil {
-		return false, false, err
+		return false, err
 	}
-	if decision.Action == plan.RecoveryFinalizeCommit {
-		return true, false, nil
-	}
-	if observation.Presence != plan.PresenceAbsent {
-		return false, false, nil
-	}
-	if _, err := ac.prepared.tx.locked.ResolvePreparationCommitNotApplied(ac.prepared.tx.key, ac.prepared.tx.plan); err != nil {
-		return false, false, err
-	}
-	return false, true, nil
+	return decision.Action == plan.RecoveryFinalizeCommit, nil
 }
 
 func (ex *Executor) failPostInstallVerification(ac *candidateAttempt, result *ToolResult, err error) attemptOutcome {
@@ -523,6 +514,9 @@ func (ex *Executor) failPostInstallVerification(ac *candidateAttempt, result *To
 	return finishTool
 }
 
+// installCandidate executes the dry-run terminal or the real commit+install
+// sequence. After installer entry, unknown effects prevent cross-manager
+// fallback; only explicitly proven pre-entry failures may try another method.
 func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) attemptOutcome {
 	if ex.dryRun {
 		return ex.finishWouldInstall(ac, result)
@@ -632,17 +626,9 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 
 	if ac.prepared.tx != nil {
 		if !ac.prepared.prerequisite && len(ac.prepared.tx.plan.Prepare) == 0 && len(ac.prepared.tx.plan.CommitUses) > 0 {
-			committed, notApplied, probeErr := ex.reconcileFailedOwnerCommit(ac)
+			committed, probeErr := ex.reconcileFailedOwnerCommit(ac)
 			if probeErr == nil && committed {
 				return ex.finishInstalled(ac, result)
-			}
-			if probeErr == nil && notApplied {
-				if rollbackErr := ac.prepared.rollback(ac.toolCtx); rollbackErr != nil {
-					ex.failCandidate(ac, result, fmt.Sprintf("install failed: %v; preparation rollback failed: %v", err, rollbackErr))
-					return finishTool
-				}
-				ex.skipCandidate(ac, result, "failed", err.Error())
-				return nextMethod
 			}
 		}
 		_ = ac.prepared.leaveCommitUnresolved()
@@ -655,9 +641,21 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 		ex.logWarn(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "rollback_failed", "error", result.Error)
 		return finishTool
 	}
-	ex.skipCandidate(ac, result, "failed", err.Error())
-	ex.logWarn(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "failed", "error", err.Error())
-	return nextMethod
+	// An explicit pre-entry error is the only adapter-side evidence that
+	// permits fallback after InstallResolved returns an error. Earlier hooks
+	// and prerequisites are independently mutating, so they disqualify it.
+	// A method timeout or cancelled tool also never falls through.
+	if errors.Is(err, ErrInstallNotStarted) && !ac.preHookRan &&
+		len(ac.method.Requires) == 0 && len(ac.method.Sources) == 0 && len(ac.resources) == 0 &&
+		methodCause == nil && ac.toolCtx.Err() == nil {
+		ex.skipCandidate(ac, result, "failed", err.Error())
+		ex.logWarn(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "install_not_started", "error", err.Error())
+		return nextMethod
+	}
+	detail := fmt.Sprintf("install outcome unknown after invoking %s: %v; inspect the package manager before retrying or changing methods", ac.displayKind, err)
+	ex.failCandidate(ac, result, detail)
+	ex.logWarn(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "install_outcome_unknown", "error", result.Error)
+	return finishTool
 }
 
 type httpCredentialReference struct {

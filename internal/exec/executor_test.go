@@ -408,7 +408,9 @@ func TestExecutorFallback(t *testing.T) {
 	methodA := &testMockAdapter{kindValue: "cargo"}
 	methodB := statefulMockAdapter("pipx")
 
-	methodA.installFunc = func(string) error { return &installError{msg: "methodA failed"} }
+	methodA.installFunc = func(string) error {
+		return errors.Join(ErrInstallNotStarted, &installError{msg: "methodA did not start"})
+	}
 	methodA.availableFunc = func() bool { return true }
 	methodA.checkFunc = func(string) bool { return false }
 
@@ -443,11 +445,13 @@ func TestExecutorFallback(t *testing.T) {
 	}
 }
 
-func TestExecutorRunsPreinstallPerCandidateFallback(t *testing.T) {
+func TestExecutorPreinstallPreventsFallbackAfterInstallError(t *testing.T) {
 	primary := &testMockAdapter{
-		kindValue:   "cargo",
-		checkFunc:   func(string) bool { return false },
-		installFunc: func(string) error { return &installError{msg: "primary failed"} },
+		kindValue: "cargo",
+		checkFunc: func(string) bool { return false },
+		installFunc: func(string) error {
+			return errors.Join(ErrInstallNotStarted, &installError{msg: "primary did not start"})
+		},
 	}
 	fallback := statefulMockAdapter("pipx")
 	fallback.installFunc = func(string) error { return nil }
@@ -475,8 +479,8 @@ func TestExecutorRunsPreinstallPerCandidateFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if len(report.Tools) != 1 || report.Tools[0].Status != StatusInstalled || report.Tools[0].MethodKind != "pipx" {
-		t.Fatalf("result = %+v, want successful fallback install", report.Tools)
+	if len(report.Tools) != 1 || report.Tools[0].Status != StatusFailed || report.Tools[0].MethodKind != "cargo" || len(report.Tools[0].Methods) != 1 {
+		t.Fatalf("result = %+v, want terminal primary failure after pre-hook", report.Tools)
 	}
 	preHooks := 0
 	for _, call := range runner.Calls {
@@ -484,22 +488,18 @@ func TestExecutorRunsPreinstallPerCandidateFallback(t *testing.T) {
 			preHooks++
 		}
 	}
-	if preHooks != 2 {
-		t.Fatalf("pre-install calls = %d, want one per attempted candidate; calls=%#v", preHooks, runner.Calls)
+	if preHooks != 1 {
+		t.Fatalf("pre-install calls = %d, want only primary candidate; calls=%#v", preHooks, runner.Calls)
 	}
-	if !report.Tools[0].PreinstallDone {
-		t.Fatal("PreinstallDone should report successful pre-install execution in this run")
+	if report.Tools[0].PreinstallDone {
+		t.Fatal("PreinstallDone must not claim the failed candidate committed")
 	}
 }
 
-// TestExecutorFallbackPreinstallDoneTiedToCommittingTransition verifies that
-// the report-level PreinstallDone flag belongs to the candidate/transition
-// that actually ran, not to whichever candidate first crossed the boundary.
-// The primary candidate's successful pre-install must not stamp the tool
-// result when the final (fallback) transition fails at its own pre-install:
-// a one-time hook success from an earlier attempt must never masquerade as
-// the running transition's record.
-func TestExecutorFallbackPreinstallDoneTiedToCommittingTransition(t *testing.T) {
+// TestExecutorFailureAfterPreinstallStopsBeforeFallbackHook verifies that
+// even if the first pre-hook completes, a later install error prevents the
+// executor from running a second candidate's potentially mutating pre-hook.
+func TestExecutorFailureAfterPreinstallStopsBeforeFallbackHook(t *testing.T) {
 	primary := &testMockAdapter{
 		kindValue:   "primary",
 		checkFunc:   func(string) bool { return false },
@@ -540,20 +540,17 @@ func TestExecutorFallbackPreinstallDoneTiedToCommittingTransition(t *testing.T) 
 	if len(report.Tools) != 1 || report.Tools[0].Status != StatusFailed {
 		t.Fatalf("result = %+v, want terminal failure from the fallback pre-install", report.Tools)
 	}
-	if !strings.Contains(report.Tools[0].Error, "pre-install") {
-		t.Fatalf("result error = %q, want pre-install failure", report.Tools[0].Error)
+	if !strings.Contains(report.Tools[0].Error, "install outcome unknown") {
+		t.Fatalf("result error = %q, want uncertain install outcome", report.Tools[0].Error)
 	}
 	if report.Tools[0].PreinstallDone {
 		t.Fatalf("PreinstallDone = true from the losing candidate; one-time hook success must not masquerade as the running transition's record: %+v", report.Tools[0])
 	}
-	if len(report.Tools[0].Methods) != 2 {
-		t.Fatalf("method attempts = %+v, want primary + fallback attempts", report.Tools[0].Methods)
+	if len(report.Tools[0].Methods) != 1 || report.Tools[0].Methods[0].Status != "failed" {
+		t.Fatalf("method attempts = %+v, want only failed primary", report.Tools[0].Methods)
 	}
-	if report.Tools[0].Methods[0].Status != "failed" || report.Tools[0].Methods[1].Status != "failed" {
-		t.Fatalf("method attempts = %+v, want both candidates failed", report.Tools[0].Methods)
-	}
-	if report.Tools[0].Methods[1].Error != "pre-install: pre-install exited 1" {
-		t.Fatalf("fallback attempt error = %q, want pre-install failure detail", report.Tools[0].Methods[1].Error)
+	if len(runner.calls) != 1 {
+		t.Fatalf("pre-hook calls = %v, want no fallback hook", runner.calls)
 	}
 }
 
@@ -1011,7 +1008,7 @@ func TestExecutorRollsBackMissingSourceWhenPostPrepareAvailabilityFails(t *testi
 	}
 }
 
-func TestExecutorRollsBackAddedSourcesBeforeFallback(t *testing.T) {
+func TestExecutorRollsBackAddedSourcesWithoutUnsafeFallback(t *testing.T) {
 	runner := &sequenceRunner{results: []run.Result{
 		{},
 		{},
@@ -1048,8 +1045,8 @@ func TestExecutorRollsBackAddedSourcesBeforeFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Tools) != 1 || report.Tools[0].Status != StatusInstalled || report.Tools[0].MethodKind != "http" {
-		t.Fatalf("report=%+v, want fallback http install", report.Tools)
+	if len(report.Tools) != 1 || report.Tools[0].Status != StatusFailed || report.Tools[0].MethodKind != "cargo" || len(report.Tools[0].Methods) != 1 {
+		t.Fatalf("report=%+v, want uncertain primary failure without fallback", report.Tools)
 	}
 	if len(runner.calls) != 4 {
 		t.Fatalf("source calls=%v, want check/add/check/remove", runner.calls)
@@ -2095,7 +2092,7 @@ func TestExecutorParallelSequentialDefault(t *testing.T) {
 	WithMaxJobs(1)(ex)
 
 	s := mockSchema("a", "b", "c")
-	report, err := ex.Execute(context.Background(), s, "arch")
+	report, err := ex.Execute(context.Background(), s, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -3005,7 +3002,7 @@ func (m *orderTrackingAdapter) InstallResolved(ctx context.Context, rn run.Runne
 }
 func (m *orderTrackingAdapter) Install(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
 	*m.attemptOrder = append(*m.attemptOrder, m.kindValue)
-	return &installError{msg: "order tracking failure"}
+	return errors.Join(ErrInstallNotStarted, &installError{msg: "order tracking only"})
 }
 
 func TestExecutorReordersMethodsByExpandedOrder(t *testing.T) {

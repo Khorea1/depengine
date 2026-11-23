@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Stop cross-manager fallback after an `InstallResolved` error with unknown
+  external effects, including native batch failures and unverifiable batch
+  members. Only explicitly proven pre-entry failures without earlier mutating
+  hooks/prerequisites/source transactions may retry; read-only availability and
+  resolution fallback remains. This intentionally tightens historical fallback
+  semantics to prevent partial installations being duplicated across managers.
 - Add an append-only mutation journal (`journal.jsonl` next to `state.json`)
   recording install/remove/upgrade/update/undo outcomes with trace id,
   elevation decision, effective schema hash, and resolved identity. Entries are
