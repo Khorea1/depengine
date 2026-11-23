@@ -288,7 +288,7 @@ Examples:
 
 ## `depengine forget <tool> [flags]`
 
-Drop the tool's tracking; the system is untouched. For an untracked name, releases dangling shared-resource claims and drops a zero-reference prerequisite ownership record; refuses while tracked tools still require the prerequisite.
+Drop the tool's tracking and acknowledge unresolved install attempts after manual inspection; the system is untouched. For an untracked name, releases dangling shared-resource claims and drops a zero-reference prerequisite ownership record; refuses while tracked tools still require the prerequisite.
 
 Examples:
 

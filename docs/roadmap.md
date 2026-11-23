@@ -1,5 +1,17 @@
 # Roadmap
 
+**Real interruption gate 021 (2026-11-22):** A real npm `postinstall`
+was interrupted by `SIGKILL` after recording an external side effect. On the
+020 baseline npm already listed the package, so the next install silently
+accepted it as completed despite the unfinished hook. Delivery 021 adds a
+durable ordinary-install entry marker and blocks automatic adoption or retry
+until inspection and explicit `forget`, with state commit and marker release
+in one atomic save. The [021 real interruption proof](research/2026-11-22-process-interruption-021.md)
+passed 20/20 assertions. Scope is ordinary schema-tracked installer entry;
+source/replacement journals, pre-hooks, native batch and other platforms
+still require their own gates. Feature freeze remains.
+
+
 **Product direction (decision 014, 2026-11-22):** Continue depengine as an independent policy-first manager-of-managers, not a new universal installer. See [product decision 014](research/2026-11-22-product-direction-014.md). The viability/positioning review is sufficient to direct correctness work; alternative availability does not justify abandoning a differentiated workflow. **Freeze on new features, recipes and backend expansion remains** until phase-aware fallback, implicit-duplicate prevention, and version obligations are verified in the required environments. Controlled fixes landed in 015–017 (the 017 tool-wide version requirement is opt-in); real-manager integration remains a release gate.
 
 **Real-manager gate 018 (2026-11-22):** A Linux probe using real npm and

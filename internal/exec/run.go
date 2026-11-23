@@ -139,6 +139,9 @@ func (ex *Executor) startElevation(ctx context.Context, rc *runContext) (func(),
 // transactions can be recovered automatically from source presence;
 // ambiguous candidate commits remain fail-closed.
 func (ex *Executor) recoverAndRecord(ctx context.Context, rc *runContext) error {
+	if err := ex.blockUnresolvedInstallAttempts(ctx); err != nil {
+		return fmt.Errorf("ordinary install recovery: %w", err)
+	}
 	if err := ex.recoverReplacementTransactions(ctx, rc); err != nil {
 		return fmt.Errorf("replacement recovery: %w", err)
 	}

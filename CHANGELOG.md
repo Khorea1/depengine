@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Persist an ordinary installer-entry marker before invoking a tracked
+  external manager. On crash or unknown outcome, stop subsequent installs
+  even if the manager lists the package: its lifecycle may be incomplete.
+  `forget` explicitly releases the marker after operator inspection;
+  successful verified installations atomically commit state and clear it.
+  Reproduced with real npm interrupted during postinstall (021).
 - Validate the real npm+pipx lifecycle with one logical tool, isolated local
   registries and both package managers executing actual install/remove:
   bidirectional preference-switch conflicts preserve tracked identity, while
