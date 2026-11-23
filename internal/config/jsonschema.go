@@ -110,6 +110,7 @@ func manifestOptionsJSONSchema() map[string]any {
 
 func toolJSONSchema() map[string]any {
 	properties := map[string]any{
+		"version":         map[string]any{"type": "string", "minLength": 1, "description": "Exact version required across all eligible installation methods. Unsupported candidates are skipped; method-local versions remain independent when this field is absent."},
 		"requires":        map[string]any{"type": "array", "description": "Tools that must be installed before this one; each name must also be declared.", "items": map[string]any{"type": "string"}},
 		"requires_when":   map[string]any{"type": "object", "description": "Per-dependency conditions: install the named dependency only when its condition matches.", "additionalProperties": map[string]any{"$ref": "#/definitions/condition"}},
 		"pre_install":     map[string]any{"$ref": "#/definitions/hook", "description": "Command that runs before the selected method is executed."},

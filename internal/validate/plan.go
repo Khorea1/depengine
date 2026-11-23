@@ -23,6 +23,13 @@ func validatePlanIntents(s *config.Schema) *Result {
 			if _, ok := methodkind.Lookup(method.Kind); !ok {
 				continue
 			}
+			// A method that cannot satisfy an exact tool-level version is
+			// intentionally skipped, not invalid. Check projected intents for
+			// capable candidates so validation agrees with execution.
+			if ok, _ := config.ToolVersionCapability(tool, method); !ok {
+				continue
+			}
+			method = config.ProjectToolVersion(tool, method)
 			_, err := planner.BuildValidatedCandidateIntent(tool, method, methodkind.CandidateRequirements{})
 			if err != nil {
 				r.Add(ValidationError{Code: ErrInvalidValue, Field: fieldPath(toolName, i, ""), Message: err.Error()})

@@ -1,6 +1,6 @@
 # Roadmap
 
-**Product direction (decision 014, 2026-11-22):** Continue depengine as an independent policy-first manager-of-managers, not a new universal installer. See [product decision 014](research/2026-11-22-product-direction-014.md). The viability/positioning review is sufficient to direct correctness work; alternative availability does not justify abandoning a differentiated workflow. **Freeze on new features, recipes and backend expansion remains** until phase-aware fallback, implicit-duplicate prevention, and version obligations are verified in the required environments. Controlled fixes landed in 015–016; real-manager integration remains a release gate.
+**Product direction (decision 014, 2026-11-22):** Continue depengine as an independent policy-first manager-of-managers, not a new universal installer. See [product decision 014](research/2026-11-22-product-direction-014.md). The viability/positioning review is sufficient to direct correctness work; alternative availability does not justify abandoning a differentiated workflow. **Freeze on new features, recipes and backend expansion remains** until phase-aware fallback, implicit-duplicate prevention, and version obligations are verified in the required environments. Controlled fixes landed in 015–017 (the 017 tool-wide version requirement is opt-in); real-manager integration remains a release gate.
 
 **Correctness freeze (2026-11-22):** The product identity decision is settled
 provisionally in [014](research/2026-11-22-product-direction-014.md), with
@@ -12,9 +12,11 @@ identified concrete lifecycle defects. Delivery 015 addresses the serial and
 native-batch **unknown-install-outcome retry** paths with a fail-closed contract;
 delivery 016 blocks implicit method switching based on persisted install identity,
 including native batch and `why`. Both fixes passed controlled regressions;
-real-manager integration, explicit migration/coexistence policy, and tool-wide
-version obligations still block lifting the freeze. No new recipes, methods,
-or feature expansion until those gates pass.
+real-manager integration and an explicit migration/coexistence policy still
+block lifting the freeze. Delivery 017 adds an opt-in tool-wide exact-version
+contract with controlled tests, without changing legacy method-local version
+behavior. No new recipes, methods, or unrelated feature expansion until the
+remaining gates pass. See [version contract 017](research/2026-11-22-tool-version-contract-017.md).
 
 Long-lived unfinished work. Last reviewed: 2026-11-19.
 

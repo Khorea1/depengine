@@ -21,6 +21,11 @@ func definitionHash(tool *config.Tool) string {
 	h := sha256.New()
 	h.Write([]byte(tool.Name))
 	h.Write([]byte{0})
+	if tool.Version != "" {
+		h.Write([]byte("tool-exact-version:"))
+		h.Write([]byte(tool.Version))
+		h.Write([]byte{0})
+	}
 
 	// Include Requires.
 	for _, req := range tool.Requires {

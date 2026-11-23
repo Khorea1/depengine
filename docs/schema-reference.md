@@ -23,7 +23,7 @@ already contains `schema_version = 1`. See
 - [Method reference](#method-reference): one-line syntax for every method
 - [Hooks & dependencies](#hooks--dependencies): hooks before installation, tool-to-tool `requires`
 - [Platform targeting](#platform-targeting): `when` conditions, multi-method fallback
-- [Method control](#per-tool-method-control): `method_prefer`, `method_only`
+- [Method control](#per-tool-method-control): `method_prefer`, `method_only`, tool-wide `version`
 - [Placeholders](#placeholders): `{arch}`, `{os}`, `{latest}`, and more
 - [Manifest merge rules](#manifest-merge-rules): how schema + personal manifest combine
 
@@ -1283,6 +1283,40 @@ legacy = { method_only = ["aur", "git"], aur = { pkg = "legacy" }, git = { url =
   order: the global `method_prefer` is ignored for this tool.
 - Both live at tool level (same level as `requires`, `tags`, `post_install`),
   not inside a method block.
+
+### Tool-wide exact version (opt-in)
+
+A `version` declared **on the tool** requires all eligible installation
+methods to honor that same concrete version. A method that cannot represent
+an exact version is skipped as `skip_capability` by `why` and execution. The
+schema is invalid if none of the selected methods can honor the requirement,
+or if any method declares a conflicting local version. For example:
+
+```toml
+[tools.typescript]
+version = "5.9.2"
+method_only = ["native", "npm", "pnpm"]
+native = "typescript"
+npm = "typescript"
+pnpm = "typescript"
+```
+
+Here `native` cannot guarantee an exact package version and is skipped;
+`npm` and `pnpm` can receive `5.9.2` as their version request. An exact
+version must be an explicit, immutable selector, not `latest`, `stable`,
+`1.x`, or a range. **This is an eligibility and verification obligation,
+not a promise that every registry publishes the same version.** Adapters
+with extra source restrictions remain constrained by their own contract
+(e.g. `cargo.git` is not an exact crate version, while HTTP requires a
+supported `go-json` release source and a complete `major.minor.patch`).
+
+**Compatibility:** versions declared only **inside a method** are still
+local to that method; they do not silently become a tool-wide requirement.
+Adding a tool-wide version changes desired-state identity, but it does not
+migrate existing installations or change managers automatically. Existing
+tracked-method and unknown-effect protections still apply. The new field
+is a narrowly scoped correctness contract; it does not add generic version
+pinning to native package managers.
 
 **Tracked installations and preference changes.** `method_prefer` and
 `method_only` control which *eligible* candidate is tried first; changing them

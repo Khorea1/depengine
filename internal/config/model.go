@@ -65,7 +65,10 @@ var DefaultBuckets = methodkind.DefaultBuckets
 
 // Tool is one entry under [tools].
 type Tool struct {
-	Name           string                `merge:"overwrite"`
+	Name string `merge:"overwrite"`
+	// Version is an exact, tool-wide version obligation. Unlike a method-local
+	// version, it may never be weakened when choosing another method.
+	Version        string                `merge:"overwrite"`
 	PreInstall     []Hook                `merge:"overwrite"`
 	PostInstall    []Hook                `merge:"overwrite"`
 	RequiresWhen   map[string]*Condition `merge:"map"`
@@ -371,6 +374,9 @@ type MethodCandidate struct {
 	Kind     string
 	Label    string
 	Inferred bool // synthesized by depengine rather than explicitly declared
+	// DeclaredCandidate connects an effective versioned copy to its schema
+	// candidate, preserving ordinal diagnostics without changing the schema.
+	DeclaredCandidate *MethodCandidate `json:"-"`
 	// ProjectRoot is inherited from the final project schema after layering.
 	// Adapters may use it for project-relative resources, but must never persist
 	// the machine-specific absolute value.

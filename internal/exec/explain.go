@@ -53,7 +53,7 @@ func declaredCandidateOrdinal(tool *config.Tool, method *config.MethodCandidate)
 		return 0, false
 	}
 	for candidate, declared := range tool.Methods {
-		if declared == method {
+		if declared == method || method.DeclaredCandidate == declared {
 			return candidate, true
 		}
 	}
@@ -285,6 +285,9 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 		selected := make(map[*config.MethodCandidate]bool, len(orderedMethods))
 		for _, method := range orderedMethods {
 			selected[method] = true
+			if method.DeclaredCandidate != nil {
+				selected[method.DeclaredCandidate] = true
+			}
 		}
 		for _, method := range tool.Methods {
 			if selected[method] {
