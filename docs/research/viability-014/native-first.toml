@@ -1,0 +1,11 @@
+schema_version = 1
+
+[tools.ripgrep]
+method_only = ["native", "cargo"]
+
+[tools.ripgrep.cargo]
+pkg = "ripgrep"
+when = { distro_family = ["arch"] }
+
+[tools.ripgrep.native]
+pkg = "ripgrep"

@@ -1,5 +1,7 @@
 # Roadmap
 
+**Product direction (decision 014, 2026-11-22):** Continue depengine as an independent policy-first manager-of-managers, not a new universal installer. See [product decision 014](research/2026-11-22-product-direction-014.md). The viability/positioning review is sufficient to direct correctness work; alternative availability does not justify abandoning a differentiated workflow. **Freeze on new features, recipes and backend expansion remains** until phase-aware fallback, implicit-duplicate prevention and version obligations are verified. The existing safety failures remain release blockers; do not claim them resolved.
+
 **Feature freeze (2026-11-22):** Product viability is under review. No new
 features, recipe expansion, or architectural refactoring until the
 comparative decision gate in

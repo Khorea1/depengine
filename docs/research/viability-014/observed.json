@@ -1,0 +1,64 @@
+{
+  "source_revision": "7bc616ab60e57e541e1e1fbc70873bd6ab400302",
+  "binary_sha256": "8c5360868df26eecabb285b629438ac104d3ddd39f58c4640c2487849d6adb65",
+  "scope": "real depengine why on local host; no installations or competitor execution",
+  "fixtures": [
+    {
+      "fixture": "cargo-first",
+      "candidate_order": [
+        "cargo",
+        "native"
+      ],
+      "candidates": [
+        {
+          "method": "cargo",
+          "status": "skip_when",
+          "reason": "when_not_matched"
+        },
+        {
+          "method": "native",
+          "status": "already_installed",
+          "reason": null
+        }
+      ],
+      "selected": {
+        "method": "native",
+        "status": "already_installed"
+      }
+    },
+    {
+      "fixture": "native-first",
+      "candidate_order": [
+        "native",
+        "cargo"
+      ],
+      "candidates": [
+        {
+          "method": "native",
+          "status": "already_installed",
+          "reason": null
+        },
+        {
+          "method": "cargo",
+          "status": "skip_when",
+          "reason": "when_not_matched"
+        }
+      ],
+      "selected": {
+        "method": "native",
+        "status": "already_installed"
+      }
+    }
+  ],
+  "competitor_executables_found": {
+    "metapac": false,
+    "mpm": false,
+    "pk": false,
+    "mise": false
+  },
+  "limits": [
+    "host conditions refer to the current local host",
+    "no competitor CLI run",
+    "does not establish cross-manager version or safe lifecycle"
+  ]
+}
