@@ -1,5 +1,20 @@
 # Roadmap
 
+**Comparative evidence 033 (2026-11-23):** The viability review's first real
+comparative experiment ran metapac 0.10.3 against real npm and pipx in
+disposable containers alongside depengine at `408035e`. [Research 033](research/2026-11-23-alternative-lifecycle-033.md)
+found reproducible differences: depengine reports an external installation as
+observed and refuses to remove it while metapac's `clean` removes an undeclared
+package it never installed; a same-tool preference change is refused instead of
+creating a second manager copy; and one unchanged schema selected npm or pipx
+according to availability, while metapac's per-backend declarations installed
+both. It also found counter-evidence: two logical tools using different kinds
+for the same package name still install two copies in depengine, the documented
+cross-kind `unknown`. Gates C (partial mutation) and D (maintenance cost) remain
+unmeasured, so the feature freeze, ADR-010 gate and viability decision stay in
+force. Next evidence work: real partial-failure comparison, then a scoped
+maintenance count.
+
 **Cross-state version fail-closed, delivery 032 (2026-11-23):** Delivery 031
 only refused a cross-root replacement when both roots recorded a different
 *concrete* version, so an unversioned install, a `latest` selector, or an
