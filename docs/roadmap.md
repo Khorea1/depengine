@@ -1,5 +1,15 @@
 # Roadmap
 
+**Cross-state ownership gate 024 (2026-11-22):** Real npm experiment with two
+independent `XDG_STATE_HOME` directories sharing one npm prefix reproduced a
+safety gap: removal from state A deletes a package still observed by state B.
+Two different schemas in **one common state root** correctly trigger the 023
+guard. A shared host mutation lock serializes writes but is not a durable
+resource-claim ledger. [Reproducible evidence](research/2026-11-22-cross-state-ownership-024.md).
+No production change in 024. Next: design and test ADR-010 global-interest
+coordination before applying a change; preserve new-feature freeze.
+
+
 **Shared package identity gate 023 (2026-11-22):** Two distinct logical tools
 can track the same physical npm package. On 022, removing the managed entry
 silently removed that package despite an externally observed alias. Delivery
