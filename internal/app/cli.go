@@ -99,6 +99,7 @@ func newRootCmd() *cobra.Command {
 		newBundleCmd(),
 	)
 	root.SetHelpCommand(newHelpCmd(root))
+	wrapUsageValidation(root)
 
 	return root
 }

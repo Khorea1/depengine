@@ -19,7 +19,7 @@ subprocesses in the logs.
 |------|---------|
 | `0` | Success |
 | `1` | Tool failure / strict mode warnings |
-| `2` | Schema error (invalid TOML, validation) |
+| `2` | Usage or schema error (wrong argument count, invalid TOML, validation) |
 | `3` | Runtime error (subprocess, filesystem, or other infrastructure failure) |
 
 `0` means the requested work completed. `depengine install` still exits `0`

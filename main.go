@@ -41,6 +41,11 @@ func main() {
 	root := app.NewRootCmd()
 	root.SetArgs(app.NormalizeArgs(os.Args[1:]))
 	if err := root.ExecuteContext(ctx); err != nil {
+		var usageErr *app.UsageError
+		if errors.As(err, &usageErr) {
+			fmt.Fprintf(os.Stderr, "error: %v\n\n%s", usageErr, usageErr.UsageText())
+			os.Exit(usageErr.ExitCode())
+		}
 		var exitErr *app.ExitError
 		if errors.As(err, &exitErr) {
 			os.Exit(exitErr.Code)
