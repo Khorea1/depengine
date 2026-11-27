@@ -325,7 +325,7 @@ Examples:
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--only <string>` | local | `` | only show subgraph for specific tool |
-| `--profile <string>` | local | `` | only show tools with matching tag |
+| `--profile <string>` | local | `` | only show tools with any matching tag; comma-separated tags are unioned |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
 | `--show-inactive` | local | `false` | include guard-inactive edges in effective/resolved views |
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
@@ -423,7 +423,7 @@ Examples:
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--only <string>` | local | `` | only install specific tool |
-| `--profile <string>` | local | `` | only install tools with matching tag (e.g. minimal,desktop,server) |
+| `--profile <string>` | local | `` | only install tools with any matching tag; comma-separated tags are unioned (e.g. minimal,desktop) |
 | `--quiet` | local | `false` | suppress live per-tool status lines; show final per-tool report |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
@@ -626,7 +626,7 @@ Examples:
 | `--manifest <string>` | local | `` | path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml) |
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
-| `--profile <string>` | local | `` | only re-resolve tools with matching tag; other pins from a readable lock are preserved |
+| `--profile <string>` | local | `` | only re-resolve tools with any matching tag (comma-separated list); other pins from a readable lock are preserved |
 | `--prune` | local | `false` | remove obsolete lock metadata for tools absent from the full effective schema |
 | `--quiet` | local | `false` | suppress progress and the Next hint |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |

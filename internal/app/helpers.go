@@ -300,8 +300,42 @@ func exitCodeForError(err error) int {
 	return 3
 }
 
+// profileTags splits a --profile selector into distinct, trimmed,
+// case-insensitive tags. Empty segments are ignored, matching --skip.
+func profileTags(profile string) []string {
+	var tags []string
+	seen := make(map[string]bool)
+	for _, raw := range strings.Split(profile, ",") {
+		tag := strings.TrimSpace(raw)
+		if tag == "" {
+			continue
+		}
+		key := strings.ToLower(tag)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		tags = append(tags, tag)
+	}
+	return tags
+}
+
+// toolMatchesProfile reports whether any declared tag matches any requested
+// tag. Comma-separated --profile values are a union.
+func toolMatchesProfile(tool *config.Tool, tags []string) bool {
+	for _, tag := range tool.Tags {
+		for _, want := range tags {
+			if strings.EqualFold(tag, want) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // filterTools applies --only, --skip, and --profile filters to the tool map.
 func filterTools(tools map[string]*config.Tool, only, skip, profile string) map[string]*config.Tool {
+	wantedTags := profileTags(profile)
 	skipSet := make(map[string]bool)
 	for _, name := range strings.Split(skip, ",") {
 		skipSet[strings.TrimSpace(name)] = true
@@ -317,17 +351,8 @@ func filterTools(tools map[string]*config.Tool, only, skip, profile string) map[
 		if only != "" && name != only {
 			continue
 		}
-		if profile != "" {
-			matched := false
-			for _, tag := range tool.Tags {
-				if strings.EqualFold(tag, profile) {
-					matched = true
-					break
-				}
-			}
-			if !matched {
-				continue
-			}
+		if profile != "" && !toolMatchesProfile(tool, wantedTags) {
+			continue
 		}
 		roots[name] = true
 	}
@@ -381,9 +406,18 @@ func validateToolSelectors(s *config.Schema, only, skip, profile string) error {
 			return exitWithCode(2)
 		}
 	}
-	if profile != "" && !schemaHasTag(s, profile) {
-		log.Default.Error("--profile matched no tool", "value", profile, "available", strings.Join(sortedToolTags(s), ", "))
-		return exitWithCode(2)
+	if profile != "" {
+		tags := profileTags(profile)
+		if len(tags) == 0 {
+			log.Default.Error("--profile needs at least one tag", "value", profile, "available", strings.Join(sortedToolTags(s), ", "))
+			return exitWithCode(2)
+		}
+		for _, tag := range tags {
+			if !schemaHasTag(s, tag) {
+				log.Default.Error("--profile matched no tool", "value", tag, "available", strings.Join(sortedToolTags(s), ", "))
+				return exitWithCode(2)
+			}
+		}
 	}
 	return nil
 }

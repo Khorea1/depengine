@@ -26,6 +26,8 @@ func TestValidateToolSelectorsRejectNoMatches(t *testing.T) {
 		{name: "only", only: "zshh"},
 		{name: "skip", skip: "zsh,nope"},
 		{name: "profile", profile: "server"},
+		{name: "profile list with unknown tag", profile: "minimal,server"},
+		{name: "profile list is only separators", profile: " , "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := validateToolSelectors(schema, tc.only, tc.skip, tc.profile)
@@ -47,6 +49,8 @@ func TestValidateToolSelectorsAcceptMatches(t *testing.T) {
 		{name: "only", only: "zsh"},
 		{name: "skip", skip: "nvim"},
 		{name: "profile case-insensitive", profile: "Shell"},
+		{name: "profile list union", profile: "minimal, Desktop"},
+		{name: "profile list trims and dedupes", profile: " shell ,shell"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := validateToolSelectors(schema, tc.only, tc.skip, tc.profile); err != nil {
@@ -187,6 +191,27 @@ func TestValidateMissingSchemaJSONUsesSharedEnvelope(t *testing.T) {
 	}
 	if !strings.Contains(out, `"E_SCHEMA_NOT_FOUND"`) {
 		t.Errorf("output missing shared error code:\n%s", out)
+	}
+}
+
+func TestInstallProfileListSelectsUnion(t *testing.T) {
+	dir := t.TempDir()
+	schemaPath := filepath.Join(dir, "schema.toml")
+	body := "schema_version = 1\n\n[tools.zsh]\nnative = true\ntags = [\"cli\"]\n\n[tools.nvim]\nnative = true\ntags = [\"dev\"]\n\n[tools.bat]\nnative = true\ntags = [\"ops\"]\n"
+	if err := os.WriteFile(schemaPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out := runCommand(t, "install", nil, "--schema", schemaPath, "--no-manifest", "--dry-run", "--profile", "cli, dev")
+	if code != 0 {
+		t.Fatalf("exit code %d, want 0; output:\n%s", code, out)
+	}
+	for _, want := range []string{"zsh", "nvim"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("--profile union did not select %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "bat") {
+		t.Errorf("--profile union selected an unrelated tag:\n%s", out)
 	}
 }
 

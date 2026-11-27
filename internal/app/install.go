@@ -83,7 +83,7 @@ func newInstallCmd() *cobra.Command {
 	f.StringVar(installFormat, "format", "text", "output format: text or json")
 	f.StringVar(installOnly, "only", "", "only install specific tool")
 	f.StringVar(installSkip, "skip", "", "skip specific tools (comma-separated)")
-	f.StringVar(installProfile, "profile", "", "only install tools with matching tag (e.g. minimal,desktop,server)")
+	f.StringVar(installProfile, "profile", "", "only install tools with any matching tag; comma-separated tags are unioned (e.g. minimal,desktop)")
 	f.BoolVar(installFrozen, "frozen-lockfile", false, "fail if depengine.lock is missing, detectably stale, or lacks a supported required pin")
 	f.StringVar(installBundle, "bundle", "", "install locked artifacts from a local frozen artifact bundle")
 	f.StringVar(installLock, "lock", "", "lockfile to read and update (default: derived from schema path)")
