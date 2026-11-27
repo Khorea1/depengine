@@ -60,6 +60,11 @@ Hermetic, against the real executor and CLI:
 - `TestExternalPinnedArchiveIsNotAdopted` covers an entrypointed external
   payload both untracked and `observed_only`, and asserts install and `why`
   refuse without rewriting state.
+- `TestFrozenArchiveFromAnotherSchemaCannotRelabelTrackedState` drives two
+  independent project schemas through the real CLI with `--frozen-lockfile`:
+  the second schema's different pinned archive is refused before any download,
+  and the tracked checksum and installed bytes stay those of the first
+  schema.
 - `TestHTTPObservePinnedArchiveWithoutEntrypointsIsUnknown` covers destination
   and PATH presence, and the unpinned control.
 
