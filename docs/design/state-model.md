@@ -184,7 +184,7 @@ unproven conflict and refuses. Unknown is not equal: a version that cannot be
 compared could still resolve to different bytes, so a compatible shared use is
 never assumed.
 
-This closes the live-roots case and was verified by the
+Under the shared lock and registry assumptions, the live-roots case was tested by the
 [030 real npm probe](../research/2026-11-23-cross-state-refusal-030.md) (32/32
 checks, removal path) and by the
 [031 real npm two-version probe](../research/2026-11-23-cross-state-install-031.md)
@@ -193,6 +193,19 @@ different `XDG_CONFIG_HOME` are invisible; a legacy temp-backed registry is
 read as fallback until the new location exists; it is per OS user, matches only declared kind plus package
 (cross-kind overlap stays `unknown`), and assumes the host mutation lock held by
 the CLI. Registry loss removes the refusal but is never proof of safety.
+
+On Unix, the host lock is under `os.TempDir()` (`TMPDIR` when set). Two
+processes with different temporary directories and different state roots can
+therefore mutate concurrently and race registry publication, even when their
+`XDG_CONFIG_HOME` is the same. Use one shared `TMPDIR` and configuration
+directory for cooperating invocations, and do not clean the lock directory
+while they run. This is an operational constraint, not a global ownership
+guarantee. A fixed `/tmp` is not portable to Termux; its
+[filesystem layout](https://github.com/termux/termux-packages/wiki/Termux-file-system-layout)
+places temporary files under the app prefix and may restrict root filesystem
+access. Replacing the lock path also cannot serialize already-running older
+clients using a different temporary directory. A safe migration and stable
+namespace across supported environments remain open under `dep-1xv`.
 
 With two separate schemas sharing **one** state root, delivery 023's same-method
 blocker refuses the removal, and schema-scoped `remove --all` stops at that

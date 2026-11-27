@@ -38,7 +38,10 @@ func (a *HTTPAdapter) verifyInstalledRawChecksum(tool *config.Tool, mc *config.M
 		// would be unsafe, while attempting to hash an archive is wrong.
 		return true, false, nil
 	}
-	if isArchive(fileExtension(artifactName)) || fileExtension(artifactName) == ".deb" {
+	if isArchive(fileExtension(artifactName)) {
+		return true, false, nil
+	}
+	if fileExtension(artifactName) == ".deb" {
 		return false, false, nil
 	}
 	root, _ := mc.Config["extract_to"].(string)

@@ -71,9 +71,7 @@ func TestHTTPObservePinnedPATHRawPayloadIsUnknown(t *testing.T) {
 	}
 }
 
-// An archive checksum authenticates the downloaded archive, not an extracted
-// binary. Observation must not hash the extracted binary against that digest.
-func TestHTTPObserveArchiveChecksumNotComparedToEntrypoint(t *testing.T) {
+func TestHTTPObservePinnedArchiveWithoutEntrypointsIsUnknown(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "rust"), []byte("extracted bytes"), 0o700); err != nil { // #nosec G306 -- executable test fixture requires owner execute permission.
 		t.Fatal(err)
@@ -84,7 +82,18 @@ func TestHTTPObserveArchiveChecksumNotComparedToEntrypoint(t *testing.T) {
 		"checksum": "sha256:" + hex.EncodeToString(make([]byte, 32)),
 	}}
 	observation, err := NewHTTPAdapter().Observe(context.Background(), &run.FakeRunner{}, tool, method)
+	if err != nil || observation.Presence != plan.PresenceUnknown {
+		t.Fatalf("pinned archive file presence = %+v, %v; want unknown", observation, err)
+	}
+	delete(method.Config, "extract_to")
+	observation, err = NewHTTPAdapter().Observe(context.Background(), &run.FakeRunner{LookPaths: map[string]bool{"rust": true}}, tool, method)
+	if err != nil || observation.Presence != plan.PresenceUnknown {
+		t.Fatalf("pinned archive PATH presence = %+v, %v; want unknown", observation, err)
+	}
+	method.Config["extract_to"] = root
+	delete(method.Config, "checksum")
+	observation, err = NewHTTPAdapter().Observe(context.Background(), &run.FakeRunner{}, tool, method)
 	if err != nil || observation.Presence != plan.PresencePresent {
-		t.Fatalf("archive file presence = %+v, %v; want legacy presence", observation, err)
+		t.Fatalf("unpinned archive file presence = %+v, %v; want present", observation, err)
 	}
 }

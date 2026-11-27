@@ -82,6 +82,16 @@ type terminalError struct {
 func (e *terminalError) Error() string { return e.err.Error() }
 func (e *terminalError) Unwrap() error { return e.err }
 
+// MarkTerminalMethodError wraps err so IsTerminalMethodError aborts the tool
+// for it. Adapters use this for declaration defects discovered during host
+// compatibility, which fallback must not hide.
+func MarkTerminalMethodError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &terminalError{err: err}
+}
+
 // IsTerminalMethodError reports whether a method failure aborts the tool
 // (terminal) or allows fallback to the next candidate (recoverable). This is
 // the single classification point shared by the serial executor, lock

@@ -1,5 +1,23 @@
 # Roadmap
 
+**Pinned archive provenance, delivery 041 (2026-11-27):** Presence can no longer
+stand in for a pinned HTTP/GitHub archive's identity. A tracked archive whose
+recorded checksum is missing or unresolved is refused instead of relabeled; an
+external payload with declared entrypoints is not adopted; a pinned archive
+without entrypoints is a terminal declaration error before any download, and
+its observation is `unknown` rather than `present`. `why` reports the same
+refusals as `artifact_provenance_conflict`, and lock resolution reports the
+declaration defect as `invalid_declaration`. Hermetic regressions cover both
+transports and every refusal shape; see [research 041](research/2026-11-27-pinned-archive-provenance-041.md).
+This does not verify extracted bytes, unpinned recipes, or cross-root ownership.
+
+**Host lock namespace limitation (`dep-1xv`):** Unix host mutation locks use
+`TMPDIR`, so processes with distinct temporary and state roots can bypass each
+other. Use a shared temporary directory and config root for cooperating runs.
+A portable, mixed-version-safe replacement remains unresolved; in particular,
+Termux does not provide the usual writable FHS `/tmp`. See the
+[state model](design/state-model.md#cross-state-coordination-is-best-effort-not-ownership).
+
 **Real dnf and apk lifecycles, delivery 040 (2026-11-27):** The native
 lifecycle harness now runs against real Fedora dnf5 5.4.3.0 and Alpine apk
 3.0.6 in the integration compose suite (`fedora-native`, `alpine-native`), not

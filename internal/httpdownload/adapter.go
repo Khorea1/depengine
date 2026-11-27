@@ -293,7 +293,7 @@ func (a *HTTPAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.T
 	if required && !verified {
 		return plan.Observation{
 			Presence: plan.PresenceUnknown,
-			Detail:   "cannot verify pinned raw payload without an exact installed file location",
+			Detail:   "cannot verify pinned artifact from the observed installed payload",
 		}, nil
 	}
 	observation := plan.Observation{Presence: plan.PresencePresent}

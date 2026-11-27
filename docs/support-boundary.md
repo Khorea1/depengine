@@ -48,6 +48,21 @@ archive's bytes or per-project ownership. These checks do not implement a
 cross-project claim ledger, prove the publisher's identity, or serialize
 independent schemas that mutate the same physical resource.
 
+For a tracked archive owned by depengine, a candidate with a concrete checksum
+is refused if the recorded checksum is missing, unresolved, or different.
+Presence cannot establish that the payload came from the newly pinned archive.
+An unpinned candidate remains presence-only. A pinned archive with entrypoints
+that is absent from managed archive ownership is also refused when present,
+because an external payload cannot be matched to the archive checksum.
+These guards do not verify extracted bytes.
+`why` reports these refusals as `artifact_provenance_conflict` rather than
+claiming the candidate is already installed. For pinned archives without
+entrypoints, observation of a file at the configured destination or on PATH
+is unknown rather than proof of archive identity.
+Such a pinned archive is rejected before installation because its result cannot
+be verified; declare entrypoints. An unresolved recovery transaction likewise
+must not be finalized from file presence alone.
+
 ### Missing, broken, and unknown targets
 
 For HTTP methods with a known file destination, `Observe` distinguishes a

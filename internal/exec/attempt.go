@@ -204,6 +204,15 @@ func (ex *Executor) resolveConcretePlan(ac *candidateAttempt, result *ToolResult
 	ac.attempt.PlanIntent = resolved
 
 	if compatibilityErr := ac.adapter.CheckHostCompatibility(ac.tool, ac.method, ac.resolved, ex.facts, ac.run.clan); compatibilityErr != nil {
+		// Host mismatch stays recoverable so another declared method can
+		// still be tried. A terminal compatibility error is a broken
+		// declaration (for example a pinned archive with no entrypoints)
+		// and must fail the tool instead of silently skipping it.
+		if IsTerminalMethodError(compatibilityErr) {
+			ex.failCandidate(ac, result, compatibilityErr.Error())
+			ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "failed", "reason", compatibilityErr.Error())
+			return finishTool
+		}
 		ex.skipCandidate(ac, result, "skip_unavailable", compatibilityErr.Error())
 		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "skip_incompatible_host", "reason", compatibilityErr.Error())
 		return nextMethod
