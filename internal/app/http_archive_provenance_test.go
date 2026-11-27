@@ -80,7 +80,7 @@ func TestFrozenArchiveFromAnotherSchemaCannotRelabelTrackedState(t *testing.T) {
 	if got, _ := tracked.Config["checksum"].(string); got != checksumA {
 		t.Fatalf("tracked checksum = %q, want schema A's %q", got, checksumA)
 	}
-	installed, err := os.ReadFile(filepath.Join(root, "demo"))
+	installed, err := os.ReadFile(filepath.Join(root, "demo")) // #nosec G304 -- root is the test-owned extraction destination.
 	if err != nil || string(installed) != "payload A" {
 		t.Fatalf("installed payload = %q, %v; want schema A's bytes", installed, err)
 	}
