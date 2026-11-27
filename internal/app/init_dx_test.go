@@ -30,7 +30,7 @@ func TestInitDryRunNeverCreatesSchemaOrParent(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"default scaffold", nil, `simple = ["tool1", "tool2"]`},
+		{"empty scaffold", nil, "# No tools declared yet"},
 		{"added tools", []string{"--add", "nvim,bat"}, `simple = ["nvim", "bat"]`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -45,6 +45,31 @@ func TestInitDryRunNeverCreatesSchemaOrParent(t *testing.T) {
 				t.Fatalf("dry-run created parent directory: %v", err)
 			}
 		})
+	}
+}
+
+// The default scaffold must not present fictional tools as a ready-to-install
+// intent: `validate` and a dry-run would then look successful while nothing
+// real is declared.
+func TestInitDefaultScaffoldDeclaresNoTools(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "schema.toml")
+	code, stdout, stderr := executeInitForTest(t, "", "--schema", path)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%q", code, stderr)
+	}
+	if !strings.Contains(stdout, "no tools declared yet") || !strings.Contains(stderr, "edit [tools]") || !strings.Contains(stderr, "install --dry-run") {
+		t.Fatalf("stdout=%q stderr=%q", stdout, stderr)
+	}
+	body, err := os.ReadFile(path) // #nosec G304 -- path is the test-owned schema path.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "# No tools declared yet") || strings.Contains(string(body), "simple = [\"tool1") {
+		t.Fatalf("default scaffold still declares placeholder tools:\n%s", body)
+	}
+	if strings.Contains(string(body), "\nsimple = [") {
+		t.Fatalf("default scaffold contains an active simple list:\n%s", body)
 	}
 }
 
