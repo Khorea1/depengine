@@ -97,8 +97,10 @@ a fallback. A before-upgrade hook gets the same marker, but the replacement WAL
 is the durable boundary once it exists: creating that WAL deletes the marker in
 the same atomic save, so a crash after WAL creation cannot block the recovery
 that resolves it. Source/preparation transactions keep their preparation
-journal, and candidates with before-hooks are excluded from native batching;
-those boundaries are documented in `ADR-002` and the replacement section below.
+journal and do not get the separate hook marker, so a before-hook on a
+source-materializing candidate is governed by that journal, not by this rule.
+Candidates with before-hooks are excluded from native batching; those
+boundaries are documented in `ADR-002` and the replacement section below.
 
 Library callers that leave `schemaPath` empty use the existing best-effort preparation branch instead: it does not persist the durable WAL and provides no restart recovery for those preparations. These state-tracking and recovery guarantees do not apply to that untracked branch.
 
