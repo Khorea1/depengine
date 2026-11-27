@@ -13,6 +13,7 @@ import (
 	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/run"
+	"github.com/Khorea1/depengine/internal/state"
 )
 
 // captureStdout runs fn with os.Stdout redirected and returns what it wrote.
@@ -286,5 +287,51 @@ func TestRedactedPlanIntentKeepsSecretsOutOfJSON(t *testing.T) {
 	}
 	if strings.Contains(string(data), "token") {
 		t.Fatalf("why JSON leaked a credential: %s", data)
+	}
+}
+
+// `why` is the inspection command. It must not present a runnable candidate
+// while a durable installer entry makes install refuse before any candidate.
+func TestWhyReportsUnresolvedInstallAttemptAsBlocked(t *testing.T) {
+	schemaPath, _ := auditFixture(t, strings.Repeat("a", 64))
+	if err := state.SaveLocked(&state.State{
+		Version: state.CurrentVersion,
+		InstallAttempts: map[string]state.InstallAttempt{
+			"demo": {Method: "http", MethodKind: "http", StartedAt: "2026-11-26T00:00:00Z"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	whyJSON, whyFields, noManifest := true, false, true
+	manifest := ""
+	var report whyReport
+	out := captureStdout(t, func() {
+		if err := runWhy(context.Background(), "demo", &schemaPath, &manifest, &noManifest, &whyJSON, &whyFields, nil); err != nil {
+			t.Fatalf("runWhy: %v", err)
+		}
+	})
+	var envelope struct {
+		Command string `json:"command"`
+		Data    json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(out), &envelope); err != nil {
+		t.Fatalf("decode envelope: %v\n%s", err, out)
+	}
+	if err := json.Unmarshal(envelope.Data, &report); err != nil {
+		t.Fatalf("decode why data: %v\n%s", err, out)
+	}
+	if report.Selected != nil {
+		t.Fatalf("why selected a runnable candidate while install is blocked: %+v", report.Selected)
+	}
+	if len(report.Candidates) == 0 {
+		t.Fatal("why reported no candidates")
+	}
+	for _, candidate := range report.Candidates {
+		if candidate.Status != "failed" || candidate.ReasonCode != exec.ReasonInstallAttemptUnresolved {
+			t.Fatalf("candidate = %+v, want failed/%s", candidate, exec.ReasonInstallAttemptUnresolved)
+		}
+		if !strings.Contains(candidate.Detail, "forget demo") {
+			t.Fatalf("candidate detail does not name the release command: %+v", candidate)
+		}
 	}
 }
