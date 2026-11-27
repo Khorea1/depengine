@@ -63,7 +63,7 @@ func newUpdateCmd() *cobra.Command {
 	f.BoolVar(updateNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, updateCatalog, updateNoCatalog)
 	f.StringVar(updateLock, "lock", "", "path to depengine.lock (default: alongside schema.toml)")
-	f.StringVar(updateProfile, "profile", "", ifPT("resolver apenas ferramentas com tag correspondente; os demais pins de um lock legível são preservados", "only re-resolve tools with matching tag; other pins from a readable lock are preserved"))
+	f.StringVar(updateProfile, "profile", "", ifPT("resolver apenas ferramentas com alguma tag correspondente (lista separada por vírgulas); os demais pins de um lock legível são preservados", "only re-resolve tools with any matching tag (comma-separated list); other pins from a readable lock are preserved"))
 	f.BoolVar(updateFrozen, "frozen-lockfile", false, "abort if depengine.lock does not exist")
 	f.BoolVar(updateDryRun, "dry-run", false, "show what would be updated without writing lock")
 	f.BoolVar(updatePrune, "prune", false, "remove obsolete lock metadata for tools absent from the full effective schema")

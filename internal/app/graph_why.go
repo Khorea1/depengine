@@ -60,7 +60,7 @@ func newGraphCmd() *cobra.Command {
 	f.IntVar(graphWidth, "width", 0, "terminal width for --format graph (0 = detect terminal width)")
 	f.StringVar(graphView, "view", "declared", "graph projection: declared, effective, resolved")
 	f.BoolVar(graphShowInactive, "show-inactive", false, "include guard-inactive edges in effective/resolved views")
-	f.StringVar(graphProfile, "profile", "", "only show tools with matching tag")
+	f.StringVar(graphProfile, "profile", "", "only show tools with any matching tag; comma-separated tags are unioned")
 	f.StringVar(graphOnly, "only", "", "only show subgraph for specific tool")
 	f.StringVar(graphSkip, "skip", "", "skip specific tools (comma-separated)")
 	f.StringVar(graphDirection, "direction", graph.DirectionDeps.String(), "with --only: traversal direction: deps, dependents, both")

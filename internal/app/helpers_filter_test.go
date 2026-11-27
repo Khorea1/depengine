@@ -33,6 +33,28 @@ func TestFilterToolsAllowsOnlyDependencyOnly(t *testing.T) {
 	}
 }
 
+// Comma-separated --profile values are a union, with trimming, case folding
+// and duplicates ignored.
+func TestFilterToolsProfileListIsUnion(t *testing.T) {
+	tools := map[string]*config.Tool{
+		"zsh":   {Name: "zsh", Tags: []string{"minimal", "shell"}},
+		"nvim":  {Name: "nvim", Tags: []string{"desktop"}},
+		"bat":   {Name: "bat", Tags: []string{"shell"}, Requires: []string{"zsh"}},
+		"other": {Name: "other", Tags: []string{"server"}},
+	}
+	got := filterTools(tools, "", "", " minimal , DESKTOP,minimal ")
+	for _, name := range []string{"zsh", "nvim"} {
+		if got[name] == nil {
+			t.Errorf("--profile union dropped %q", name)
+		}
+	}
+	for _, name := range []string{"bat", "other"} {
+		if got[name] != nil {
+			t.Errorf("--profile union retained unrelated %q", name)
+		}
+	}
+}
+
 func TestHasLockableMutableSelectorsIncludesContainerTags(t *testing.T) {
 	tests := []struct {
 		name   string

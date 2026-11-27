@@ -47,7 +47,7 @@ schema.toml: invalid schema:
 | `multiple schema files found` | 0 | More than one auto-detected schema candidate | Pass `--schema` explicitly or remove the extra files | `depengine doctor` |
 | `--only matched no tool` | 2 | `--only` names a tool the effective schema does not declare | Fix the name or add the tool to `schema.toml` | `depengine validate` |
 | `--skip matched no tool` | 2 | `--skip` names a tool the effective schema does not declare | Fix the name or drop it from `--skip` | `depengine validate` |
-| `--profile matched no tool` | 2 | `--profile` names a tag no tool declares | Use a declared tag or add it to the tool | `depengine validate` |
+| `--profile matched no tool` | 2 | `--profile` names a tag no tool declares (every tag in a comma-separated list must match) | Use a declared tag or add it to the tool | `depengine validate` |
 | `nothing to do` | 0 | The resolved plan is empty | Check selectors and the schema tool list | `depengine install --dry-run` |
 | `--frozen-lockfile requires a readable lockfile` | 2 | The lockfile is missing or unreadable | Run `depengine update` and commit `depengine.lock` | `depengine doctor` |
 | `--frozen-lockfile requires lockfile` | 2 | `--frozen-lockfile` was used without a lockfile | Run `depengine update` first | `depengine update --dry-run` |

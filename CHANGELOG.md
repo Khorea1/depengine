@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
++- `--profile` now accepts a comma-separated list of tags as a union for
++  `install`, `update` and `graph` (trimmed, case-insensitive, duplicates
++  ignored). A list containing an unknown tag, or only separators, is rejected
++  with the unmatched value; the help text no longer implies a single tag.
 +- Argument-count mistakes (for example `depengine import` or `depengine why
 +  fd extra`) now print `error:`, the command's usage line and its examples,
 +  then exit 2 instead of leaking Cobra's bare message and exit 1. Runtime
