@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
++- Report a dpkg package that is present but not fully installed
+  (`half-configured`, `unpacked`, `half-installed`, pending triggers, or
+  requiring reinstallation) with its dpkg status and a repair path
+  (`dpkg --configure -a` or `apt-get install -f`) instead of only "package
+  status is incomplete or unsupported". A failed `postinst` otherwise left the
+  operator with an install that failed closed and no next step; found by the
+  042 real apt/dpkg comparison against metapac.
 +- Refuse to infer a pinned HTTP/GitHub archive's identity from presence: a
   tracked archive with a missing or unresolved recorded checksum is no longer
   relabeled as a newly pinned artifact, an external payload with declared

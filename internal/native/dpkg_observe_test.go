@@ -2,6 +2,7 @@ package native
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/run"
@@ -58,6 +59,33 @@ func TestObserveDpkgResults(t *testing.T) {
 			got, _ := ObserveDpkgResults(tc.pkg, target, sentinelResult)
 			if got != tc.want {
 				t.Fatalf("ObserveDpkgResults() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A failed maintainer script leaves the package present but not configured.
+// The detail must name the dpkg state and a repair command: "unknown" alone
+// leaves the operator with a blocked install and no next step.
+func TestObserveDpkgResultsExplainsIncompleteState(t *testing.T) {
+	const sentinel = "dpkg\tinstall ok installed\n"
+	for _, status := range []string{
+		"install ok half-configured",
+		"install ok unpacked",
+		"install ok half-installed",
+		"install ok triggers-awaited",
+		"install ok triggers-pending",
+		"install reinstreq installed",
+	} {
+		t.Run(status, func(t *testing.T) {
+			target := run.Result{Stdout: []byte("demo\t" + status + "\n")}
+			sentinelResult := run.Result{Stdout: []byte(sentinel)}
+			got, detail := ObserveDpkgResults("demo", target, sentinelResult)
+			if got != DpkgUnknown {
+				t.Fatalf("presence = %v, want unknown", got)
+			}
+			if !strings.Contains(detail, status) || !strings.Contains(detail, "dpkg --configure -a") {
+				t.Fatalf("detail = %q, want the dpkg state and a repair command", detail)
 			}
 		})
 	}

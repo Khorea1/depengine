@@ -196,6 +196,20 @@ real-host success or competitive superiority. At the time of this review no
 alternative CLI was installed or run; competitor comparisons above were made
 from their primary documentation.
 
+## Addendum 2026-11-27: surviving partial install on a native backend
+
+[Research 042](2026-11-27-gatec-apt-partial-042.md) closes the branch that 033
+and 035 could not reproduce. A real Debian package whose `postinst` exits 42
+leaves dpkg itself at `iF install ok half-configured`. depengine records the
+unknown outcome and refuses the retry (exit 3, maintainer script runs once);
+metapac 0.10.3's next `sync` exits 0 with "nothing to install" on that same
+residue, and its `clean` also removes base-image packages it never installed;
+plain apt repeats the failing configuration. This is the strongest Gate C
+evidence so far, on a real non-npm backend. It also exposed depengine's own
+dead-end message after `forget`, now replaced with the dpkg state and repair
+commands. Gate D is unchanged and still unfavorable to depengine, so the
+freeze and decision gate remain in force.
+
 ## Addendum 2026-11-23: first comparative probe
 
 [Research 033](2026-11-23-alternative-lifecycle-033.md) installed metapac 0.10.3
