@@ -98,6 +98,20 @@ func (ex *Executor) hasArbitraryCode(rc *runContext, tool *config.Tool) bool {
 // and matching the concrete transition selected from verification. It returns
 // true when at least one hook actually ran successfully; dry-run rendering and
 // condition-skipped hooks do not become historical execution evidence.
+// anyHookWillRun reports whether at least one scheduled hook passes its when
+// condition, so callers persist a mutation boundary only when a hook can
+// actually run. Empty commands still count: the hook is malformed, and the
+// boundary is cheaper than guessing whether anything executed.
+func (ex *Executor) anyHookWillRun(hooks []plan.LifecycleHook) bool {
+	for _, hook := range hooks {
+		if condition := configHookCondition(hook.When); condition != nil && !condition.Match(ex.facts) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 func (ex *Executor) runLifecycleHooks(ctx context.Context, toolName string, resolved *plan.ResolvedInstallPlan, transition plan.TransitionKind, timing plan.HookTiming) (bool, error) {
 	if resolved == nil {
 		return false, nil

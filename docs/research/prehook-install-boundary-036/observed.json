@@ -1,0 +1,93 @@
+{
+  "checks": {
+    "adapter mutation never attempted": true,
+    "attempt persisted": true,
+    "audit does not tell the operator to install": true,
+    "audit reports unresolved attempt": true,
+    "explicit retry re-ran the hook": true,
+    "first install failed": true,
+    "forget released the attempt": true,
+    "hook ran once": true,
+    "install not tracked as success": true,
+    "retry did not re-run the hook": true,
+    "retry refused": true
+  },
+  "commands": {
+    "after_forget": {
+      "command": [
+        "/tmp/depengine-036",
+        "install",
+        "--schema",
+        "$RUN/work/schema.toml",
+        "--no-manifest",
+        "--no-catalog",
+        "--allow-arbitrary-code"
+      ],
+      "exit": 1,
+      "stderr": "depengine install\n  schema  $RUN/work/schema.toml\n  target  cachyos (arch) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n    probe: pre-install: sh -c echo hook-ran >> $RUN/hook-side-effect.txt; exit 1\n  WARN   run exited non-zero cmd=sh args=\"-c echo hook-ran >> $RUN/hook-side-effect.txt; exit 1\" exit=1 duration=1.00369ms tool=probe method=pre-install stderr=\"\"\n    \u26a0  probe: pre-install: exit 1 (failed)\n  WARN   pre-install tool=probe hook=candidate/before/0/install exit_code=1\n  WARN   pre-install tool=probe method=npm error=\"pre-install: pre-install exited 1\"\n  WARN   tool tool=probe status=failed error=\"pre-install: pre-install exited 1\" duration=143.672714ms\n  \u2717 probe: failed (pre-install: pre-install exited 1)\n1 failed (143ms)\n",
+      "stdout": ""
+    },
+    "audit": {
+      "command": [
+        "/tmp/depengine-036",
+        "audit",
+        "--schema",
+        "$RUN/work/schema.toml",
+        "--no-manifest",
+        "--no-catalog",
+        "--json"
+      ],
+      "exit": 1,
+      "stderr": "",
+      "stdout": "{\n  \"version\": 1,\n  \"command\": \"audit\",\n  \"data\": {\n    \"schema\": \"$RUN/work/schema.toml\",\n    \"lock_path\": \"$RUN/work/depengine.lock\",\n    \"lock_version\": 1,\n    \"findings\": [\n      {\n        \"check\": \"state\",\n        \"severity\": \"warning\",\n        \"code\": \"W_TOOL_MISSING\",\n        \"tool\": \"probe\",\n        \"message\": \"schema expects this tool but state has no installation; an unresolved installer entry blocks reinstalling\",\n        \"remediation\": \"inspect the physical installation and side effects, then run 'depengine forget probe' to release the blocked attempt before installing\"\n      },\n      {\n        \"check\": \"state\",\n        \"severity\": \"error\",\n        \"code\": \"E_INSTALL_ATTEMPT_UNRESOLVED\",\n        \"tool\": \"probe\",\n        \"message\": \"installer entry via npm was never confirmed to complete (started 2026-11-27T01:59:55Z)\",\n        \"remediation\": \"inspect the physical installation and any side effects, then run 'depengine forget probe' to release the blocked attempt\"\n      }\n    ],\n    \"summary\": {\n      \"errors\": 1,\n      \"warnings\": 1,\n      \"info\": 0\n    }\n  }\n}\n"
+    },
+    "forget": {
+      "command": [
+        "/tmp/depengine-036",
+        "forget",
+        "probe",
+        "--json"
+      ],
+      "exit": 0,
+      "stderr": "  INFO   forgotten tool=probe\n",
+      "stdout": "{\n  \"version\": 1,\n  \"command\": \"forget\",\n  \"data\": {\n    \"tool\": \"probe\"\n  }\n}\n"
+    },
+    "install": {
+      "command": [
+        "/tmp/depengine-036",
+        "install",
+        "--schema",
+        "$RUN/work/schema.toml",
+        "--no-manifest",
+        "--no-catalog",
+        "--allow-arbitrary-code"
+      ],
+      "exit": 1,
+      "stderr": "depengine install\n  schema  $RUN/work/schema.toml\n  target  cachyos (arch) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n    probe: pre-install: sh -c echo hook-ran >> $RUN/hook-side-effect.txt; exit 1\n  WARN   run exited non-zero cmd=sh args=\"-c echo hook-ran >> $RUN/hook-side-effect.txt; exit 1\" exit=1 duration=1.126721ms tool=probe method=pre-install stderr=\"\"\n    \u26a0  probe: pre-install: exit 1 (failed)\n  WARN   pre-install tool=probe hook=candidate/before/0/install exit_code=1\n  WARN   pre-install tool=probe method=npm error=\"pre-install: pre-install exited 1\"\n  WARN   tool tool=probe status=failed error=\"pre-install: pre-install exited 1\" duration=204.08531ms\n  \u2717 probe: failed (pre-install: pre-install exited 1)\n1 failed (204ms)\n",
+      "stdout": ""
+    },
+    "retry": {
+      "command": [
+        "/tmp/depengine-036",
+        "install",
+        "--schema",
+        "$RUN/work/schema.toml",
+        "--no-manifest",
+        "--no-catalog",
+        "--allow-arbitrary-code"
+      ],
+      "exit": 3,
+      "stderr": "depengine install\n  schema  $RUN/work/schema.toml\n  target  cachyos (arch) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n  ERROR  execute failed error=\"ordinary install recovery: unresolved install attempt for \\\"probe\\\" via npm (kind npm): previous installer may have changed the host without completing; inspect the physical installation and side effects, clean up manually if needed, then explicitly run 'depengine forget probe' to release the blocked attempt; no automatic retry or adoption\"\n",
+      "stdout": ""
+    }
+  },
+  "limits": [
+    "no package manager ran, so this is not a real-manager install test",
+    "one Linux host, one schema, one hook command"
+  ],
+  "scope": "real depengine CLI with a real failing before-install hook; npm observation delegated, mutation shadowed",
+  "summary": {
+    "passed": 11,
+    "total": 11
+  }
+}

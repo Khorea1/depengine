@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
++- Persist the ordinary installer-entry boundary before the first before-install
+  hook that will run, not only before the adapter. A hook is arbitrary code, so
+  a failed install or hook now leaves an unresolved attempt that blocks retry
+  until `forget` instead of silently re-running the hook. Once a before-hook has
+  run, a later failure in that candidate, including a failed prerequisite, is
+  terminal instead of trying another method whose own before-hook could mutate
+  the host again. Before-upgrade hooks and preparation journals keep their
+  existing boundaries.
 +- Point the `audit` missing-tool remediation at inspection and `forget` when an
   unresolved installer entry exists, instead of telling the operator to install
   a tool that the same report says is blocked; stop rendering `npm/npm` when a

@@ -1,5 +1,23 @@
 # Roadmap
 
+**Before-hook install boundary, delivery 036 (2026-11-26):** 021 recorded that
+the durable installer-entry marker covered the ordinary adapter entry, while
+pre-hooks still required their own gate, and 035 showed what an unknown-effect
+retry costs. Ordinary state-tracked installs (no preparation journal) now
+persist the same boundary before the first before-install hook that will run,
+so a hook that mutates and then fails leaves an unresolved attempt instead of
+silently re-running on the next install. After any before-hook has run, a later
+failure in that candidate, including a failed prerequisite, is terminal rather
+than a fallback that could run another method's hook. Before-upgrade hooks,
+source/preparation journals and native batching keep their own boundaries.
+Hermetic regressions cover failure, refusal on retry, successful release, and
+the no-fallback-after-hook case; a [real CLI probe](research/2026-11-26-prehook-install-boundary-036.md)
+passed 11/11 with a real failing hook (attempt persisted, `audit` remediation
+coherent, retry exited 3 without re-running the hook, `forget` then re-ran it
+exactly once more) while npm mutation stayed shadowed. A real-manager install,
+before-upgrade hooks, and Windows/Arch/Termux remain release gates; the freeze
+and ADR-010 gate stay.
+
 **Partial-failure comparison and audit coherence, delivery 035 (2026-11-26):**
 The 033 review left Gate C's mutate-then-fail branch unmeasured. A
 [same-fixture comparison](research/2026-11-26-partial-failure-comparison-035.md)

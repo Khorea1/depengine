@@ -46,6 +46,7 @@ type candidateAttempt struct {
 	probed                  candidateSourcePreparation
 	transition              plan.TransitionKind
 	preHookRan              bool
+	hookAttemptPersisted    bool
 	replacementCommitted    bool
 	replacementPlanPostHook func() error
 	replacementComplete     func(*ToolResult) error
@@ -526,6 +527,26 @@ func (ex *Executor) recheckPostPrepareAvailability(ac *candidateAttempt, result 
 // candidate and concrete transition selected by verification. The report flag
 // is recorded only after that same transition commits.
 func (ex *Executor) runCandidatePreinstall(ac *candidateAttempt, result *ToolResult) attemptOutcome {
+	// A before-hook is arbitrary code, so its effects are unknown even when it
+	// succeeds. Persist the same durable installer-entry boundary the adapter
+	// gets, so a later failure or retry cannot silently re-run the hook. Only
+	// ordinary installs without a preparation journal are covered here; those
+	// journals already have their own recovery boundary.
+	if !ex.dryRun && ex.schemaPath != "" && ac.prepared.tx == nil && ac.transition == plan.TransitionInstall {
+		hooks, err := ac.resolved.HookSchedule(ac.transition, plan.HookBefore)
+		if err != nil {
+			ex.failCandidate(ac, result, fmt.Sprintf("resolve %s: %v", lifecycleHookPhase(ac.transition, plan.HookBefore), err))
+			return finishTool
+		}
+		if ex.anyHookWillRun(hooks) {
+			if attemptErr := ex.beginOrdinaryInstallAttempt(ac.toolCtx, ac.tool.Name, ac.displayKind, ac.method.Kind); attemptErr != nil {
+				ex.failCandidate(ac, result, attemptErr.Error())
+				return finishTool
+			}
+			ac.hookAttemptPersisted = true
+		}
+	}
+
 	preCtx, preCancel := context.WithTimeoutCause(ac.toolCtx, ex.methodTimeout, errMethodTimeout)
 	ran, err := ex.runLifecycleHooks(preCtx, ac.tool.Name, ac.resolved, ac.transition, plan.HookBefore)
 	preCancel()
@@ -579,15 +600,17 @@ func (ex *Executor) requireMethodPrerequisites(ac *candidateAttempt, result *Too
 		if rollbackErr != nil {
 			detail = fmt.Sprintf("%s; source rollback failed: %v", detail, rollbackErr)
 		}
-		ex.skipCandidate(ac, result, "failed", detail)
-		if rollbackErr != nil {
-			result.Status = StatusFailed
-			result.Error = detail
-			result.Method = ac.displayKind
-			result.MethodKind = ac.method.Kind
-			result.Duration = time.Since(ac.toolStart).String()
+		// A prerequisite failure after a before-hook ran must not try another
+		// method: the hook already made effects unknown, and the next candidate
+		// would run its own potentially mutating before-hook.
+		if rollbackErr != nil || ac.preHookRan {
+			if ac.preHookRan && rollbackErr == nil {
+				detail += "; the before-install hook already ran, so no other method is tried"
+			}
+			ex.failCandidate(ac, result, detail)
 			return finishTool
 		}
+		ex.skipCandidate(ac, result, "failed", detail)
 		return nextMethod
 	}
 	ac.resources = append([]plan.ResourceUse(nil), ac.prepared.resourceUses...)
@@ -706,7 +729,7 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 	// the native inventory can later report the package as present: an
 	// interrupted install script is not equivalent to a completed installation.
 	ordinaryAttempt := ac.prepared.tx == nil && ex.schemaPath != ""
-	if ordinaryAttempt {
+	if ordinaryAttempt && !ac.hookAttemptPersisted {
 		if attemptErr := ex.beginOrdinaryInstallAttempt(ac.toolCtx, ac.tool.Name, ac.displayKind, ac.method.Kind); attemptErr != nil {
 			methodCancel()
 			ex.failCandidate(ac, result, attemptErr.Error())
