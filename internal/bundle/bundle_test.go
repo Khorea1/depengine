@@ -1,15 +1,19 @@
 package bundle
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Khorea1/depengine/internal/plan"
 )
@@ -108,6 +112,93 @@ func TestOpenRejectsUnreferencedPayload(t *testing.T) {
 	}
 	if _, err := Open(root); err == nil {
 		t.Fatal("Open accepted unreferenced payload")
+	}
+}
+
+func TestExportFailsWhenResponseHeadersStall(t *testing.T) {
+	t.Setenv("DEPENGINE_DOWNLOAD_HEADER_TIMEOUT", "100ms")
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer func() {
+		close(release)
+		server.Close()
+	}()
+	checksum := "sha256:" + strings.Repeat("a", 64)
+	doc := plan.LockDocument{Entries: []plan.LockProjection{{
+		Tool:      plan.ToolIdentity{Name: "demo"},
+		Candidate: plan.CandidateIdentity{Method: "http"},
+		Identity:  plan.LockIdentity{Artifacts: []plan.LockedArtifact{{URL: server.URL, Checksum: checksum}}},
+	}}}
+	root := filepath.Join(t.TempDir(), "bundle")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	err := ExportContext(ctx, root, doc)
+	if err == nil {
+		t.Fatal("ExportContext accepted a server that never sends headers")
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("export took %s, want the configured header limit", elapsed)
+	}
+	if !strings.Contains(err.Error(), "download demo/http") {
+		t.Fatalf("error does not name the stalled artifact: %v", err)
+	}
+	if _, statErr := os.Lstat(root); !os.IsNotExist(statErr) {
+		t.Fatalf("export destination still exists after failure: %v", statErr)
+	}
+}
+
+func TestExportFailsWhenBodyStalls(t *testing.T) {
+	t.Setenv("DEPENGINE_DOWNLOAD_IDLE_TIMEOUT", "100ms")
+	payload := []byte("partial payload")
+	digest := sha256.Sum256(payload)
+	checksum := "sha256:" + hex.EncodeToString(digest[:])
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)*2))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer func() {
+		close(release)
+		server.Close()
+	}()
+	doc := plan.LockDocument{Entries: []plan.LockProjection{{
+		Tool:      plan.ToolIdentity{Name: "demo"},
+		Candidate: plan.CandidateIdentity{Method: "http"},
+		Identity:  plan.LockIdentity{Artifacts: []plan.LockedArtifact{{URL: server.URL, Checksum: checksum}}},
+	}}}
+	root := filepath.Join(t.TempDir(), "bundle")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	err := ExportContext(ctx, root, doc)
+	if err == nil {
+		t.Fatal("ExportContext accepted a body that stopped mid-transfer")
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("export only stopped at the test deadline, not the idle limit: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("export took %s, want the configured idle limit", elapsed)
+	}
+	if !strings.Contains(err.Error(), "stalled") {
+		t.Fatalf("error does not report a stalled transfer: %v", err)
+	}
+	if _, statErr := os.Lstat(root); !os.IsNotExist(statErr) {
+		t.Fatalf("export destination still exists after failure: %v", statErr)
 	}
 }
 

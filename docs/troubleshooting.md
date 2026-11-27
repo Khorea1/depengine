@@ -64,7 +64,7 @@ schema.toml: invalid schema:
 | `artifact: url and repo+asset are mutually exclusive` | 2 | An artifact method sets both `url` and `repo`/`asset` | Keep one source form | `depengine validate` |
 | `--catalog and --no-catalog are mutually exclusive` | 2 | Both catalog flags were passed | Pass only one | `depengine doctor` |
 | `catalog root %q must be absolute` | 2 | A catalog root is relative | Pass an absolute path | `depengine doctor` |
-| `bundle export requires a readable v2 lockfile` | 2 | The lock is missing, unreadable, or still v1 | Run `depengine update` first | `depengine doctor` |
+| `bundle export requires a readable v2 lockfile` | 3 | The lock is missing, unreadable, or still v1 | Run `depengine update` first | `depengine doctor` |
 | `--output is required` | 2 | `bundle export` has no destination | Pass `--output <dir>` | `depengine bundle export --help` |
 | `looks like an installer script` | 2 | A download method points at `.sh`/`.ps1`/`.bat` and similar payloads | Declare a native package or the underlying managed artifact | `depengine validate` |
 | `requires --allow-arbitrary-code` | 2 | Hooks, build commands, or other arbitrary code are declared without authorization | Re-run with `--allow-arbitrary-code` after reviewing the code | `depengine install --dry-run` |

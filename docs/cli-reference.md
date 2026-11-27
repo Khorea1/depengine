@@ -70,7 +70,7 @@ Examples:
 | `-h, --help` | local | `false` | help for export |
 | `--json` | local | `false` | shorthand for --format=json |
 | `--lock <string>` | local | `` | v2 lockfile to read (default depengine.lock) |
-| `-o, --output <string>` | local | `` | new bundle directory to create |
+| `-o, --output <string>` | local | `` | new bundle directory to create (required) |
 
 ## `depengine catalog [flags]`
 
@@ -990,6 +990,8 @@ command behind each message.
 | `DEPENGINE_CATALOG` | Override catalog roots (path list; `--catalog` wins) |
 | `DEPENGINE_CACHE_MAX_BYTES` | Download-cache size limit; `0` disables eviction |
 | `DEPENGINE_DOWNLOAD_MAX_BYTES` | Maximum bytes accepted per HTTP artifact download (default 4 GiB; positive values override) |
+| `DEPENGINE_DOWNLOAD_HEADER_TIMEOUT` | Maximum wait for response headers during `bundle export` (Go duration, default `30s`) |
+| `DEPENGINE_DOWNLOAD_IDLE_TIMEOUT` | Maximum gap between received bytes during `bundle export` (Go duration, default `60s`) |
 | `XDG_CONFIG_HOME` | Base directory for the personal manifest and catalog |
 | `XDG_CACHE_HOME` | Base directory for downloads |
 | `XDG_STATE_HOME` | Base directory for state |

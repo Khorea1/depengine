@@ -15,9 +15,125 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 const formatVersion = 1
+
+// Transfer limits. The header limit bounds how long a server may take to send
+// response headers; the idle limit bounds how long a transfer may go without
+// receiving bytes. Neither is a total-download limit, so large payloads remain
+// supported as long as they keep making progress.
+const (
+	defaultHeaderTimeout = 30 * time.Second
+	defaultIdleTimeout   = 60 * time.Second
+)
+
+// downloadTimeouts resolves the documented environment overrides. Invalid or
+// non-positive values keep the default rather than disabling the limit.
+func downloadTimeouts() (header, idle time.Duration) {
+	header, idle = defaultHeaderTimeout, defaultIdleTimeout
+	if d, ok := positiveDuration(os.Getenv("DEPENGINE_DOWNLOAD_HEADER_TIMEOUT")); ok {
+		header = d
+	}
+	if d, ok := positiveDuration(os.Getenv("DEPENGINE_DOWNLOAD_IDLE_TIMEOUT")); ok {
+		idle = d
+	}
+	return header, idle
+}
+
+func positiveDuration(raw string) (time.Duration, bool) {
+	if raw == "" {
+		return 0, false
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 0, false
+	}
+	return d, true
+}
+
+// newDownloadClient bounds the response-header wait without imposing a total
+// transfer deadline.
+func newDownloadClient(headerTimeout time.Duration) *http.Client {
+	var transport *http.Transport
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	} else {
+		transport = &http.Transport{}
+	}
+	transport.ResponseHeaderTimeout = headerTimeout
+	return &http.Client{Transport: transport}
+}
+
+// idleReader cancels the request when no bytes arrive for the idle window. It
+// measures inactivity, not total duration, so a slow but progressing download
+// is never cut off.
+type idleReader struct {
+	r     io.Reader
+	timer *time.Timer
+	idle  time.Duration
+}
+
+func (r *idleReader) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if n > 0 {
+		r.timer.Reset(r.idle)
+	}
+	return n, err
+}
+
+// download transfers one locked artifact into path, enforcing the header and
+// idle limits and verifying the checksum before returning.
+func download(ctx context.Context, client *http.Client, e Entry, path string, maxBytes int64, idle time.Duration) error {
+	reqCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, e.URL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("bundle: download %s/%s: %w", e.Tool, e.Method, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("bundle: download %s/%s: HTTP %s", e.Tool, e.Method, resp.Status)
+	}
+	if resp.ContentLength > maxBytes {
+		return fmt.Errorf("bundle: download exceeds %d-byte limit", maxBytes)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- path is a checksum-derived child of the newly created bundle directory.
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	var stalled atomic.Bool
+	timer := time.AfterFunc(idle, func() {
+		stalled.Store(true)
+		cancel()
+	})
+	n, copyErr := io.Copy(f, io.LimitReader(&idleReader{r: resp.Body, timer: timer, idle: idle}, maxBytes+1))
+	timer.Stop()
+	closeErr := f.Close()
+	if copyErr != nil {
+		if stalled.Load() {
+			return fmt.Errorf("bundle: download %s/%s: transfer stalled for more than %s without data", e.Tool, e.Method, idle)
+		}
+		return fmt.Errorf("bundle: download %s/%s: %w", e.Tool, e.Method, copyErr)
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if n > maxBytes {
+		return fmt.Errorf("bundle: download exceeds %d-byte limit", maxBytes)
+	}
+	if err := verify(path, e.Checksum); err != nil {
+		return fmt.Errorf("bundle: downloaded %s/%s: %w", e.Tool, e.Method, err)
+	}
+	return nil
+}
 
 // Entry binds a locked artifact URL to the content-addressed payload carrying
 // its locked SHA-256 identity. The lock remains the authority for all metadata.
@@ -221,7 +337,9 @@ func ExportContext(ctx context.Context, root string, doc plan.LockDocument) erro
 	if err := os.Mkdir(payloadDir, 0o700); err != nil {
 		return err
 	}
-	client := &http.Client{}
+	headerTimeout, idleTimeout := downloadTimeouts()
+	client := newDownloadClient(headerTimeout)
+	defer client.CloseIdleConnections()
 	maxBytes := int64(4 << 30)
 	if raw := os.Getenv("DEPENGINE_DOWNLOAD_MAX_BYTES"); raw != "" {
 		if n, parseErr := strconv.ParseInt(raw, 10, 64); parseErr == nil && n > 0 {
@@ -234,44 +352,8 @@ func ExportContext(ctx context.Context, root string, doc plan.LockDocument) erro
 			continue
 		}
 		path := filepath.Join(root, filepath.FromSlash(e.Payload))
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.URL, nil)
-		if err != nil {
+		if err := download(ctx, client, e, path, maxBytes, idleTimeout); err != nil {
 			return err
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return fmt.Errorf("bundle: download %s/%s: %w", e.Tool, e.Method, err)
-		}
-		if resp.StatusCode != http.StatusOK {
-			_ = resp.Body.Close()
-			return fmt.Errorf("bundle: download %s/%s: HTTP %s", e.Tool, e.Method, resp.Status)
-		}
-		if resp.ContentLength > maxBytes {
-			_ = resp.Body.Close()
-			return fmt.Errorf("bundle: download exceeds %d-byte limit", maxBytes)
-		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- path is a checksum-derived child of the newly created bundle directory.
-		if err != nil {
-			_ = resp.Body.Close()
-			return err
-		}
-		n, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxBytes+1))
-		closeBodyErr := resp.Body.Close()
-		closeFileErr := f.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		if closeBodyErr != nil {
-			return closeBodyErr
-		}
-		if closeFileErr != nil {
-			return closeFileErr
-		}
-		if n > maxBytes {
-			return fmt.Errorf("bundle: download exceeds %d-byte limit", maxBytes)
-		}
-		if err := verify(path, e.Checksum); err != nil {
-			return fmt.Errorf("bundle: downloaded %s/%s: %w", e.Tool, e.Method, err)
 		}
 		writtenPayloads[e.Payload] = struct{}{}
 	}
