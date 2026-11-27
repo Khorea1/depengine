@@ -486,14 +486,15 @@ The complete matrix, scenarios and corresponding planned tests live in
   do not store independent project claims.
 - **Global mutex as a complete ownership solution**: serializes unrelated
   work without proving physical resource compatibility. The interim
-  per-user `host.mutations.lock` now serializes cooperating mutating CLI
-  operations across different state roots in the same private temp/cache
-  namespace, followed by the original state-root lock. This prevents one
-  class of process interleaving, but it does not coordinate other users,
-  external package managers, or library callers, authorize claims, or
-  satisfy this ADR's admission protocol.
-  Its throughput cost must be revisited when narrower validated writesets
-  become available.
+  `host.mutations.lock` now serializes cooperating mutating CLI operations
+  across different state roots and different `TMPDIR` values in the same
+  per-user configuration namespace, then the legacy temp-root lock, then the
+  original state-root lock. This prevents one class of process interleaving,
+  but it does not coordinate different configuration namespaces, legacy
+  clients with a different temp directory, other users, external package
+  managers, or library callers, authorize claims, or satisfy this ADR's
+  admission protocol. Its throughput cost must be revisited when narrower
+  validated writesets become available.
 - **Immediately extend every `AdapterV2` implementation**: a breaking contract
   migration without a validated effects vocabulary. Prototype an isolated
   internal effects planner/registry; revise the public adapter contract only
