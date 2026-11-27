@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
++- Report a durable unresolved installer entry in `depengine why` (and `why
+  --all`) instead of presenting candidates as runnable: every candidate is
+  now `failed` with reason `install_attempt_unresolved`, and the detail names
+  the blocked method, start time and the `forget` release. Install refuses
+  before candidate evaluation, so the old explanation contradicted the command
+  it was explaining.
 +- Persist the ordinary installer-entry boundary before the first before-install
   hook that will run, not only before the adapter. A hook is arbitrary code, so
   a failed install or hook now leaves an unresolved attempt that blocks retry

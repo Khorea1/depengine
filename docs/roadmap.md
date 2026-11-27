@@ -1,5 +1,15 @@
 # Roadmap
 
+**`why` mirrors the installer-entry block, delivery 037 (2026-11-26):** `why`
+is the inspection command, but it still reported candidates as
+`would_install` while a durable installer entry made `install` refuse before
+candidate evaluation. Both `why` and `why --all` now report every candidate as
+`failed` with `install_attempt_unresolved`, naming the blocked method, start
+time and the `forget` release. A hermetic app regression covers the JSON
+contract (no selected candidate, stable reason code, release command). The
+freeze and ADR-010 gate stay; native/Windows/Arch/Termux evidence and Gate D
+remain open.
+
 **Before-hook install boundary, delivery 036 (2026-11-26):** 021 recorded that
 the durable installer-entry marker covered the ordinary adapter entry, while
 pre-hooks still required their own gate, and 035 showed what an unknown-effect
