@@ -6,7 +6,8 @@ Date: 2026-11-26
 
 Code baseline: `4e1a107` (delivery 035)
 
-Evidence: [real CLI probe, 11/11 checks](prehook-install-boundary-036/README.md)
+Evidence: [real CLI probe, 11/11 checks](prehook-install-boundary-036/README.md) and
+[real npm probe, 12/12 checks](prehook-real-manager-036/README.md)
 
 ## Why this exists
 
@@ -62,13 +63,19 @@ before-hook too — more unknown effects behind a "recoverable failure".
   exits 3 without re-running the hook, and `forget` plus a new install re-runs
   it exactly once more. npm mutating subcommands were shadowed and never
   attempted.
+- Real npm probe (12/12): a **successful** hook followed by a real npm install
+  whose postinstall appends an external effect and exits 42 leaves exactly one
+  attempt and no tracked tool. The retry exits 3 without re-running the hook or
+  npm install; `forget` then authorizes one more run of each. This is the
+  interaction between the hook boundary and the adapter boundary exercised by
+  a real manager.
 - `go test ./...` passed before the docs were written; `go vet ./...` and
   `gofmt` are clean.
 
 ## What this does not establish
 
-- No real package manager performed an installation in the 036 probe; the hook
-  fails before adapter entry. The real-manager form remains a release gate.
+- The real-manager form is covered only by npm 9.2.0 with a locally packed
+  fixture; no native manager, Arch, Termux or Windows.
 - Before-upgrade hooks are covered only for candidates without a preparation
   journal. A candidate that also materializes sources keeps the preparation
   journal, and its before-hook is not separately marked.
