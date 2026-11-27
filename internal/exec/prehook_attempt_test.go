@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/run"
 	depstate "github.com/Khorea1/depengine/internal/state"
@@ -111,6 +112,63 @@ func TestPreinstallHookSuccessReleasesAttempt(t *testing.T) {
 	}
 	if _, tracked := persisted.Tools["demo"]; !tracked {
 		t.Fatalf("committed install was not tracked: %+v", persisted.Tools)
+	}
+}
+
+// The upgrade command reaches the replacement path, not the ordinary install
+// loop. An unresolved installer entry must block that path too, or `audit`
+// would say "do not retry" while `upgrade` mutated the host anyway.
+func TestResolvedUpgradeRefusesUnresolvedInstallAttempt(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	locked, err := depstate.LoadLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked.State().Tools["demo"] = depstate.ToolState{
+		Method: "npm", MethodKind: "npm", Version: "1.0.0", RootRequested: true,
+		Config: map[string]any{"pkg": "demo", "version": "1.0.0"},
+	}
+	if locked.State().InstallAttempts == nil {
+		locked.State().InstallAttempts = map[string]depstate.InstallAttempt{}
+	}
+	locked.State().InstallAttempts["demo"] = depstate.InstallAttempt{
+		Method: "npm", MethodKind: "npm", StartedAt: "2026-11-26T00:00:00Z",
+	}
+	if err := locked.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := locked.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := &config.Tool{Name: "demo", Methods: []*config.MethodCandidate{
+		{Kind: "npm", Config: map[string]any{"pkg": "demo", "version": "2.0.0"}},
+	}}
+	schema := &config.Schema{Tools: map[string]*config.Tool{"demo": tool}}
+	resolved := plan.New("demo", "npm", true)
+	resolved.Identity.Package = "demo"
+	resolved.Identity.Version = "2.0.0"
+	adapter := &testMockAdapter{kindValue: "npm"}
+	ex := New()
+	WithRunner(&run.FakeRunner{})(ex)
+	WithAdapters(adapter)(ex)
+	WithFacts(&platform.Facts{OS: "linux", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
+	WithSchemaInfo(filepath.Join(t.TempDir(), "schema.toml"), time.Now())(ex)
+	previous := locked.State().Tools["demo"]
+
+	_, err = ex.ExecuteResolvedUpgradeCandidate(context.Background(), schema, "linux", tool, tool.Methods[0], &resolved, previous)
+	if err == nil || !strings.Contains(err.Error(), "unresolved install attempt") {
+		t.Fatalf("upgrade error = %v, want the unresolved-attempt refusal", err)
+	}
+	persisted, loadErr := depstate.Load()
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
+	if got := persisted.Tools["demo"].Version; got != "1.0.0" {
+		t.Fatalf("tracked version = %q, want the untouched 1.0.0", got)
+	}
+	if _, pending := persisted.InstallAttempts["demo"]; !pending {
+		t.Fatal("refused upgrade dropped the unresolved attempt without an explicit forget")
 	}
 }
 
