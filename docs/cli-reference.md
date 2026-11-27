@@ -971,11 +971,14 @@ only when the behavior does not apply, and the exceptions are deliberate:
 
 ## Exit codes
 
+Wrong argument counts print `error:`, the command's usage line and its
+examples, then exit `2`.
+
 | Code | Meaning |
 |------|---------|
 | `0` | Success |
 | `1` | Tool failure / strict mode warnings |
-| `2` | Schema error (invalid TOML, validation) |
+| `2` | Usage or schema error (wrong argument count, invalid TOML, validation) |
 | `3` | Runtime error (subprocess, filesystem, or other infrastructure failure) |
 
 See [troubleshooting](troubleshooting.md) for the cause, fix, and diagnostic

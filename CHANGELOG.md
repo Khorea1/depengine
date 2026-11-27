@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
++- Argument-count mistakes (for example `depengine import` or `depengine why
++  fd extra`) now print `error:`, the command's usage line and its examples,
++  then exit 2 instead of leaking Cobra's bare message and exit 1. Runtime
++  failures keep their existing codes.
 +- `depengine init` without `--add` now writes an empty `[tools]` table with
 +  commented examples instead of fictional `tool1`/`tool2` entries. The
 +  confirmation says no tools are declared yet and points at editing `[tools]`
