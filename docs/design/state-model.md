@@ -85,6 +85,19 @@ restart in `PostHookRunning` blocks rather than replaying an arbitrary hook
 whose outcome is unknown. A post-hook error leaves the new
 installation committed and does not trigger compensating removal.
 
+Ordinary state-tracked installs (no preparation journal) persist an
+installer-entry boundary in `install_attempts` before the first before-install
+hook that can run, and before the adapter when no hook ran. A hook is arbitrary
+code, so its effects are unknown even when it succeeds. The boundary is
+released only by a committed install recorded in the same atomic save or by an
+explicit `forget`; a retry, or another method candidate, cannot silently re-run
+the hook or the installer. Once a before-hook has run, a later failure in that
+candidate, including a failed prerequisite, is terminal for the tool instead of
+a fallback. Before-upgrade hooks and installed-upgrade transitions keep their
+replacement WAL, source/preparation transactions keep their preparation
+journal, and candidates with before-hooks are excluded from native batching;
+those boundaries are documented in `ADR-002` and the replacement section below.
+
 Library callers that leave `schemaPath` empty use the existing best-effort preparation branch instead: it does not persist the durable WAL and provides no restart recovery for those preparations. These state-tracking and recovery guarantees do not apply to that untracked branch.
 
 The failure domain of a failed tool is its transitive dependent closure, not its prerequisite closure: declared and lazy prerequisites propagate failure to dependents, and the failed tool's descendants are blocked. Independent siblings and unrelated branches continue; failure is not a global abort. In state-tracked execution, a recovered, proven commit may satisfy a dependency without replaying its host operations. Caller cancellation stops new host mutations, but does not cancel persistence of the final completed state and journal needed to record already-completed work. This final persistence retains the existing blocking lock-acquisition behavior and may wait indefinitely for the state lock; it is not abandoned merely because the request context was canceled.
