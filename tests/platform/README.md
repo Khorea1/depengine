@@ -26,6 +26,12 @@ The harness isolates depengine config and state through temporary
 still happen on the runner or VM itself, so this suite is intended for
 disposable environments.
 
+The integration Docker Compose suite runs the same harness against real Fedora
+dnf5 and Alpine apk through its `fedora-native` and `alpine-native` services.
+Those services copy the fixture to `/tmp/schema.toml` first because install
+writes `depengine.lock` beside the schema, and the mounted repository is
+read-only.
+
 `native-failure.sh` complements the success lifecycle with a package name
 reserved for the test suite. It attempts installation through the real native selection path, then proves
 that live observation remains absent and no removable tracked state was

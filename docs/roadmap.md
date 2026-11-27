@@ -1,5 +1,15 @@
 # Roadmap
 
+**Real dnf and apk lifecycles, delivery 040 (2026-11-27):** The native
+lifecycle harness now runs against real Fedora dnf5 5.4.3.0 and Alpine apk
+3.0.6 in the integration compose suite (`fedora-native`, `alpine-native`), not
+only as a dry-run. Each container validates the fixture, installs `tree`
+through depengine, verifies it with `--live`, reads `status`, reinstalls
+idempotently, removes it, and confirms depengine observes it absent afterwards;
+both services exit 0. Limits: one package, root, clean container, and no
+pin/source/`when`/batch/cross-state scenario; Windows/Termux remain unverified.
+Freeze and ADR-010 gate remain.
+
 **Real apt lifecycle on Debian, delivery 039 (2026-11-26):** The same
 lifecycle from 038 repeated with real apt/dpkg in a disposable bookworm
 container: clan detection, index sync, install, dpkg inventory, `status`,

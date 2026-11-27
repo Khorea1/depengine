@@ -1,0 +1,7 @@
+schema_version = 1
+
+[tools.depengine-fedora-native]
+method_only = ["native"]
+
+[tools.depengine-fedora-native.native]
+pkg = "tree"
