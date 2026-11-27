@@ -76,9 +76,10 @@ before-hook too — more unknown effects behind a "recoverable failure".
 
 - The real-manager form is covered only by npm 9.2.0 with a locally packed
   fixture; no native manager, Arch, Termux or Windows.
-- Before-upgrade hooks are covered only for candidates without a preparation
-  journal. A candidate that also materializes sources keeps the preparation
-  journal, and its before-hook is not separately marked.
+- Candidates that materialize sources keep the preparation journal and do not
+  get the separate hook marker. This applies to installs and upgrades; a
+  before-hook on such a candidate is governed only by the journal, so a hook
+  whose effects survive a clean rollback can still be re-run later.
 - The upgrade-hook path is covered by hermetic tests only; no real manager
   performed an upgrade in this delivery.
 - Source/preparation transactions and native batch keep their own boundaries;
