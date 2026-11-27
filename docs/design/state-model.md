@@ -112,18 +112,25 @@ Subprocess failure and incomplete captured output are distinct: a direct process
 
 `install`, `upgrade`, `remove`, `undo` (except `--list`), `forget`, and
 non-dry-run `update` first acquire an owner-only, cross-process
-`host.mutations.lock` in the OS-specific per-user private temp/cache root,
-then the original `state.json.mutations.lock` in the chosen state root.
-The first lock serializes cooperating CLI processes even when their
-`XDG_STATE_HOME` values differ; the second preserves coordination with older
-clients that only use the state-root lock. Both precede actionable state reads
-and schema lockfile transactions. `update` participates because
-refreshing the desired lockfile while `upgrade` executes a physical replacement
-could change the target during reconciliation.
-Both locks remain held through physical operations, final persistence,
-and journal reporting. The lock order is **per-user host → state-root mutation →
+`host.mutations.lock` in the per-user configuration directory
+(`$XDG_CONFIG_HOME/depengine` on Unix, the user config directory on Windows),
+then the legacy `host.mutations.lock` in the OS-specific per-user private
+temp/cache root, then the original `state.json.mutations.lock` in the chosen
+state root. The config-root lock serializes cooperating CLI processes even when
+both `XDG_STATE_HOME` and `TMPDIR` differ, and shares the namespace of the
+durable host registry; the temp-root lock preserves coordination with older
+clients that only use it; the state-root lock preserves coordination with
+clients that only use the state root. All precede actionable state reads and
+schema lockfile transactions. `update` participates because refreshing the
+desired lockfile while `upgrade` executes a physical replacement could change
+the target during reconciliation.
+If the config-root lock cannot be established, the mutation proceeds under the
+temp/state locks and logs a degraded-coordination warning; it does not block an
+operation that previously worked. Both host locks and the state lock remain
+held through physical operations, final persistence, and journal reporting. The
+lock order is **config-root host → temp-root host → state-root mutation →
 lockfile/state**; short-lived state locks and write-ahead recovery still
-apply. Dry runs acquire neither mutation lock.
+apply. Dry runs acquire none of these mutation locks.
 A canceled acquisition fails before touching host state. OS lock release
 after a process crash does not resolve ambiguous WAL outcomes.
 On Unix, lock-file opening refuses symbolic links, multiply linked files and
@@ -152,11 +159,13 @@ subsequent commands. These tests are controlled process simulations, not
 full CLI upgrade integration or recovery proof for ambiguous host effects.
 
 This deliberately coarse guard prevents these CLI writers from interleaving
-against each other within **one per-user temp/cache namespace**, including
-different state roots that share that namespace. It does not establish
-physical resource ownership, validate cross-schema compatibility, coordinate
-different OS users or separate temp/cache namespaces, cover external package
-managers, or protect library callers that invoke executor APIs directly.
+against each other within **one per-user configuration namespace**, and, when
+that namespace is unavailable, within one temp/cache namespace, including
+different state roots that share either. It does not establish physical
+resource ownership, validate cross-schema compatibility, coordinate different
+OS users, separate configuration namespaces, or a legacy temp-only client with
+a different `TMPDIR`, cover external package managers, or protect library
+callers that invoke executor APIs directly.
 It is an interim concurrency safeguard, **not**
 completion of the global claims/admission protocol in ADR-010. Long-running
 installs can delay unrelated mutations; fine-grained concurrency remains open.
@@ -170,7 +179,8 @@ adds a per-user host registry (`$XDG_CONFIG_HOME/depengine/host-roots.json`,
 0600) that each successful state write publishes, keyed by canonical state file path with the
 schema path and every tracked `kind`/`package`. Reading it never creates the
 config directory or any file: only a real publication writes, so dry runs and
-read-only cross-root checks stay side-effect free. Removal refuses when another
+read-only cross-root checks stay side-effect free. A mutating command may create
+the directory earlier for its cross-root host lock. Removal refuses when another
 **live** root still tracks the same declared resource; an entry is trusted only
 after the named state file loads and still contains it. Missing files are
 abandoned entries, and an unreadable registry produces a warning, never a claim
@@ -194,18 +204,21 @@ read as fallback until the new location exists; it is per OS user, matches only 
 (cross-kind overlap stays `unknown`), and assumes the host mutation lock held by
 the CLI. Registry loss removes the refusal but is never proof of safety.
 
-On Unix, the host lock is under `os.TempDir()` (`TMPDIR` when set). Two
-processes with different temporary directories and different state roots can
-therefore mutate concurrently and race registry publication, even when their
-`XDG_CONFIG_HOME` is the same. Use one shared `TMPDIR` and configuration
-directory for cooperating invocations, and do not clean the lock directory
-while they run. This is an operational constraint, not a global ownership
-guarantee. A fixed `/tmp` is not portable to Termux; its
+Delivery 043 makes the config-root lock the first host lock. Two processes with
+different temporary directories and different state roots now serialize when
+they share `XDG_CONFIG_HOME`, so they cannot race registry publication; when the
+configuration namespace is unavailable, coordination degrades to the temp
+namespace with a warning. The legacy temp-root lock is still acquired, so a new
+client waits for an older temp-only client that shares `TMPDIR`. Roots with
+different configuration directories remain invisible to each other, a legacy
+client with a different `TMPDIR` is not serialized, and a global claims protocol
+is still not implemented. Do not clean either lock directory while a mutation
+is active. On Termux, the configuration directory is app-prefixed and writable
+while the usual FHS `/tmp` is not, so the new lock reduces reliance on
+`TMPDIR`; its
 [filesystem layout](https://github.com/termux/termux-packages/wiki/Termux-file-system-layout)
-places temporary files under the app prefix and may restrict root filesystem
-access. Replacing the lock path also cannot serialize already-running older
-clients using a different temporary directory. A safe migration and stable
-namespace across supported environments remain open under `dep-1xv`.
+still requires runtime validation. A portable, mixed-version-safe global
+namespace remains open under `dep-1xv`.
 
 With two separate schemas sharing **one** state root, delivery 023's same-method
 blocker refuses the removal, and schema-scoped `remove --all` stops at that

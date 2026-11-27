@@ -7,8 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/Khorea1/depengine/internal/privatepath"
 )
 
 // The helper uses the test executable as another process, not a second
@@ -53,6 +56,8 @@ func isolateMutationLockTestNamespace(t *testing.T) {
 	t.Helper()
 	t.Setenv("TMPDIR", t.TempDir())       // Unix privatepath.TempRoot
 	t.Setenv("LOCALAPPDATA", t.TempDir()) // Windows privatepath.TempRoot
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("APPDATA", t.TempDir()) // Windows os.UserConfigDir
 }
 
 func TestMutationLockSerializesProcessesAndReleases(t *testing.T) {
@@ -82,6 +87,78 @@ func TestMutationLockSerializesProcessesAndReleases(t *testing.T) {
 		t.Fatal(err)
 	}
 	child("released")
+}
+
+// Different temp directories must not create independent host namespaces when
+// the configuration directory is shared: the config-root lock, not TMPDIR,
+// serializes cooperating processes.
+func TestMutationLockSerializesDistinctTempNamespacesForSameConfig(t *testing.T) {
+	isolateMutationLockTestNamespace(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	t.Setenv("APPDATA", configHome)
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	held, err := LockMutationsContext(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if held != nil {
+			_ = held.Close()
+		}
+	})
+	if held.Warning() != "" {
+		t.Fatalf("shared lock unexpectedly degraded: %s", held.Warning())
+	}
+	if fi, err := os.Stat(filepath.Join(configHome, "depengine", "host.mutations.lock")); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("config-root host lock missing: %v, %v", fi, err)
+	}
+
+	child := func(mode string) {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestMutationLockChild$") // #nosec G204,G702 -- fixed test helper entry point.
+		cmd.Env = append(os.Environ(),
+			"TMPDIR="+t.TempDir(),
+			"XDG_STATE_HOME="+t.TempDir(),
+			"DEPENGINE_MUTATION_LOCK_CHILD="+mode)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("different-temp child %q: %v\n%s", mode, err, output)
+		}
+	}
+	child("blocked")
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	held = nil
+	child("released")
+}
+
+// A missing or unusable configuration directory must not break mutations that
+// previously worked in the temp namespace; it must be reported as degraded.
+func TestMutationLockWarnsWhenConfigNamespaceIsUnusable(t *testing.T) {
+	isolateMutationLockTestNamespace(t)
+	file := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", file)
+	t.Setenv("APPDATA", file)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	lock, err := LockMutationsContext(context.Background())
+	if err != nil {
+		t.Fatalf("mutation lock should still work without the config namespace: %v", err)
+	}
+	defer func() { _ = lock.Close() }()
+	if !strings.Contains(lock.Warning(), "config-root host mutation lock unavailable") {
+		t.Fatalf("warning = %q, want degraded config-root coordination", lock.Warning())
+	}
 }
 
 // Different XDG state roots do not mean different host package inventories.
@@ -128,6 +205,45 @@ func TestMutationLockSerializesDistinctStateRootsForSameUser(t *testing.T) {
 	}
 	held = nil
 	child("released")
+}
+
+// A client that predates the config-root lock holds only the temp-root lock.
+// New clients must still wait for it when they share TMPDIR, then proceed.
+func TestMutationLockWaitsForLegacyTempOnlyClient(t *testing.T) {
+	isolateMutationLockTestNamespace(t)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root, err := privatepath.TempRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := lockFilePathContext(context.Background(), filepath.Join(root, "host.mutations.lock"), exclusiveLockMode, "legacy temp-only client")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	short, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	blocked, err := LockMutationsContext(short)
+	if blocked != nil {
+		_ = blocked.Close()
+		t.Fatal("new lock bypassed a legacy temp-only client")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting for legacy client: got %v, want deadline exceeded", err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	lock, err := LockMutationsContext(ctx)
+	if err != nil {
+		t.Fatalf("lock after legacy client released: %v", err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A failed acquisition of the legacy state-root lock must not strand the

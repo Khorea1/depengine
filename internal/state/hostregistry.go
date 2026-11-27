@@ -29,16 +29,28 @@ const (
 	hostRegistryDirName = "depengine"
 )
 
-// hostRegistryPath returns the durable per-user registry location. It lives in
-// the user configuration directory rather than the state root so independent
-// XDG_STATE_HOME roots that share a package-manager prefix still see it, and
-// rather than the temp directory so a reboot does not erase live claims.
-func hostRegistryPath() (string, error) {
+// hostConfigDir returns the per-user directory shared by the durable host
+// registry and the cross-root host mutation lock. Independent XDG_STATE_HOME
+// roots that share it can see each other's claims; the temp directory would
+// not survive a reboot, and the state root is per-root by design.
+func hostConfigDir() (string, error) {
 	configDir, err := os.UserConfigDir()
-	if err != nil || configDir == "" {
+	if err != nil {
 		return "", fmt.Errorf("resolve per-user config directory: %w", err)
 	}
-	return filepath.Join(configDir, hostRegistryDirName, hostRegistryFile), nil
+	if configDir == "" {
+		return "", fmt.Errorf("resolve per-user config directory: empty path")
+	}
+	return filepath.Join(configDir, hostRegistryDirName), nil
+}
+
+// hostRegistryPath returns the durable per-user registry location.
+func hostRegistryPath() (string, error) {
+	dir, err := hostConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, hostRegistryFile), nil
 }
 
 // ensureHostRegistryDir creates the registry directory for a write. Reads must

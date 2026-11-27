@@ -17,6 +17,7 @@ func TestMain(m *testing.M) {
 		_ = os.Setenv("TMPDIR", temp)
 		_ = os.Setenv("DEPENGINE_TEST_TMPDIR", temp)
 		_ = os.Setenv("XDG_CONFIG_HOME", filepath.Join(temp, "config"))
+		_ = os.Setenv("APPDATA", filepath.Join(temp, "config")) // Windows os.UserConfigDir
 	}
 	code := m.Run()
 	if temp != "" {

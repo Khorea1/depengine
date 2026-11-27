@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
++- Take a cross-root `host.mutations.lock` in the per-user configuration
+  directory before the legacy temp-root lock. Two CLI processes with different
+  `TMPDIR` values and different state roots now serialize their registry
+  reads and publications instead of racing, while the legacy temp lock keeps
+  coordination with older clients that share `TMPDIR`. An unavailable config
+  namespace degrades to the temp/state locks with a warning rather than
+  blocking mutations.
 +- Report a dpkg package that is present but not fully installed
   (`half-configured`, `unpacked`, `half-installed`, pending triggers, or
   requiring reinstallation) with its dpkg status and a repair path

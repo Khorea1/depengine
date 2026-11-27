@@ -26,11 +26,16 @@ declaration defect as `invalid_declaration`. Hermetic regressions cover both
 transports and every refusal shape; see [research 041](research/2026-11-27-pinned-archive-provenance-041.md).
 This does not verify extracted bytes, unpinned recipes, or cross-root ownership.
 
-**Host lock namespace limitation (`dep-1xv`):** Unix host mutation locks use
-`TMPDIR`, so processes with distinct temporary and state roots can bypass each
-other. Use a shared temporary directory and config root for cooperating runs.
-A portable, mixed-version-safe replacement remains unresolved; in particular,
-Termux does not provide the usual writable FHS `/tmp`. See the
+**Cross-root host lock, delivery 043 (2026-11-27):** Mutating CLI commands now
+acquire `host.mutations.lock` in the per-user config directory before the
+legacy temp-root lock, so roots with different `TMPDIR` values and different
+state roots serialize and cannot race registry publication. The legacy temp
+lock is retained, so a new client still waits for an older temp-only client
+that shares `TMPDIR`; when the config namespace is unavailable, coordination
+degrades to the temp/state namespaces with a logged warning instead of
+failing. Remaining `dep-1xv` scope: different config namespaces, a legacy
+client with a different `TMPDIR`, a global claims protocol, and Termux/Windows
+runtime validation. See the
 [state model](design/state-model.md#cross-state-coordination-is-best-effort-not-ownership).
 
 **Real dnf and apk lifecycles, delivery 040 (2026-11-27):** The native
