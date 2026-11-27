@@ -1,5 +1,26 @@
 # Roadmap
 
+**Real apt lifecycle on Debian, delivery 039 (2026-11-26):** The same
+lifecycle from 038 repeated with real apt/dpkg in a disposable bookworm
+container: clan detection, index sync, install, dpkg inventory, `status`,
+`audit`, idempotent re-install, removal and the ineligible-package skip all
+passed (12/12), with state tracking and releasing the real host. Limits: one
+package, root, clean database, and no pin/source/`when`/batch/cross-state
+scenario; Fedora/Alpine/Windows/Termux remain unverified. Freeze and ADR-010
+gate remain.
+
+**Real pacman lifecycle on Arch, delivery 038 (2026-11-26):** The native
+release gate had only controlled-adapter evidence. A
+[disposable Arch container probe](research/2026-11-26-native-arch-038.md)
+exercised real pacman: clan detection, `why`, install, inventory, `status`,
+`audit`, idempotent re-install and removal all passed (12/12), with state
+matching pacman after install and removal. A declared package absent from the
+repository is a documented skip (exit 0, no track, reason shown), not a
+fabricated success; changing that would be a contract decision, not a fix.
+Limits: one package, one manager, root, no pin/source/`when`/batch/cross-state
+scenario, and no Debian/Windows/Termux run. Feature freeze and ADR-010 gate
+remain.
+
 **`why` mirrors the installer-entry block, delivery 037 (2026-11-26):** `why`
 is the inspection command, but it still reported candidates as
 `would_install` while a durable installer entry made `install` refuse before

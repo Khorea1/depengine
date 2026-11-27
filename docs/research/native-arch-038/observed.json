@@ -1,0 +1,30 @@
+{
+  "checks": {
+    "audit exited 0": true,
+    "binary is on PATH": true,
+    "missing package left no tracked or pending install": true,
+    "missing package was skipped": true,
+    "pacman no longer reports the package": true,
+    "pacman reports the package": true,
+    "real install exited 0": true,
+    "real remove exited 0": true,
+    "repository sync succeeded": true,
+    "second install is idempotent": true,
+    "state has no tracked tool after remove": true,
+    "status exited 0": true
+  },
+  "limits": [
+    "one Arch container, one small package, root inside the container",
+    "no cross-state, version-pin, or source-backed native scenarios"
+  ],
+  "scope": "real pacman 7.x in a disposable Arch container; only the container is mutated",
+  "summary": {
+    "passed": 12,
+    "total": 12
+  },
+  "transcript": {
+    "exit": 0,
+    "stderr": "depengine install\n  schema  /project/ok/schema.toml\n  target  arch (arch) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n  \u2713 tree: installed via pacman\n1 installed (938ms)\n\nShare schema.toml in git so others can reproduce your declared tool set:\n  git add schema.toml depengine.lock && git commit\n\nNext: run 'depengine update' to pin exact identities in depengine.lock\ndepengine install\n  schema  /project/ok/schema.toml\n  target  arch (arch) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n  \u2713 tree: already installed (pacman)\n1 already (10ms)\n  INFO   removed tool=tree method=native\nerror: package 'tree' was not found\ndepengine install\n  schema  /project/missing/schema.toml\n  target  arch (arch) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n  \u2013 missing: skipped (native: package not found in repo/index)\n1 skipped (319ms)\n",
+    "stdout": "=== sync repositories\nSYNC_EXIT=0\n=== pacman version\n\n=== why before install\n{\n  \"version\": 1,\n  \"command\": \"why\",\n  \"data\": {\n    \"tool\": \"tree\",\n    \"field_provenance\": [\n      {\n        \"field\": \"Methods\",\n        \"origin\": \"schema\",\n        \"effective\": \"[1 methods]\",\n        \"layers\": {\n          \"schema\": \"[1 methods]\"\n        }\n      }\n    ],\n    \"catalog_update\": {\n      \"affects_tool\": false\n    },\n    \"candidates\": [\n      {\n        \"kind\": \"native\",\n        \"candidate\": 0,\n        \"candidate_known\": true,\n        \"status\": \"would_install\",\n        \"intent\": {\n          \"pkg\": \"tree\"\n        },\n        \"plan_intent\": {\n          \"plan_version\": 1,\n          \"\n=== install tree (real pacman)\nINSTALL_EXIT=0\n=== pacman inventory\ntree 2.3.2-1\nPACMAN_Q_EXIT=0\n=== tree binary\n/usr/sbin/tree\n=== status\n{\n  \"version\": 1,\n  \"command\": \"status\",\n  \"data\": [\n    {\n      \"name\": \"tree\",\n      \"status\": \"installed\",\n      \"method\": \"native\",\n      \"updated\": \"2026-11-27T02:27:57Z\",\n      \"verification\": {\n        \"state\": \"satisfied\",\n        \"observed\": {\n          \"package\": \"tree\"\n        },\n        \"known_fields\": [\n          \"package\"\n        ]\n      }\n    }\n  ]\n}\nSTATUS_EXIT=0\n=== audit\n{\n  \"version\": 1,\n  \"command\": \"audit\",\n  \"data\": {\n    \"schema\": \"/project/ok/schema.toml\",\n    \"lock_path\": \"/project/ok/depengine.lock\",\n    \"lock_version\": 1,\n    \"findings\": [],\n    \"summary\": {\n      \"errors\": 0,\n      \"warnings\": 0,\n      \"info\": 0\n    }\n  }\n}\nAUDIT_EXIT=0\n=== install again (idempotent)\nREINSTALL_EXIT=0\n=== remove tree (real pacman)\nREMOVE_EXIT=0\n=== pacman inventory after remove\nPACMAN_Q_AFTER_EXIT=1\n=== tracked state after remove\nSTATE_AFTER_REMOVE=empty\n=== install a package that does not exist\nMISSING_EXIT=0\n=== why for the missing package\n{\n  \"version\": 1,\n  \"command\": \"why\",\n  \"data\": {\n    \"tool\": \"missing\",\n    \"field_provenance\": [\n      {\n        \"field\": \"Methods\",\n        \"origin\": \"schema\",\n        \"effective\": \"[1 methods]\",\n        \"layers\": {\n          \"schema\": \"[1 methods]\"\n        }\n      }\n    ],\n    \"catalog_update\": {\n      \"affects_tool\": false\n    },\n    \"candidates\": [\n      {\n        \"kind\": \"native\",\n        \"candidate\": 0,\n        \"candidate_known\": true,\n        \"status\": \"skip_unavailable\",\n        \"reaso\n=== durable state after missing install\nSTATE_AFTER_MISSING=empty\n"
+  }
+}
