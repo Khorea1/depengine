@@ -2,6 +2,7 @@ package exec
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -44,7 +45,10 @@ func TestTrackedArtifactConflictRequiresComparableArchiveProvenance(t *testing.T
 		}, exists: true, desired: archiveChecksumNew, want: false},
 		{name: "record without a comparable checksum", tracked: depstate.ToolState{
 			Method: "http", MethodKind: "http", OwnsArchivePayload: true, Config: map[string]any{},
-		}, exists: true, desired: archiveChecksumNew, want: false},
+		}, exists: true, desired: archiveChecksumNew, want: true},
+		{name: "auto checksum is not historical provenance", tracked: depstate.ToolState{
+			Method: "http", MethodKind: "http", OwnsArchivePayload: true, Config: map[string]any{"checksum": "sha256:auto"},
+		}, exists: true, desired: archiveChecksumNew, want: true},
 		{name: "external observation carries no provenance", tracked: depstate.ToolState{
 			Method: "http", MethodKind: "http", OwnsArchivePayload: true, ObservedOnly: true,
 			Config: map[string]any{"checksum": archiveChecksumOld},
@@ -61,8 +65,8 @@ func TestTrackedArtifactConflictRequiresComparableArchiveProvenance(t *testing.T
 			if got := detail != ""; got != tt.want {
 				t.Fatalf("conflict = %q, want reported=%v", detail, tt.want)
 			}
-			if tt.want && (!strings.Contains(detail, archiveChecksumOld) || !strings.Contains(detail, archiveChecksumNew)) {
-				t.Fatalf("diagnostic does not name both artifacts: %q", detail)
+			if tt.want && !strings.Contains(detail, archiveChecksumNew) {
+				t.Fatalf("diagnostic does not name selected artifact: %q", detail)
 			}
 		})
 	}
@@ -172,6 +176,141 @@ func TestSatisfiedArchiveCannotBeRelabeledAsAnotherArtifact(t *testing.T) {
 	}
 	if checksum, _ := persisted.Tools["probe"].Config["checksum"].(string); checksum != archiveChecksumOld {
 		t.Fatalf("tracked artifact was relabeled: %#v", persisted.Tools["probe"].Config)
+	}
+}
+
+func TestSatisfiedArchiveWithoutKnownChecksumCannotBeRelabeled(t *testing.T) {
+	for _, checksum := range []string{"", "sha256:auto"} {
+		t.Run(checksum, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			seedTrackedArchive(t, checksum)
+			adapter := &pinnedArchiveAdapter{
+				testMockAdapter: &testMockAdapter{
+					kindValue: "http",
+					stateful:  true,
+					installed: map[string]bool{"probe": true},
+					installFunc: func(string) error {
+						t.Fatal("unverified archive must not be installed over")
+						return nil
+					},
+				},
+				checksum: archiveChecksumNew,
+			}
+			ex := preferenceGuardExecutor(adapter)
+			report, err := ex.Execute(context.Background(), preferenceGuardSchema(&config.MethodCandidate{
+				Kind:   "http",
+				Config: map[string]any{"url": "https://example.test/tool.tar.gz", "checksum": archiveChecksumNew},
+			}), "linux")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.Tools) != 1 || report.Tools[0].Status != StatusFailed || !strings.Contains(report.Tools[0].Error, archiveChecksumNew) {
+				t.Fatalf("report = %+v", report.Tools)
+			}
+			persisted, err := depstate.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := persisted.Tools["probe"].Config["checksum"].(string); got != checksum {
+				t.Fatalf("tracked checksum = %q, want %q", got, checksum)
+			}
+		})
+	}
+}
+
+func TestWhyExplainsArchiveProvenanceConflict(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		checksum string
+		conflict bool
+	}{
+		{name: "missing checksum", conflict: true},
+		{name: "unresolved checksum", checksum: "sha256:auto", conflict: true},
+		{name: "different checksum", checksum: archiveChecksumOld, conflict: true},
+		{name: "same checksum", checksum: archiveChecksumNew},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			adapter := &pinnedArchiveAdapter{
+				testMockAdapter: &testMockAdapter{kindValue: "http", stateful: true, installed: map[string]bool{"probe": true}},
+				checksum:        archiveChecksumNew,
+			}
+			ex := preferenceGuardExecutor(adapter)
+			method := &config.MethodCandidate{Kind: "http", Config: map[string]any{"url": "https://example.test/tool.tar.gz", "checksum": archiveChecksumNew}}
+			tool := &config.Tool{Name: "probe", Methods: []*config.MethodCandidate{method}}
+			if tc.conflict {
+				tool.Methods = append(tool.Methods, &config.MethodCandidate{Kind: "http", Config: map[string]any{"url": "https://example.test/other.tar.gz"}})
+			}
+			tracked := map[string]depstate.ToolState{"probe": {
+				Method: "http", MethodKind: "http", OwnsArchivePayload: true,
+				Config: map[string]any{"checksum": tc.checksum},
+			}}
+			attempts := ex.ExplainToolWithTrackedTools(context.Background(), tool, "linux", tracked)
+			if tc.conflict {
+				if len(attempts) != 2 || attempts[0].Status != "failed" || attempts[0].ReasonCode != ReasonArtifactProvenance || !strings.Contains(attempts[0].Error, archiveChecksumNew) || attempts[1].ReasonCode != ReasonBlockedByTerminal {
+					t.Fatalf("conflict = %+v", attempts)
+				}
+			} else if len(attempts) != 1 || attempts[0].Status != "already_installed" {
+				t.Fatalf("matching archive = %+v", attempts[0])
+			}
+		})
+	}
+}
+
+func TestExternalPinnedArchiveTypedEntrypointsRefused(t *testing.T) {
+	method := &config.MethodCandidate{Kind: "http", Config: map[string]any{"entrypoints": map[string]string{"probe": "bin/probe"}}}
+	resolved := plan.New("probe", "http", false)
+	resolved.Artifacts = []plan.Artifact{{URL: "https://example.test/probe.tar.gz", Checksum: archiveChecksumNew}}
+	if got := trackedArtifactConflictMessage("probe", method, &resolved, nil); got == "" {
+		t.Fatal("typed entrypoints bypassed external archive provenance guard")
+	}
+}
+
+func TestExternalPinnedArchiveIsNotAdopted(t *testing.T) {
+	for _, tracked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tracked=%t", tracked), func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			if tracked {
+				locked, err := depstate.LoadLocked()
+				if err != nil {
+					t.Fatal(err)
+				}
+				locked.State().Tools["probe"] = depstate.ToolState{Method: "http", MethodKind: "http", ObservedOnly: true, Config: map[string]any{"checksum": archiveChecksumOld}}
+				if err := locked.Save(); err != nil {
+					t.Fatal(err)
+				}
+				if err := locked.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			adapter := &pinnedArchiveAdapter{
+				testMockAdapter: &testMockAdapter{kindValue: "http", stateful: true, installed: map[string]bool{"probe": true}},
+				checksum:        archiveChecksumNew,
+			}
+			ex := preferenceGuardExecutor(adapter)
+			method := &config.MethodCandidate{Kind: "http", Config: map[string]any{
+				"url": "https://example.test/tool.tar.gz", "checksum": archiveChecksumNew,
+				"entrypoints": map[string]any{"probe": "bin/probe"},
+			}}
+			report, err := ex.Execute(context.Background(), preferenceGuardSchema(method), "linux")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.Tools) != 1 || report.Tools[0].Status != StatusFailed {
+				t.Fatalf("report = %+v", report.Tools)
+			}
+			persisted, err := depstate.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, exists := persisted.Tools["probe"]
+			if exists != tracked || (tracked && (!got.ObservedOnly || got.Config["checksum"] != archiveChecksumOld)) {
+				t.Fatalf("external archive state changed: %+v", persisted.Tools)
+			}
+			attempts := ex.ExplainToolWithTrackedTools(context.Background(), &config.Tool{Name: "probe", Methods: []*config.MethodCandidate{method}}, "linux", persisted.Tools)
+			if len(attempts) != 1 || attempts[0].ReasonCode != ReasonArtifactProvenance {
+				t.Fatalf("why = %+v", attempts)
+			}
+		})
 	}
 }
 

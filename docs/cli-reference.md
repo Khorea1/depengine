@@ -813,10 +813,12 @@ stable keys:
 `reason_code` is the machine-readable class of a candidate outcome and is never
 derived from `detail` text: `when_not_matched`, `no_distribution`,
 `capability_mismatch`, `no_adapter`, `adapter_unavailable`, `package_not_found`,
-`host_incompatible`, `plan_resolution_failed`, `specialization_failed`,
-`verify_failed`, `state_unresolved`, `source_resolution_failed`,
-`source_probe_failed`, `blocked_by_terminal_error`, `tracked_method_conflict`,
-`shared_declared_target`, `method_only` and `virtual`.
+`host_incompatible`, `invalid_declaration`, `plan_resolution_failed`,
+`specialization_failed`, `verify_failed`, `state_unresolved`,
+`source_resolution_failed`, `source_probe_failed`,
+`blocked_by_terminal_error`, `tracked_method_conflict`,
+`shared_declared_target`, `artifact_provenance_conflict`, `externally_observed`,
+`install_attempt_unresolved`, `method_only` and `virtual`.
 Secret references are reported as `<secret reference>` and credential-bearing
 values stay redacted.
 

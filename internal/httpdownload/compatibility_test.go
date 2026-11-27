@@ -104,3 +104,31 @@ func TestDownloadCompatibilityUsesResolvedPlanArtifact(t *testing.T) {
 		t.Fatal("resolved .deb artifact was not rejected on Arch")
 	}
 }
+
+func TestPinnedArchiveNeedsEntrypointsBeforeMutation(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		entrypoints any
+		checksum    string
+		wantError   bool
+	}{
+		{name: "missing", checksum: "sha256:1234", wantError: true},
+		{name: "untyped map", checksum: "sha256:1234", entrypoints: map[string]any{"tool": "bin/tool"}},
+		{name: "typed map", checksum: "sha256:1234", entrypoints: map[string]string{"tool": "bin/tool"}},
+		{name: "unpinned"},
+		{name: "unresolved checksum", checksum: "sha256:auto"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			method := &config.MethodCandidate{Config: map[string]any{"entrypoints": tc.entrypoints}}
+			resolved := &plan.ResolvedInstallPlan{Artifacts: []plan.Artifact{{URL: "https://example.test/tool.tar.gz", Checksum: tc.checksum}}}
+			for _, check := range []func(*config.Tool, *config.MethodCandidate, *plan.ResolvedInstallPlan, *platform.Facts, string) error{
+				NewHTTPAdapter().CheckHostCompatibility, NewGitHubAdapter().CheckHostCompatibility,
+			} {
+				err := check(nil, method, resolved, nil, "")
+				if (err != nil) != tc.wantError {
+					t.Fatalf("compatibility error = %v, want error %v", err, tc.wantError)
+				}
+			}
+		})
+	}
+}

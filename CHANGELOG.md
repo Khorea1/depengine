@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
++- Refuse to infer a pinned HTTP/GitHub archive's identity from presence: a
+  tracked archive with a missing or unresolved recorded checksum is no longer
+  relabeled as a newly pinned artifact, an external payload with declared
+  entrypoints is not adopted, and a pinned archive without entrypoints is a
+  terminal declaration error before download with `unknown` observation.
+  `why` reports `artifact_provenance_conflict`, and lock resolution reports
+  `invalid_declaration`, for the same conditions.
 +- Report a durable unresolved installer entry in `depengine why` (and `why
   --all`) instead of presenting candidates as runnable: every candidate is
   now `failed` with reason `install_attempt_unresolved`, and the detail names

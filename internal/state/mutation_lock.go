@@ -21,8 +21,8 @@ func (m *mutationLocks) Close() error {
 	return errors.Join(m.state.Close(), m.host.Close())
 }
 
-// LockMutationsContext serializes depengine CLI mutations across processes
-// sharing the same per-user host namespace, even when XDG_STATE_HOME differs.
+// LockMutationsContext serializes CLI mutations that share the same host lock
+// location, even when XDG_STATE_HOME differs. On Unix this depends on TMPDIR.
 // It also holds the state-root lock for interoperability with older clients.
 // These are serialization guards, not resource ownership or crash recovery.
 // Acquire before any state/lockfile locks, and hold through final persistence.
@@ -33,8 +33,7 @@ func LockMutationsContext(ctx context.Context) (io.Closer, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// TempRoot is a stable, owner-validated per-user location independent of
-	// the state root. Unix uses a UID-named private directory; Windows uses
+	// Unix uses a UID-named private directory under TMPDIR; Windows uses
 	// the user's OS cache/profile directory.
 	root, err := privatepath.TempRoot()
 	if err != nil {

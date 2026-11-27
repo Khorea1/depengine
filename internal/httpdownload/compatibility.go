@@ -6,6 +6,7 @@ import (
 
 	"github.com/Khorea1/depengine/internal/artifact"
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 )
@@ -62,6 +63,17 @@ func checkPortableExecutableHostCompatibility(mc *config.MethodCandidate, intent
 }
 
 func checkDownloadHostCompatibility(mc *config.MethodCandidate, intent *plan.ResolvedInstallPlan, facts *platform.Facts, clan string) error {
+	if intent != nil && len(intent.Artifacts) > 0 {
+		artifact := intent.Artifacts[0]
+		checksum := strings.TrimSpace(artifact.Checksum)
+		if isArchive(fileExtension(artifact.URL)) && checksum != "" && !strings.HasSuffix(strings.ToLower(checksum), ":auto") && len(entrypoints(mc)) == 0 {
+			// A pinned archive without entrypoints can never be verified:
+			// the checksum authenticates the archive, not an extracted file
+			// found at a destination or on PATH. This is a declaration
+			// defect, so it is terminal rather than an unavailable package.
+			return exec.MarkTerminalMethodError(fmt.Errorf("pinned archive requires entrypoints to verify installation; declare entrypoints before installing"))
+		}
+	}
 	if !candidateHasDebArtifact(mc, intent) {
 		return nil
 	}

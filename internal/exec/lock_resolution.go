@@ -77,6 +77,9 @@ func (ex *Executor) resolveCandidateForSelection(ctx context.Context, tool *conf
 		return candidateSelection{intent: intent, adapter: adapter, method: method, status: "failed", reason: ReasonPlanFailed, err: fmt.Errorf("%s: resolver returned no plan", displayKind)}
 	}
 	if err := adapter.CheckHostCompatibility(tool, method, resolved, ex.facts, clan); err != nil {
+		if IsTerminalMethodError(err) {
+			return candidateSelection{intent: intent, resolved: resolved, adapter: adapter, method: method, status: "failed", reason: ReasonInvalidDeclaration, err: err}
+		}
 		return candidateSelection{intent: intent, resolved: resolved, adapter: adapter, method: method, status: "skip_unavailable", reason: ReasonHostIncompatible, err: err}
 	}
 	return candidateSelection{intent: intent, resolved: resolved, adapter: adapter, method: method}

@@ -194,7 +194,7 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 		if blockedByTrackedMethod {
 			attempt.Status = "failed"
 			attempt.ReasonCode = ReasonBlockedByTerminal
-			attempt.Error = "blocked by earlier tracked-method conflict: " + blockedByTerminal
+			attempt.Error = "blocked by earlier terminal conflict: " + blockedByTerminal
 			appendAttempt(attempt, method)
 			continue
 		}
@@ -241,6 +241,15 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 			if detail := trackedMethodConflictMessage(tool.Name, method, tracked); detail != "" {
 				attempt.Status = "failed"
 				attempt.ReasonCode = ReasonTrackedMethodConflict
+				attempt.Error = detail
+				blockedByTerminal = detail
+				blockedByTrackedMethod = true
+				appendAttempt(attempt, method)
+				continue
+			}
+			if detail := trackedArtifactConflictMessage(tool.Name, method, resolvedPlan, trackedTools); detail != "" {
+				attempt.Status = "failed"
+				attempt.ReasonCode = ReasonArtifactProvenance
 				attempt.Error = detail
 				blockedByTerminal = detail
 				blockedByTrackedMethod = true

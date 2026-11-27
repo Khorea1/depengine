@@ -77,8 +77,8 @@ func TestHTTPObservePhysicalFileSlotEvidence(t *testing.T) {
 	// An archive digest does not establish ownership of the extracted file,
 	// even when the extracted file happens to exist at a known location.
 	method.Config["url"] = "https://example.invalid/rust.tar.gz"
-	got = observe()
-	if len(got.Resources) != 0 {
+	got, err := NewHTTPAdapter().Observe(context.Background(), &run.FakeRunner{}, tool, method)
+	if err != nil || got.Presence != plan.PresenceUnknown || len(got.Resources) != 0 {
 		t.Fatalf("archive emitted raw-file resource evidence: %+v", got.Resources)
 	}
 	method.Config["url"] = "https://example.invalid/setup.msi"

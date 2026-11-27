@@ -26,6 +26,12 @@ func isArchive(ext string) bool {
 }
 
 func entrypoints(mc *config.MethodCandidate) map[string]string {
+	if mc == nil {
+		return nil
+	}
+	if typed, ok := mc.Config["entrypoints"].(map[string]string); ok {
+		return typed
+	}
 	raw, _ := mc.Config["entrypoints"].(map[string]any)
 	out := make(map[string]string, len(raw))
 	for name, value := range raw {

@@ -154,17 +154,8 @@ func sharedPackageConflictMessage(toolName string, method *config.MethodCandidat
 	return fmt.Sprintf("%s declares the same %s package %q as tracked installation(s) %s; the physical installation may be shared, so implicit installation, upgrade or replacement is blocked; inspect the existing installation, remove it explicitly with depengine, or drop a redundant tracking record with 'depengine forget' only after resolving which logical tool should keep the package", toolName, kind, pkg, strings.Join(blockers, ", "))
 }
 
-// trackedArtifactConflictMessage rejects relabeling a satisfied installation
-// when the tracked archive provenance and the selected artifact disagree.
-//
-// A present archive payload proves neither which bytes were extracted nor which
-// archive produced them. If the tracked record says depengine installed the
-// archive payload from one pinned checksum and the selected candidate pins a
-// different one, reporting 'already installed' and rewriting state with the new
-// URL/checksum would claim an installation that was never verified. Raw files
-// with a known destination are not affected: their bytes are hashed during
-// observation. Records without depengine archive ownership or without both
-// literal checksums carry no comparable evidence and keep existing behavior.
+// Archive presence cannot verify extracted bytes against a newly pinned artifact.
+// Raw files with known destinations are verified separately during observation.
 func trackedArtifactConflictMessage(toolName string, method *config.MethodCandidate, resolved *plan.ResolvedInstallPlan, tools map[string]depstate.ToolState) string {
 	if method == nil || resolved == nil || len(resolved.Artifacts) == 0 {
 		return ""
@@ -172,15 +163,26 @@ func trackedArtifactConflictMessage(toolName string, method *config.MethodCandid
 	if method.Kind != "http" && method.Kind != "github" {
 		return ""
 	}
+	desired := literalArtifactChecksum(resolved.Artifacts[0].Checksum)
+	if desired == "" {
+		return ""
+	}
 	tracked, ok := tools[toolName]
+	entrypoints, _ := method.Config["entrypoints"].(map[string]any)
+	typedEntrypoints, _ := method.Config["entrypoints"].(map[string]string)
+	if (len(entrypoints) > 0 || len(typedEntrypoints) > 0) && (!ok || tracked.ObservedOnly || !tracked.ArchivePayloadOwned()) {
+		return fmt.Sprintf("%s has an existing archive payload whose origin cannot be verified against the selected checksum %s; inspect and remove the external payload manually before reinstalling, and run 'depengine forget %s' if it is tracked", toolName, desired, toolName)
+	}
 	if !ok || tracked.ObservedOnly || !tracked.ArchivePayloadOwned() {
 		return ""
 	}
-	desired := literalArtifactChecksum(resolved.Artifacts[0].Checksum)
 	trackedChecksum, _ := tracked.Config["checksum"].(string)
 	installed := literalArtifactChecksum(trackedChecksum)
-	if desired == "" || installed == "" || desired == installed {
+	if desired == installed {
 		return ""
+	}
+	if installed == "" {
+		return fmt.Sprintf("%s is tracked as an archive installation without a known artifact checksum, but the selected candidate pins %s; installed archive payload bytes cannot be verified from presence alone, so depengine will not relabel the existing installation as the new artifact; remove it explicitly with 'depengine remove %s' and reinstall, or remove it manually and run 'depengine forget %s'", toolName, desired, toolName, toolName)
 	}
 	return fmt.Sprintf("%s is tracked as installed from artifact checksum %s, but the selected candidate pins %s; installed archive payload bytes cannot be verified from presence alone, so depengine will not relabel the existing installation as the new artifact; remove it explicitly with 'depengine remove %s' and reinstall, or remove it manually and run 'depengine forget %s'", toolName, installed, desired, toolName, toolName)
 }
