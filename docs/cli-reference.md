@@ -371,7 +371,7 @@ Initialize a schema.toml for a new project
 Examples:
 
 ```sh
-  depengine init                          # scaffold with placeholder tools
+  depengine init                          # scaffold an empty schema to edit
   depengine init --add "zsh,bat,nvim"     # non-interactive tool list
   depengine init --add nvim --dry-run     # preview without creating files
   depengine init --from-state             # adopt installed tools from tracked state

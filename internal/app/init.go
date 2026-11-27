@@ -27,9 +27,10 @@ schema_version = 1
 manager = "native"
 
 [tools]
+%s
 # Tools whose package name is the same on every distro:
-simple = [%s]
-
+#   simple = ["zsh", "bat", "nvim"]
+#
 # Tools with custom package names or language ecosystem managers:
 #   fd   = { apt = "fd-find" }
 #   fzf  = { go  = "github.com/junegunn/fzf" }
@@ -52,7 +53,7 @@ func newInitCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: ifPT("Inicializar schema.toml para um projeto", "Initialize a schema.toml for a new project"),
-		Example: `  depengine init                          # scaffold with placeholder tools
+		Example: `  depengine init                          # scaffold an empty schema to edit
   depengine init --add "zsh,bat,nvim"     # non-interactive tool list
   depengine init --add nvim --dry-run     # preview without creating files
   depengine init --from-state             # adopt installed tools from tracked state
@@ -117,7 +118,7 @@ func runInit(cmd *cobra.Command, output, addTools string, interactive, dryRun bo
 		return runInteractiveInit(path, cmd.InOrStdin(), stdout, stderr, dryRun)
 	}
 
-	simpleList := `"tool1", "tool2"`
+	toolsSection := "# No tools declared yet. Add the tools this project needs to [tools].\n"
 	if addTools != "" {
 		names := strings.Split(addTools, ",")
 		var quoted []string
@@ -133,10 +134,10 @@ func runInit(cmd *cobra.Command, output, addTools string, interactive, dryRun bo
 			}
 			quoted = append(quoted, fmt.Sprintf("%q", n))
 		}
-		simpleList = strings.Join(quoted, ", ")
+		toolsSection = fmt.Sprintf("simple = [%s]\n", strings.Join(quoted, ", "))
 	}
 
-	template := fmt.Sprintf(initTemplate, filepath.Base(path), simpleList)
+	template := fmt.Sprintf(initTemplate, filepath.Base(path), toolsSection)
 	if dryRun {
 		_, _ = fmt.Fprintf(stderr, "Preview: %s (not written)\n", path)
 		_, _ = io.WriteString(stdout, template)
@@ -164,9 +165,15 @@ func runInit(cmd *cobra.Command, output, addTools string, interactive, dryRun bo
 	msg := fmt.Sprintf("✓ %s created", path)
 	if addTools != "" {
 		msg += fmt.Sprintf(" with %d tools", len(strings.Split(addTools, ",")))
+	} else {
+		msg += " — no tools declared yet"
 	}
 	_, _ = fmt.Fprintln(stdout, styled(color, ansiGreen, msg))
-	_, _ = fmt.Fprintln(stderr, "Next: run 'depengine validate' to verify, or 'depengine install' to install.")
+	if addTools == "" {
+		_, _ = fmt.Fprintln(stderr, "Next: edit [tools] to declare the tools this project needs, then run 'depengine validate' and 'depengine install --dry-run'.")
+	} else {
+		_, _ = fmt.Fprintln(stderr, "Next: run 'depengine validate' to verify, or 'depengine install --dry-run' to preview the plan.")
+	}
 	_, _ = fmt.Fprintln(stderr, "Share this file with your team: git add schema.toml && git commit")
 	return nil
 }

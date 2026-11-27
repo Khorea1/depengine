@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
++- `depengine init` without `--add` now writes an empty `[tools]` table with
++  commented examples instead of fictional `tool1`/`tool2` entries. The
++  confirmation says no tools are declared yet and points at editing `[tools]`
++  and previewing with `install --dry-run`, so `validate` and a dry run no
++  longer look like success for a scaffold that installs nothing.
 +- Take a cross-root `host.mutations.lock` in the per-user configuration
   directory before the legacy temp-root lock. Two CLI processes with different
   `TMPDIR` values and different state roots now serialize their registry
