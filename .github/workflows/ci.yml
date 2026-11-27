@@ -99,8 +99,9 @@ jobs:
         path: dist/depengine-*
         if-no-files-found: error
 
-  # Multi-distro integration suite (Docker Compose, 4 distros). Docker is
-  # required: if unavailable, the job fails instead of reporting a false green.
+  # Multi-distro integration suite (Docker Compose, 4 distros plus real native
+  # lifecycle coverage for Fedora and Alpine). Docker is required: if
+  # unavailable, the job fails instead of reporting a false green.
   integration:
     runs-on: ubuntu-24.04
 
@@ -117,10 +118,10 @@ jobs:
           exit 1
         fi
 
-    - name: Run docker integration suite (debian, arch, fedora, alpine)
+    - name: Run docker integration suite (debian, arch, fedora, alpine, native lifecycle)
       run: |
         docker compose -f tests/integration/docker-compose.yml build
-        for distro in debian arch fedora alpine; do
+        for distro in debian arch fedora alpine fedora-native alpine-native; do
           docker compose -f tests/integration/docker-compose.yml run --rm "$distro"
         done
 

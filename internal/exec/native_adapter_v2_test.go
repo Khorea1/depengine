@@ -191,6 +191,23 @@ func TestNativeAdapterV2Observe(t *testing.T) {
 	}
 }
 
+func TestNativeAdapterObserveAbsentGenericManagerReportsReason(t *testing.T) {
+	adapter := NewNativeAdapter("alpine")
+	tool := &config.Tool{Name: "tree"}
+	mc := &config.MethodCandidate{Kind: "native", Config: map[string]any{"pkg": "tree"}}
+
+	observed, err := adapter.Observe(context.Background(), &run.FakeRunner{ExitCode: 1}, tool, mc)
+	if err != nil {
+		t.Fatalf("Observe() error = %v", err)
+	}
+	if observed.Presence != plan.PresenceAbsent {
+		t.Fatalf("Observe() presence = %q, want absent", observed.Presence)
+	}
+	if !strings.Contains(observed.Detail, "tree") || !strings.Contains(observed.Detail, "not installed") {
+		t.Fatalf("Observe() detail = %q, want the package named as not installed", observed.Detail)
+	}
+}
+
 func TestDpkgProviderAliasesUseAuthoritativeObservation(t *testing.T) {
 	tool := &config.Tool{Name: "git"}
 	method := &config.MethodCandidate{Kind: "native", Config: map[string]any{"pkg": "git"}}

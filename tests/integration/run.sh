@@ -59,7 +59,30 @@ test_dry_run() {
   fi
 }
 
-# ── 2. Teste: fallback nativo→cargo (Alpine) ──────────────────
+# ── 2. Teste: ciclo de vida nativo real (Fedora/Alpine) ───────
+test_native_lifecycle() {
+  local distro="$1"
+  local tool="$2"
+  local fixture="tests/platform/fixtures/${distro}-native.toml"
+
+  header "Ciclo de vida nativo: $distro"
+
+  local output
+  output=$(docker run --rm \
+    -e DEPENGINE_NOSUDO=1 \
+    -e DEPENGINE_BIN=/usr/local/bin/depengine \
+    "depengine-test-${distro}" \
+    sh -c "cp ${fixture} /tmp/schema.toml && sh tests/platform/native-lifecycle.sh /tmp/schema.toml ${tool}" 2>&1) || true
+
+  if echo "$output" | grep -q "Native lifecycle smoke test passed"; then
+    pass "ciclo de vida nativo completou em $distro"
+  else
+    fail "ciclo de vida nativo falhou em $distro"
+    echo "$output" | tail -20
+  fi
+}
+
+# ── 3. Teste: fallback nativo→cargo (Alpine) ──────────────────
 test_fallback_cargo() {
   header "Fallback: nativo indisponível → cargo (Alpine)"
   
@@ -209,6 +232,8 @@ if [ $# -ge 1 ] && [ "$1" != "--build-only" ]; then
     arch)   test_dry_run "arch" ;;
     fedora) test_dry_run "fedora" ;;
     alpine) test_dry_run "alpine" ;;
+    fedora-native) test_native_lifecycle fedora depengine-fedora-native ;;
+    alpine-native) test_native_lifecycle alpine depengine-alpine-native ;;
     *)      echo "cenário desconhecido: $1"; exit 1 ;;
   esac
 elif [ $# -ge 1 ] && [ "$1" == "--build-only" ]; then
@@ -221,7 +246,10 @@ else
   for distro in debian arch fedora alpine; do
     test_dry_run "$distro"
   done
-  
+
+  test_native_lifecycle fedora depengine-fedora-native
+  test_native_lifecycle alpine depengine-alpine-native
+
   test_fallback_cargo
   test_when
   test_requires

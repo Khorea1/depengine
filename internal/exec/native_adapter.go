@@ -265,7 +265,7 @@ func (a *NativeAdapter) Observe(ctx context.Context, rn run.Runner, tool *config
 		return observeWingetInventory(res, pkg, false), nil
 	}
 	if res.ExitCode != 0 {
-		return plan.Observation{Presence: plan.PresenceAbsent}, nil
+		return plan.Observation{Presence: plan.PresenceAbsent, Detail: fmt.Sprintf("package %q is not installed", pkg)}, nil
 	}
 	return plan.Observation{Presence: plan.PresencePresent, Identity: plan.ObservedIdentity{Package: pkg}, KnownFields: []plan.IdentityField{plan.FieldPackage}}, nil
 }

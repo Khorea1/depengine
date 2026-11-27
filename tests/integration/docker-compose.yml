@@ -34,3 +34,35 @@ services:
       - ../../:/depengine
     environment:
       - DEPENGINE_NOSUDO=1
+
+  # Real native lifecycle coverage for the two package managers that were only
+  # exercised through dry-run by the services above. Each container installs,
+  # verifies, reinstalls, and removes a small package through depengine, then
+  # confirms live observation no longer reports it.
+  fedora-native:
+    build:
+      context: ../..
+      dockerfile: tests/integration/Dockerfile.fedora
+    volumes:
+      - ../../:/depengine
+    environment:
+      - DEPENGINE_NOSUDO=1
+      - DEPENGINE_BIN=/usr/local/bin/depengine
+    command:
+      - sh
+      - -c
+      - cp tests/platform/fixtures/fedora-native.toml /tmp/schema.toml && sh tests/platform/native-lifecycle.sh /tmp/schema.toml depengine-fedora-native
+
+  alpine-native:
+    build:
+      context: ../..
+      dockerfile: tests/integration/Dockerfile.alpine
+    volumes:
+      - ../../:/depengine
+    environment:
+      - DEPENGINE_NOSUDO=1
+      - DEPENGINE_BIN=/usr/local/bin/depengine
+    command:
+      - sh
+      - -c
+      - cp tests/platform/fixtures/alpine-native.toml /tmp/schema.toml && sh tests/platform/native-lifecycle.sh /tmp/schema.toml depengine-alpine-native

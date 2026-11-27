@@ -28,7 +28,7 @@ WORKDIR=$(mktemp -d)
 INSTALLED_BY_TEST=0
 cleanup() {
     if [ "$INSTALLED_BY_TEST" -eq 1 ]; then
-        "$BIN" remove "$TOOL" >/dev/null 2>&1 || true
+        "$BIN" remove --schema "$SCHEMA" "$TOOL" >/dev/null 2>&1 || true
     fi
     rm -rf "$WORKDIR"
 }
