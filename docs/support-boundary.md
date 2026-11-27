@@ -387,6 +387,11 @@ Export currently supports locked HTTP/GitHub artifacts with a URL and a
 literal `sha256:<hex>` checksum. Export downloads each payload with a default
 4 GiB per-artifact limit (overridable via `DEPENGINE_DOWNLOAD_MAX_BYTES`) and
 verifies its bytes against the lock before writing the payload and manifest.
+A download must send response headers within 30 seconds and receive data at
+least once every 60 seconds. Both are inactivity bounds, not total transfer
+deadlines, so large payloads remain supported while they keep progressing;
+override them with `DEPENGINE_DOWNLOAD_HEADER_TIMEOUT` and
+`DEPENGINE_DOWNLOAD_IDLE_TIMEOUT` (Go duration syntax, positive values).
 If an artifact has no fixed SHA-256 checksum, export fails instead of guessing
 or computing a trust-on-first-use pin. Signature-backed artifacts are
 unsupported and cause export to fail; the bundle does not carry signature
