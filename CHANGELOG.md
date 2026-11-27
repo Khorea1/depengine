@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
++- Point the `audit` missing-tool remediation at inspection and `forget` when an
+  unresolved installer entry exists, instead of telling the operator to install
+  a tool that the same report says is blocked; stop rendering `npm/npm` when a
+  recorded attempt's method and kind are equal. Found by the 035 real
+  mutate-then-fail npm comparison against metapac.
 +- Surface an unresolved installer entry in `audit` as
   `E_INSTALL_ATTEMPT_UNRESOLVED` with the method, start time and the `forget`
   remediation. A killed installer could block future installs while inventory

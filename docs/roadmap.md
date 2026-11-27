@@ -1,5 +1,23 @@
 # Roadmap
 
+**Partial-failure comparison and audit coherence, delivery 035 (2026-11-26):**
+The 033 review left Gate C's mutate-then-fail branch unmeasured. A
+[same-fixture comparison](research/2026-11-26-partial-failure-comparison-035.md)
+against metapac 0.10.3 with real npm 9.2.0 in a disposable container shows
+both tools failing the install and leaving the external postinstall effect
+(npm removes its own package entry), but only depengine records the unknown
+outcome and refuses the retry without invoking the installer again; metapac's
+second `sync` re-ran the postinstall, doubling the external effect, and its
+`unmanaged`/`clean` reported nothing to resolve. `forget` is confirmed as the
+explicit authorization to retry, recording a new attempt. The same probe
+exposed a contradiction in `audit`: it told the operator to install a tool
+whose unresolved attempt blocks install, and printed `npm/npm` when method and
+kind are equal. Both diagnostics are corrected, with a hermetic regression.
+The scoped Gate D count is recorded honestly as **not** in depengine's favor
+(larger source and per-tool configuration than metapac), so the feature freeze,
+ADR-010 gate and viability decision stay in force. Next evidence: a manager
+that leaves its own package entry behind, and a real non-npm backend.
+
 **Recovery observability, delivery 034 (2026-11-23):** The 033 probe showed an
 interrupted installer leaving a durable attempt that blocks the next install,
 while `status` and `audit` reported the tool as merely missing. `audit` now

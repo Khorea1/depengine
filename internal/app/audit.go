@@ -165,7 +165,7 @@ func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoMa
 	}
 
 	lk := auditLock(report, project, lockOverride...)
-	auditState(ctx, report, project, lk, st.Tools)
+	auditState(ctx, report, project, lk, st.Tools, st.InstallAttempts)
 	auditOwnership(report, st, project.SchemaPath)
 	auditRecovery(report, st)
 
@@ -261,7 +261,7 @@ func auditLock(report *auditReport, project *loadedProject, override ...string) 
 }
 
 // auditState reconciles tracked state against schema and host identity.
-func auditState(ctx context.Context, report *auditReport, project *loadedProject, lk *lock.Lock, installed map[string]state.ToolState) {
+func auditState(ctx context.Context, report *auditReport, project *loadedProject, lk *lock.Lock, installed map[string]state.ToolState, attempts map[string]state.InstallAttempt) {
 	rows, err := statusRows(ctx, project, lk, installed, false)
 	if err != nil {
 		report.add("state", "error", "E_STATE_PROBE_FAILED", "", err.Error(),
@@ -283,9 +283,15 @@ func auditState(ctx context.Context, report *auditReport, project *loadedProject
 		case "observed":
 			// The warning above distinguishes an external observation from managed state.
 		case "missing":
-			report.add("state", "warning", "W_TOOL_MISSING", row.Name,
-				"schema expects this tool but state has no installation",
-				"run 'depengine install --only "+row.Name+"'")
+			message := "schema expects this tool but state has no installation"
+			remediation := "run 'depengine install --only " + row.Name + "'"
+			if _, pending := attempts[row.Name]; pending {
+				// Telling the operator to install while an unresolved installer
+				// entry blocks install would send them into a guaranteed failure.
+				message += "; an unresolved installer entry blocks reinstalling"
+				remediation = blockedInstallRemediation(row.Name)
+			}
+			report.add("state", "warning", "W_TOOL_MISSING", row.Name, message, remediation)
 		case "outdated":
 			report.add("state", "warning", "W_TOOL_OUTDATED", row.Name,
 				"installed identity no longer matches the schema or pinned version",
@@ -299,8 +305,11 @@ func auditState(ctx context.Context, report *auditReport, project *loadedProject
 			if row.Verification != nil && row.Verification.Detail != "" {
 				detail = "installed target is broken: " + row.Verification.Detail
 			}
-			report.add("state", "error", "E_TOOL_BROKEN", row.Name, detail,
-				"run 'depengine install --only "+row.Name+"'")
+			remediation := "run 'depengine install --only " + row.Name + "'"
+			if _, pending := attempts[row.Name]; pending {
+				remediation = blockedInstallRemediation(row.Name)
+			}
+			report.add("state", "error", "E_TOOL_BROKEN", row.Name, detail, remediation)
 		case "unknown":
 			detail := "host identity could not be verified"
 			if row.Verification != nil && row.Verification.Detail != "" {
@@ -310,6 +319,13 @@ func auditState(ctx context.Context, report *auditReport, project *loadedProject
 				"run 'depengine check "+row.Name+" --live'")
 		}
 	}
+}
+
+// blockedInstallRemediation replaces an install instruction that the
+// unresolved installer entry would refuse, so the report never asks for an
+// operation it also says is blocked.
+func blockedInstallRemediation(tool string) string {
+	return fmt.Sprintf("inspect the physical installation and side effects, then run 'depengine forget %s' to release the blocked attempt before installing", tool)
 }
 
 // auditRecovery reports durable installer-entry boundaries left by an install
@@ -325,7 +341,7 @@ func auditRecovery(report *auditReport, st *state.State) {
 	for _, tool := range tools {
 		attempt := st.InstallAttempts[tool]
 		method := attempt.Method
-		if attempt.MethodKind != "" {
+		if attempt.MethodKind != "" && attempt.MethodKind != attempt.Method {
 			if method != "" {
 				method += "/"
 			}
