@@ -39,10 +39,12 @@ before-hook too — more unknown effects behind a "recoverable failure".
 - Once a before-hook has run, a later failure in that candidate — including a
   failed prerequisite — is terminal for the tool instead of a fallback. The
   existing rule already denied fallback after an adapter error.
-- Before-upgrade hooks and installed-upgrade transitions keep their replacement
-  WAL; source/preparation transactions keep their preparation journal;
-  candidates with before-hooks are excluded from native batching. Those
-  boundaries are unchanged.
+- Before-upgrade hooks get the same marker. The replacement WAL then becomes
+  the boundary for that tool: creating it deletes the marker in the same atomic
+  save, so a crash after WAL creation cannot block the recovery that resolves
+  it, and a failed `BeginReplacement` save leaves the marker durable. Source/
+  preparation transactions keep their preparation journal; candidates with
+  before-hooks are excluded from native batching.
 
 ## Verification
 
@@ -50,6 +52,11 @@ before-hook too — more unknown effects behind a "recoverable failure".
   persists the boundary and blocks the retry before the hook runs; a successful
   install releases it in the same save; a failed prerequisite after the hook
   does not try the next method.
+- Hermetic upgrade regressions in `internal/exec/upgrade_hook_attempt_test.go`:
+  a failed before-upgrade hook keeps the old tracked version, persists the
+  boundary and blocks the next upgrade without re-running the hook; WAL
+  creation releases the marker in the same save; a failed WAL save leaves the
+  marker durable.
 - Real CLI probe (11/11): the failing hook leaves the attempt, `audit` reports
   `E_INSTALL_ATTEMPT_UNRESOLVED` with the corrected remediation, the retry
   exits 3 without re-running the hook, and `forget` plus a new install re-runs
@@ -62,8 +69,11 @@ before-hook too — more unknown effects behind a "recoverable failure".
 
 - No real package manager performed an installation in the 036 probe; the hook
   fails before adapter entry. The real-manager form remains a release gate.
-- Before-upgrade hooks still run before the replacement WAL's own ordering. A
-  failing before-upgrade hook is a known remaining gap, not covered here.
+- Before-upgrade hooks are covered only for candidates without a preparation
+  journal. A candidate that also materializes sources keeps the preparation
+  journal, and its before-hook is not separately marked.
+- The upgrade-hook path is covered by hermetic tests only; no real manager
+  performed an upgrade in this delivery.
 - Source/preparation transactions and native batch keep their own boundaries;
   this change does not unify them.
 - One Linux host. Arch/Termux/Windows hook behavior is unverified.

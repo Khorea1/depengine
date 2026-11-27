@@ -93,8 +93,10 @@ released only by a committed install recorded in the same atomic save or by an
 explicit `forget`; a retry, or another method candidate, cannot silently re-run
 the hook or the installer. Once a before-hook has run, a later failure in that
 candidate, including a failed prerequisite, is terminal for the tool instead of
-a fallback. Before-upgrade hooks and installed-upgrade transitions keep their
-replacement WAL, source/preparation transactions keep their preparation
+a fallback. A before-upgrade hook gets the same marker, but the replacement WAL
+is the durable boundary once it exists: creating that WAL deletes the marker in
+the same atomic save, so a crash after WAL creation cannot block the recovery
+that resolves it. Source/preparation transactions keep their preparation
 journal, and candidates with before-hooks are excluded from native batching;
 those boundaries are documented in `ADR-002` and the replacement section below.
 

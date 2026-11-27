@@ -8,8 +8,10 @@ persist the same boundary before the first before-install hook that will run,
 so a hook that mutates and then fails leaves an unresolved attempt instead of
 silently re-running on the next install. After any before-hook has run, a later
 failure in that candidate, including a failed prerequisite, is terminal rather
-than a fallback that could run another method's hook. Before-upgrade hooks,
-source/preparation journals and native batching keep their own boundaries.
+than a fallback that could run another method's hook. Before-upgrade hooks now
+get the same marker, and the replacement WAL adopts it atomically when created,
+so recovery cannot be blocked by the boundary it is resolving. Source/
+preparation journals and native batching keep their own boundaries.
 Hermetic regressions cover failure, refusal on retry, successful release, and
 the no-fallback-after-hook case; a [real CLI probe](research/2026-11-26-prehook-install-boundary-036.md)
 passed 11/11 with a real failing hook (attempt persisted, `audit` remediation
