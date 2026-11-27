@@ -250,7 +250,23 @@ func TestAuditReportsUnresolvedInstallAttempt(t *testing.T) {
 	if !strings.Contains(finding.Message, "2026-11-23T00:00:00Z") {
 		t.Errorf("message does not name the attempt start: %+v", finding)
 	}
+	if strings.Contains(finding.Message, "http/http") {
+		t.Errorf("message repeats the method as kind: %+v", finding)
+	}
 	if !strings.Contains(finding.Remediation, "forget demo") {
 		t.Errorf("remediation does not name the release command: %+v", finding)
+	}
+
+	// The same report must not also tell the operator to install a tool that
+	// the unresolved attempt guarantees will be refused.
+	missing := findAuditFinding(report, "W_TOOL_MISSING")
+	if missing == nil || missing.Tool != "demo" {
+		t.Fatalf("findings missing W_TOOL_MISSING for demo: %+v", report.Findings)
+	}
+	if strings.Contains(missing.Remediation, "install --only") {
+		t.Errorf("W_TOOL_MISSING remediation contradicts the blocked attempt: %+v", missing)
+	}
+	if !strings.Contains(missing.Remediation, "forget demo") {
+		t.Errorf("W_TOOL_MISSING remediation does not name the release command: %+v", missing)
 	}
 }
