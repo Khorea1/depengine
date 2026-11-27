@@ -1,6 +1,7 @@
 package native
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/run"
@@ -75,8 +76,35 @@ func ObserveDpkgResults(pkg string, targetResult, sentinelResult run.Result) (Dp
 	case dpkgStatusAbsent:
 		return DpkgAbsent, "package has no installed files"
 	default:
+		if detail := dpkgIncompleteDetail(targetRows.first.status); detail != "" {
+			return DpkgUnknown, detail
+		}
 		return DpkgUnknown, "package status is incomplete or unsupported"
 	}
+}
+
+// dpkgIncompleteDetail explains a present-but-not-installed dpkg record.
+// dpkg leaves a package unpacked, half-configured, or waiting on triggers when
+// its maintainer script fails; the files are on disk, so absence is wrong, but
+// the configuration did not complete, so installed is wrong too. Without this
+// detail the operator sees only "unknown" with no repair path.
+func dpkgIncompleteDetail(status string) string {
+	_, rest, ok := strings.Cut(status, " ")
+	if !ok {
+		return ""
+	}
+	errorFlag, actual, ok := strings.Cut(rest, " ")
+	if !ok {
+		return ""
+	}
+	if errorFlag == "reinstreq" {
+		return fmt.Sprintf("dpkg requires the package to be reinstalled (status %q); repair it with 'dpkg --configure -a' or the package manager (for example 'apt-get install -f'), or remove it with the package manager before reinstalling", status)
+	}
+	switch actual {
+	case "half-installed", "unpacked", "half-configured", "triggers-awaited", "triggers-pending":
+		return fmt.Sprintf("dpkg reports status %q: the package is present but not fully installed and configured; run 'dpkg --configure -a' or the package manager's repair command (for example 'apt-get install -f') to finish it, or remove it with the package manager before reinstalling", status)
+	}
+	return ""
 }
 
 type dpkgRow struct {

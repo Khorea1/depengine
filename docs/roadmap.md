@@ -1,5 +1,20 @@
 # Roadmap
 
+**Surviving partial install on real apt/dpkg, delivery 042 (2026-11-27):** Gate
+C's surviving-partial-install branch now has a real non-npm backend. A
+[disposable Debian probe](research/2026-11-27-gatec-apt-partial-042.md) packs
+a package whose `postinst` records an attempt and exits 42, leaving dpkg at
+`iF install ok half-configured`. depengine fails with an unknown outcome,
+records the attempt, and refuses the retry (exit 3) without re-running the
+maintainer script; metapac 0.10.3's second `sync` reports "nothing to
+install" and exits 0 on the same residue, and its `clean` removes the package
+together with image packages it never installed; plain apt re-runs the
+postinst. The probe also exposed that after `forget` depengine refused with a
+bare `package status is incomplete or unsupported`; dpkg observation now names
+the state and the repair commands. One fixture, one image, root and no
+successful-repair scenario; Gate D still counts against depengine, so the
+feature freeze and ADR-010 gate remain.
+
 **Pinned archive provenance, delivery 041 (2026-11-27):** Presence can no longer
 stand in for a pinned HTTP/GitHub archive's identity. A tracked archive whose
 recorded checksum is missing or unresolved is refused instead of relabeled; an
