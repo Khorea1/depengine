@@ -16,9 +16,11 @@ Hermetic regressions cover failure, refusal on retry, successful release, and
 the no-fallback-after-hook case; a [real CLI probe](research/2026-11-26-prehook-install-boundary-036.md)
 passed 11/11 with a real failing hook (attempt persisted, `audit` remediation
 coherent, retry exited 3 without re-running the hook, `forget` then re-ran it
-exactly once more) while npm mutation stayed shadowed. A real-manager install,
-before-upgrade hooks, and Windows/Arch/Termux remain release gates; the freeze
-and ADR-010 gate stay.
+exactly once more) while npm mutation stayed shadowed. A [real npm probe](research/2026-11-26-prehook-install-boundary-036.md)
+then passed 12/12 with a successful hook followed by a real failing install:
+retry exited 3 without re-running either, and `forget` authorized exactly one
+more run of each. Native managers, Windows/Arch/Termux and real upgrades remain
+release gates; the freeze and ADR-010 gate stay.
 
 **Partial-failure comparison and audit coherence, delivery 035 (2026-11-26):**
 The 033 review left Gate C's mutate-then-fail branch unmeasured. A

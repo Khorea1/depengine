@@ -1,0 +1,30 @@
+{
+  "checks": {
+    "explicit retry ran hook again": true,
+    "explicit retry ran npm again": true,
+    "forget released the attempt": true,
+    "hook ran once": true,
+    "install failed": true,
+    "npm install ran once": true,
+    "npm left an external effect": true,
+    "retry did not re-run npm install": true,
+    "retry did not re-run the hook": true,
+    "retry refused": true,
+    "retry repeated no npm effect": true,
+    "tool not tracked and attempt persisted": true
+  },
+  "limits": [
+    "npm removed its own package entry after the failed postinstall; the surviving effect is external",
+    "one fixture, one manager, one container image"
+  ],
+  "scope": "real npm 9.2.0 in a disposable node:18 container; successful before-hook, failing postinstall",
+  "summary": {
+    "passed": 12,
+    "total": 12
+  },
+  "transcript": {
+    "exit": 0,
+    "stderr": "depengine install\n  schema  /project/schema.toml\n  target  debian (debian) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n    hooked: pre-install: sh -c echo hook-ran >> /tmp/hook-side-effect-036\n  WARN   run exited non-zero cmd=npm args=\"install -g depengine-hook-probe-036@1.2.3\" exit=42 duration=231.077318ms tool=hooked method=npm\n         stderr:\n           npm error code 42\n           npm error path /root/npm-prefix/lib/node_modules/depengine-hook-probe-036\n           npm error command failed\n           npm error command sh -c node postinstall.js\n           npm error A complete log of this run can be found in: /root/npm-cache/_logs/2026-11-27T02_17_45_151Z-debug-0.log\n  WARN   tool tool=hooked method=npm status=install_outcome_unknown\n         error:\n           install outcome unknown after invoking npm: npm: install: exited 42: npm error code 42\n           npm error path /root/npm-prefix/lib/node_modules/depengine-hook-probe-036\n           npm error command failed\n           npm error command sh -c node postinstall.js\n           npm error A complete log of this run can be found in: /root/npm-cache/_logs/2026-11-27T02_17_45_151Z-debug-0.log; inspect the package manager before retrying or changing methods\n  WARN   tool tool=hooked status=failed duration=410.609045ms\n         error:\n           install outcome unknown after invoking npm: npm: install: exited 42: npm error code 42\n           npm error path /root/npm-prefix/lib/node_modules/depengine-hook-probe-036\n           npm error command failed\n           npm error command sh -c node postinstall.js\n           npm error A complete log of this run can be found in: /root/npm-cache/_logs/2026-11-27T02_17_45_151Z-debug-0.log; inspect the package manager before retrying or changing methods\n  \u2717 hooked: failed (install outcome unknown after invoking npm: npm: install: exited 42: npm error code 42\nnpm error path /root/npm-prefix/lib/node_modules/depengine-hook-probe-036\nnpm error command failed\nnpm error command sh -c node postinstall.js\nnpm error A complete log of this run can be found in: /root/npm-cache/_logs/2026-11-27T02_17_45_151Z-debug-0.log; inspect the package manager before retrying or changing methods)\n1 failed (410ms)\ndepengine install\n  schema  /project/schema.toml\n  target  debian (debian) \u00b7 x86_64\n  tools   1\n\n  INFO   resolving legacy install lock before execution\n  ERROR  execute failed error=\"ordinary install recovery: unresolved install attempt for \\\"hooked\\\" via npm (kind npm): previous installer may have changed the host without completing; inspect the physical installation and side effects, clean up manually if needed, then explicitly run 'depengine forget hooked' to release the blocked attempt; no automatic retry or adoption\"\n  INFO   forgotten tool=hooked\n",
+    "stdout": "PACK_EXIT=0\n=== install (hook succeeds, npm postinstall fails)\nINSTALL_EXIT=1\nHOOK_LINES=1\nNPM_INSTALL_RUNS=1\nNPM_SIDE_EFFECTS=1\n=== durable state\nDURABLE_STATE={\"tools\":[],\"attempts\":[\"hooked\"]}\n=== retry\nRETRY_EXIT=3\nHOOK_LINES_AFTER_RETRY=1\nNPM_INSTALL_RUNS_AFTER_RETRY=1\nNPM_SIDE_EFFECTS_AFTER_RETRY=1\n=== forget and install again\n{\n  \"version\": 1,\n  \"command\": \"forget\",\n  \"data\": {\n    \"tool\": \"hooked\"\n  }\n}\nFORGET_EXIT=0\nPOST_FORGET_EXIT=1\nHOOK_LINES_AFTER_FORGET=2\nNPM_INSTALL_RUNS_AFTER_FORGET=2\n"
+  }
+}
