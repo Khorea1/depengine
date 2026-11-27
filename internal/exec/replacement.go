@@ -109,6 +109,22 @@ func (ex *Executor) replaceCandidate(ac *candidateAttempt, result *ToolResult, r
 		Identity: ac.resolved.Candidate,
 		Label:    ac.method.Label,
 	}
+	// A before-upgrade hook ran, so an unresolved installer-entry marker may be
+	// present. The replacement WAL becomes the durable boundary for this tool:
+	// release the marker in the same save that persists the WAL, or a crash
+	// after WAL creation would block the recovery that resolves it.
+	var adoptedAttempt depstate.InstallAttempt
+	releasedAttempt := false
+	if ac.hookAttemptPersisted {
+		if attempt, ok := current.InstallAttempts[ac.tool.Name]; ok {
+			if attempt.Method != ac.displayKind || attempt.MethodKind != ac.method.Kind {
+				return ex.failReplacement(ac, result, fmt.Errorf("unresolved install attempt for %q has a different method identity than the replacement", ac.tool.Name))
+			}
+			adoptedAttempt = attempt
+			releasedAttempt = true
+			delete(current.InstallAttempts, ac.tool.Name)
+		}
+	}
 	if ex.beforeReplacementSave != nil {
 		ex.beforeReplacementSave("begin")
 	}
@@ -116,6 +132,11 @@ func (ex *Executor) replaceCandidate(ac *candidateAttempt, result *ToolResult, r
 		ac.tool.Name, oldKind, previousCandidate, desiredCandidate,
 		previous, projection, preparationKey, ac.resources,
 	); err != nil {
+		// The save failed, so the WAL does not exist. Put the hook boundary
+		// back in memory to match durable state before any later save.
+		if releasedAttempt {
+			current.InstallAttempts[ac.tool.Name] = adoptedAttempt
+		}
 		return ex.failReplacement(ac, result, fmt.Errorf("persist replacement intent: %w", err))
 	}
 	if ex.beforeReplacementSave != nil {

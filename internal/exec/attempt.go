@@ -530,9 +530,12 @@ func (ex *Executor) runCandidatePreinstall(ac *candidateAttempt, result *ToolRes
 	// A before-hook is arbitrary code, so its effects are unknown even when it
 	// succeeds. Persist the same durable installer-entry boundary the adapter
 	// gets, so a later failure or retry cannot silently re-run the hook. Only
-	// ordinary installs without a preparation journal are covered here; those
-	// journals already have their own recovery boundary.
-	if !ex.dryRun && ex.schemaPath != "" && ac.prepared.tx == nil && ac.transition == plan.TransitionInstall {
+	// candidates without a preparation journal are covered here; those
+	// journals already have their own recovery boundary. For upgrades the
+	// replacement WAL adopts and releases this marker when it is durably
+	// created, so recovery never sees a stale hook boundary for the same tool.
+	if !ex.dryRun && ex.schemaPath != "" && ac.prepared.tx == nil &&
+		(ac.transition == plan.TransitionInstall || ac.transition == plan.TransitionUpgrade) {
 		hooks, err := ac.resolved.HookSchedule(ac.transition, plan.HookBefore)
 		if err != nil {
 			ex.failCandidate(ac, result, fmt.Sprintf("resolve %s: %v", lifecycleHookPhase(ac.transition, plan.HookBefore), err))

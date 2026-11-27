@@ -7,8 +7,10 @@
   until `forget` instead of silently re-running the hook. Once a before-hook has
   run, a later failure in that candidate, including a failed prerequisite, is
   terminal instead of trying another method whose own before-hook could mutate
-  the host again. Before-upgrade hooks and preparation journals keep their
-  existing boundaries.
+  the host again. Before-upgrade hooks get the same boundary; the replacement
+  WAL adopts and releases that marker in the same save that persists the WAL,
+  so a crash after WAL creation cannot block its own recovery. Preparation
+  journals keep their existing boundary.
 +- Point the `audit` missing-tool remediation at inspection and `forget` when an
   unresolved installer entry exists, instead of telling the operator to install
   a tool that the same report says is blocked; stop rendering `npm/npm` when a
