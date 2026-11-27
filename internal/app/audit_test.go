@@ -228,6 +228,40 @@ func TestAuditFlagsRecordsOwnedByAnotherSchema(t *testing.T) {
 	}
 }
 
+// Install, upgrade and repair remediation all pass through the same guard; a
+// tracked tool can be outdated or broken while an unresolved attempt exists.
+func TestAuditTransitionRemediationRespectsUnresolvedAttempt(t *testing.T) {
+	attempts := map[string]state.InstallAttempt{
+		"demo": {Method: "http", MethodKind: "http", StartedAt: "2026-11-26T00:00:00Z"},
+	}
+	for _, blocked := range []bool{true, false} {
+		pending := map[string]state.InstallAttempt{}
+		if blocked {
+			pending = attempts
+		}
+		for _, action := range []string{"install --only demo", "upgrade --only demo"} {
+			defaultRemediation := "run 'depengine " + action + "'"
+			got := auditTransitionRemediation("demo", defaultRemediation, pending)
+			if blocked {
+				if strings.Contains(got, action) {
+					t.Errorf("remediation = %q must not recommend %q while an attempt is unresolved", got, action)
+				}
+				if !strings.Contains(got, "forget demo") {
+					t.Errorf("remediation = %q does not name the release command", got)
+				}
+				continue
+			}
+			if got != defaultRemediation {
+				t.Errorf("remediation = %q, want the unchanged default %q", got, defaultRemediation)
+			}
+		}
+	}
+	other := auditTransitionRemediation("other", "default", attempts)
+	if other != "default" {
+		t.Errorf("an unrelated tool's remediation changed: %q", other)
+	}
+}
+
 func TestAuditReportsUnresolvedInstallAttempt(t *testing.T) {
 	schemaPath, _ := auditFixture(t, strings.Repeat("c", 64))
 	if err := state.SaveLocked(&state.State{

@@ -87,6 +87,46 @@ func TestPreinstallHookFailurePersistsUnresolvedAttempt(t *testing.T) {
 	}
 }
 
+// The hook writes the same marker the adapter would write later. Entering the
+// adapter must not be rejected as a duplicate attempt, and its unknown outcome
+// must leave exactly one durable boundary behind.
+func TestPreinstallHookThenAdapterFailureKeepsAttempt(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	installs := 0
+	adapter := &testMockAdapter{kindValue: "github", installFunc: func(string) error {
+		installs++
+		return errors.New("installer failed after touching the host")
+	}}
+	ex := New()
+	WithRunner(&run.FakeRunner{})(ex)
+	WithAdapters(adapter)(ex)
+	WithAllowArbitraryCode()(ex)
+	WithFacts(&platform.Facts{OS: "linux", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
+	WithSchemaInfo(filepath.Join(t.TempDir(), "schema.toml"), time.Now())(ex)
+
+	report, err := ex.Execute(context.Background(), prehookFailureSchema(), "linux")
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	got := report.Tools[0]
+	if got.Status != StatusFailed || installs != 1 {
+		t.Fatalf("result = %+v installs=%d, want a failed adapter attempt", got, installs)
+	}
+	if !strings.Contains(got.Error, "install outcome unknown") {
+		t.Fatalf("error = %q, want the unknown-outcome diagnostic", got.Error)
+	}
+	persisted, err := depstate.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := persisted.InstallAttempts["demo"]; !ok {
+		t.Fatalf("adapter failure dropped the hook boundary: %+v", persisted.InstallAttempts)
+	}
+	if len(persisted.InstallAttempts) != 1 {
+		t.Fatalf("attempts = %+v, want exactly one boundary", persisted.InstallAttempts)
+	}
+}
+
 func TestPreinstallHookSuccessReleasesAttempt(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	ex := New()

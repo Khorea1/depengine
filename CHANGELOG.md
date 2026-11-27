@@ -11,9 +11,10 @@
   WAL adopts and releases that marker in the same save that persists the WAL,
   so a crash after WAL creation cannot block its own recovery. Preparation
   journals keep their existing boundary.
-+- Point the `audit` missing-tool remediation at inspection and `forget` when an
-  unresolved installer entry exists, instead of telling the operator to install
-  a tool that the same report says is blocked; stop rendering `npm/npm` when a
++- Point the `audit` install, upgrade and repair remediation at inspection and
+  `forget` when an unresolved installer entry exists, instead of telling the
+  operator to run an operation that the same report says is blocked (missing,
+  outdated and broken rows share one guard); stop rendering `npm/npm` when a
   recorded attempt's method and kind are equal. Found by the 035 real
   mutate-then-fail npm comparison against metapac.
 +- Surface an unresolved installer entry in `audit` as
