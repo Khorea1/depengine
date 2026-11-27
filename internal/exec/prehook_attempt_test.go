@@ -286,3 +286,41 @@ func TestPrerequisiteFailureAfterPrehookDoesNotTryAnotherMethod(t *testing.T) {
 		t.Fatalf("pipx installs = %d, want no fallback after the hook ran", pipxInstalls)
 	}
 }
+
+// Dry-run and a hook whose when condition does not match must not write a
+// durable boundary: neither crosses a mutation boundary.
+func TestPreinstallBoundaryOnlyWhenTheHookCanRun(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		dryRun bool
+		when   *config.Condition
+	}{
+		{name: "dry run", dryRun: true},
+		{name: "when does not match", when: &config.Condition{OS: []string{"plan9"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			schema := prehookFailureSchema()
+			schema.Tools["demo"].PreInstall = []config.Hook{{Run: []string{"prehook"}, When: tc.when}}
+			ex := New()
+			WithRunner(&run.FakeRunner{})(ex)
+			WithAdapters(&testMockAdapter{kindValue: "github", stateful: true})(ex)
+			WithAllowArbitraryCode()(ex)
+			WithFacts(&platform.Facts{OS: "linux", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
+			WithSchemaInfo(filepath.Join(t.TempDir(), "schema.toml"), time.Now())(ex)
+			if tc.dryRun {
+				WithDryRun()(ex)
+			}
+			if _, err := ex.Execute(context.Background(), schema, "linux"); err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			persisted, err := depstate.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(persisted.InstallAttempts) != 0 {
+				t.Fatalf("installer boundary written without running the hook: %+v", persisted.InstallAttempts)
+			}
+		})
+	}
+}
