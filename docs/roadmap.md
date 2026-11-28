@@ -1,5 +1,14 @@
 # Roadmap
 
+**Selector union and inspect-first remediation, delivery 044 (2026-11-27):**
+`--profile` now accepts the comma-separated list its help advertised, matching
+a tool when any listed tag matches and rejecting an unknown tag or an
+all-separator value with exit 2. `audit` no longer sends a missing tool straight
+to `install`: it names `why` first, so an install forgotten after a failed
+maintainer script is seen as present-but-unresolved before the retry that would
+refuse. Status/audit still reconcile tracked state only; `why` remains the
+live host view.
+
 **Surviving partial install on real apt/dpkg, delivery 042 (2026-11-27):** Gate
 C's surviving-partial-install branch now has a real non-npm backend. A
 [disposable Debian probe](research/2026-11-27-gatec-apt-partial-042.md) packs
