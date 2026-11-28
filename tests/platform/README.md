@@ -32,6 +32,18 @@ Those services copy the fixture to `/tmp/schema.toml` first because install
 writes `depengine.lock` beside the schema, and the mounted repository is
 read-only.
 
+The `termux-native` service runs the same lifecycle against real Termux `pkg`
+in the published `termux/termux-docker` rootfs. The Termux image has no `/tmp`,
+its entrypoint switches to uid 1000 with a stripped environment, and its prefix
+is `/data/data/com.termux/files/usr`; the service therefore copies the fixture
+to `$TMPDIR` and sets `DEPENGINE_BIN`/`DEPENGINE_NOSUDO` inside its command.
+The binary is built statically (`CGO_ENABLED=0`) because the prefix does not
+provide glibc. This validates Termux detection, the `pkg` manager, dpkg-backed
+observation, idempotency and removal in an x86_64 container. It is **not** the
+Android app sandbox or an emulator, does not exercise SELinux/app-data exec
+rules, and does not cover the interactive `android` APK handoff; the APK layer
+in the Android job remains the closer approximation for those.
+
 `native-failure.sh` complements the success lifecycle with a package name
 reserved for the test suite. It attempts installation through the real native selection path, then proves
 that live observation remains absent and no removable tracked state was

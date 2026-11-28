@@ -66,3 +66,21 @@ services:
       - sh
       - -c
       - cp tests/platform/fixtures/alpine-native.toml /tmp/schema.toml && sh tests/platform/native-lifecycle.sh /tmp/schema.toml depengine-alpine-native
+
+  # Real Termux pkg lifecycle in the published Termux rootfs image. The image
+  # has no /tmp and its entrypoint switches to uid 1000 with a clean
+  # environment, so the fixture goes under $TMPDIR and variables are set inside
+  # the command. This is an x86_64 container, not an Android app sandbox.
+  termux-native:
+    build:
+      context: ../..
+      dockerfile: tests/integration/Dockerfile.termux
+    volumes:
+      - ../../:/depengine:ro
+    command:
+      - sh
+      - -c
+      - |
+        export DEPENGINE_BIN=/depengine-bin DEPENGINE_NOSUDO=1
+        cp /depengine/tests/platform/fixtures/termux-native.toml "$$TMPDIR/schema.toml"
+        sh /depengine/tests/platform/native-lifecycle.sh "$$TMPDIR/schema.toml" depengine-termux-smoke

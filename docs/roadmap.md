@@ -1,5 +1,18 @@
 # Roadmap
 
+**Termux native lifecycle in the Termux rootfs image, delivery 046
+(2026-11-27):** The integration compose suite now runs the shared native
+lifecycle harness against real Termux `pkg` in `termux/termux-docker`, built
+from a static depengine. Detection reports `termux` (high, android), the
+manager resolves to `pkg`, and validate/install/live check/status/idempotent
+reinstall/remove/absence all pass on `figlet`. The image has no `/tmp`, strips
+environment variables through its uid-1000 entrypoint, and lacks glibc, so the
+service uses `$TMPDIR`, inline exports and `CGO_ENABLED=0`. This is an x86_64
+rootfs, not the Android app sandbox: SELinux, real-device exec rules and the
+interactive APK handoff stay with the Android job, and `dep-1xv` cross-state
+namespaces remain unverified. See
+[research 046](research/2026-11-27-termux-docker-native-046.md).
+
 **Gate D maintenance measurement, investigation 045 (2026-11-27):** The last
 unmeasured viability gate now has fixed baselines instead of an assertion.
 Against metapac 0.10.3 (`a2261bc`) at depengine `698ffab`, depengine maintains
