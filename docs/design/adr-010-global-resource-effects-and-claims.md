@@ -84,9 +84,10 @@ slices: artifact provenance, owner-schema scoping, and a best-effort per-user
 host registry that refuses a removal while another live state root tracks the
 same declared kind and package (32/32 real npm checks; see
 [delivery 030](../research/2026-11-23-cross-state-refusal-030.md)). The registry
-is temp-backed, per OS user, and kind/package-only, so it does not satisfy the
-durability or cross-kind requirements of a full ledger and must never be
-reported as physical ownership.
+lives in the per-user configuration directory (with a read-only fallback to the
+previous temp-backed file), is per OS user, and matches kind plus package only,
+so it does not satisfy the durability or cross-kind requirements of a full
+ledger and must never be reported as physical ownership.
 
 ## Question
 
