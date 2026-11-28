@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
-	"github.com/Khorea1/depengine/internal/ecosystem"
 	"github.com/Khorea1/depengine/internal/lock"
 )
 
@@ -175,71 +174,4 @@ func lockCandidateToolName(key string) string {
 		return ""
 	}
 	return key[:previous]
-}
-
-// hasLockableMutableSelectors reports whether first install must create a lock
-// for a mutable selector that legacy lock v1 can make immutable: direct Git or
-// Cargo Git branch/tag selectors, container tags, and plain unversioned npm, pnpm, or Yarn Classic packages.
-func hasLockableMutableSelectors(s *config.Schema) bool {
-	for _, tool := range s.Tools {
-		for _, method := range tool.Methods {
-			if method == nil {
-				continue
-			}
-			if method.Kind == "npm" || method.Kind == "pnpm" || method.Kind == "yarn" {
-				if version, _ := method.Config["version"].(string); version == "" {
-					pkg, _ := method.Config["pkg"].(string)
-					if pkg == "" {
-						pkg = tool.Name
-					}
-					if ecosystem.IsNPMRegistryPackage(pkg) {
-						return true
-					}
-				}
-				continue
-			}
-			if method.Kind == "container" {
-				if digest, _ := method.Config["digest"].(string); digest == "" {
-					return true
-				}
-				continue
-			}
-			if method.Kind != "git" && method.Kind != "cargo" {
-				continue
-			}
-			if method.Kind == "cargo" {
-				if source, _ := method.Config["git"].(string); source == "" {
-					continue
-				}
-			}
-			branch, _ := method.Config["branch"].(string)
-			tag, _ := method.Config["tag"].(string)
-			if branch != "" || tag != "" {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// hasLatestPlaceholders checks whether any validated method needs a latest
-// release resolved. Repository-backed methods are identified by their resolved
-// config shape rather than by method kind. Used by install to decide whether
-// auto-resolution is needed when no lockfile exists.
-func hasLatestPlaceholders(s *config.Schema) bool {
-	for _, tool := range s.Tools {
-		for _, method := range tool.Methods {
-			if _, hasRepo := method.Config["repo"]; hasRepo {
-				branch, _ := method.Config["branch"].(string)
-				release, _ := method.Config["release"].(string)
-				if branch == "" && (release == "" || release == "latest") {
-					return true
-				}
-			}
-			if url, ok := method.Config["url"].(string); ok && strings.Contains(url, "{latest}") {
-				return true
-			}
-		}
-	}
-	return false
 }

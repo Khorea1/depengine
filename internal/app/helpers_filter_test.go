@@ -1,7 +1,6 @@
 package app
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -52,25 +51,5 @@ func TestFilterToolsProfileListIsUnion(t *testing.T) {
 		if got[name] != nil {
 			t.Errorf("--profile union retained unrelated %q", name)
 		}
-	}
-}
-
-func TestHasLockableMutableSelectorsIncludesContainerTags(t *testing.T) {
-	tests := []struct {
-		name   string
-		config map[string]any
-		want   bool
-	}{
-		{name: "explicit tag", config: map[string]any{"source": "example/tool", "tag": "stable"}, want: true},
-		{name: "implicit latest", config: map[string]any{"source": "example/tool"}, want: true},
-		{name: "explicit digest", config: map[string]any{"source": "example/tool", "digest": "sha256:" + strings.Repeat("a", 64)}, want: false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			schema := &config.Schema{Tools: map[string]*config.Tool{"tool": {Name: "tool", Methods: []*config.MethodCandidate{{Kind: "container", Config: tc.config}}}}}
-			if got := hasLockableMutableSelectors(schema); got != tc.want {
-				t.Fatalf("hasLockableMutableSelectors() = %t, want %t", got, tc.want)
-			}
-		})
 	}
 }
