@@ -1,5 +1,19 @@
 # Roadmap
 
+**Gate D maintenance measurement, investigation 045 (2026-11-27):** The last
+unmeasured viability gate now has fixed baselines instead of an assertion.
+Against metapac 0.10.3 (`a2261bc`) at depengine `698ffab`, depengine maintains
+12.4x the production lines, about 2,170x the test lines and 1.6x the
+manager-backend lines while covering more managers, with roughly 67x the
+production adapter churn of the mature alternative in the same window. Per-manager parser cost is
+close and multi-host intent can be leaner in depengine's schema, but the
+state/lock/recovery layer dominates. Gate D is **not met**, so the freeze and
+ADR-010 gate stay; the evidence now supports narrowing to a thin
+partial-failure/ownership layer or archiving the independent product, and that
+choice is a scope decision. LOC and commits are proxies, and the window
+compares initial construction with a mature steady state. See
+[research 045](research/2026-11-27-gate-d-maintenance-045.md).
+
 **Selector union and inspect-first remediation, delivery 044 (2026-11-27):**
 `--profile` now accepts the comma-separated list its help advertised, matching
 a tool when any listed tag matches and rejecting an unknown tag or an

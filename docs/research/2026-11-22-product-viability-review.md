@@ -210,6 +210,23 @@ dead-end message after `forget`, now replaced with the dpkg state and repair
 commands. Gate D is unchanged and still unfavorable to depengine, so the
 freeze and decision gate remain in force.
 
+## Addendum 2026-11-27: Gate D measured against metapac 0.10.3
+
+[Research 045](2026-11-27-gate-d-maintenance-045.md) replaces the standing
+"unmeasured" status with static counts and change volume at fixed baselines.
+depengine maintains 12.4x the production lines, about 2,170x the test lines and
+1.6x the manager-backend lines of metapac, while covering more managers and the
+state/lock/recovery layer that produced the Gate C advantage. Production
+adapter churn is roughly 67x larger. Per-manager parser cost is close and
+multi-host intent can be leaner in depengine's schema, but neither offsets the
+surface. Gate D is therefore **not met**: the current independent scope does not
+demonstrate lower total maintenance. The freeze and ADR-010 gate stay. The
+measured evidence supports narrowing toward a thin partial-failure/ownership
+layer over existing managers, or archiving the independent product; choosing
+between them is a scope decision, not an implementation step. LOC and commit
+churn are proxies, and the window compares depengine's initial construction
+with a mature project's steady state.
+
 ## Addendum 2026-11-23: first comparative probe
 
 [Research 033](2026-11-23-alternative-lifecycle-033.md) installed metapac 0.10.3
