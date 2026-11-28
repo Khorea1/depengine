@@ -87,6 +87,11 @@ Two details matter:
   `dpkg --configure -a` cannot end in a configured package here.
 - The metapac comparison runs its documented `clean`; the destructive removal
   is a difference in ownership semantics, not proof of a defect.
+- `audit` and `status` reconcile only tools with tracked state. After `forget`,
+  the half-configured package is reported as `missing` with an install
+  remediation, while `why` names the unresolved manager state. The operator is
+  not stuck (the install error carries the repair command), but the report's
+  first suggestion is a dead end; tracked as `dep-3sf`.
 - Gate D (maintenance cost) remains unmeasured and is not improved by this
   probe.
 

@@ -374,14 +374,18 @@ For Debian package compatibility and target rules, see the dedicated [`deb` meth
 | `secret_ref` | no | Typed Bearer credential reference used only for the primary artifact request |
 | `extract_to` | no | Extraction destination (default: `/usr/local/bin`) |
 | `strip_components` | no | Remove this many leading archive path components. Applies equally to tar and zip; negative or empty results are rejected. |
-| `entrypoints` | no | Map stable command names to relative files inside `extract_to`, e.g. `{ nvim = "bin/nvim" }`. |
+| `entrypoints` | no (required for a pinned archive) | Map stable command names to relative files inside `extract_to`, e.g. `{ nvim = "bin/nvim" }`. A checksum authenticates the downloaded archive, not an extracted file, so a pinned archive without entrypoints cannot be observed or verified and is refused before download. |
 | `link_dir` | no | Launcher directory. Defaults to `~/.local/bin` for user payloads and `/usr/local/bin` for system payloads. |
 | `binary` | no | Installed filename for a direct asset, or payload name used by check/remove. HTTP/GitHub values must be a single filename; absolute, drive-qualified, traversal, and separator-containing values are rejected. |
 | `portable_executable` | no | Explicit opt-in for a raw Windows `.exe` release binary. A standalone candidate requires `when = { os = ["windows"] }`; a shared GitHub candidate may instead select a Windows-only distribution whose asset and `binary` are both `.exe`. The file is copied, observed, and removed as a payload and is never run as an installer. |
 | `scope` | no | Portable installation scope: `"user"` (default for user placement under XDG) or `"system"`. When set, supplies platform-native install and link defaults (`~/.local/share/depengine/tools/<tool>` + `~/.local/bin` for user scope, `/opt/depengine/tools/<tool>` + `/usr/local/bin` for system scope) without needing Unix paths in manifests. Explicit `extract_to`/`link_dir` override independently. |
 | `sudo_required` | no | Boolean, default is **path-derived**: `false` when `extract_to` is inside the user's home (e.g. `~/.local/share/fonts`), `true` for system paths (e.g. the `/usr/local/bin` default). Set explicitly to override. |
-Archives are extracted into private staging, validated, then committed as one
-owned payload root. Elevated commits normalize owner uid 0 across the payload
+A pinned archive (a literal checksum other than `<algo>:auto`) must declare
+`entrypoints`; otherwise install refuses it as an unverifiable declaration
+before any download, and observation of its destination or PATH entry is
+`unknown` rather than present. An unpinned archive keeps presence-only
+observation. Archives are extracted into private staging, validated, then
+committed as one owned payload root. Elevated commits normalize owner uid 0 across the payload
 tree without dereferencing symlinks, set only the root mode to 0755, and preserve
 archive-derived modes on inner files and directories. Successful HTTP/GitHub
 archive installs persist ownership in depengine state and in a reserved
