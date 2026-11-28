@@ -115,7 +115,13 @@ func TestMutationLockSerializesDistinctTempNamespacesForSameConfig(t *testing.T)
 	if held.Warning() != "" {
 		t.Fatalf("shared lock unexpectedly degraded: %s", held.Warning())
 	}
-	if fi, err := os.Stat(filepath.Join(configHome, "depengine", "host.mutations.lock")); err != nil || !fi.Mode().IsRegular() {
+	// macOS resolves os.UserConfigDir from HOME, not XDG_CONFIG_HOME, so assert
+	// the location the host actually shares instead of the Linux convention.
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(filepath.Join(configDir, "depengine", "host.mutations.lock")); err != nil || !fi.Mode().IsRegular() {
 		t.Fatalf("config-root host lock missing: %v, %v", fi, err)
 	}
 
@@ -143,12 +149,23 @@ func TestMutationLockSerializesDistinctTempNamespacesForSameConfig(t *testing.T)
 // previously worked in the temp namespace; it must be reported as degraded.
 func TestMutationLockWarnsWhenConfigNamespaceIsUnusable(t *testing.T) {
 	isolateMutationLockTestNamespace(t)
-	file := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	// os.UserConfigDir ignores XDG_CONFIG_HOME on macOS and uses APPDATA on
+	// Windows, so make the platform's resolved directory unusable as a file.
+	configPath := filepath.Join(t.TempDir(), "not-a-directory")
+	t.Setenv("XDG_CONFIG_HOME", configPath)
+	t.Setenv("APPDATA", configPath)
+	if runtime.GOOS == "darwin" {
+		configPath = filepath.Join(home, "Library", "Application Support")
+		if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(configPath, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XDG_CONFIG_HOME", file)
-	t.Setenv("APPDATA", file)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
 	lock, err := LockMutationsContext(context.Background())

@@ -119,7 +119,9 @@ func TestCrossStateRemovalIsRefusedWhileAnotherRootTracksPackage(t *testing.T) {
 	}
 	if detail := sess.crossStateRemovalBlocker("primary", st.Tools["primary"]); detail == "" {
 		t.Fatal("blocker did not report the other root")
-	} else if !strings.Contains(detail, rootB) {
+	} else if !strings.Contains(detail, state.CanonicalSchemaPath(rootB)) {
+		// The registry stores canonical paths; on Windows that expands the
+		// short 8.3 form of the temp directory the test received.
 		t.Fatalf("blocker does not name the other state root: %s", detail)
 	}
 }
