@@ -1,51 +1,51 @@
 # Changelog
 
 ## Unreleased
-+- Reject `entrypoints` keys that are not bare filenames during validation,
-+  `why` and planning, instead of after downloading and extracting the archive.
-+  Distribution overrides follow the same rule; the message names the offending
-+  key.
-+- `--profile` now accepts a comma-separated list of tags as a union for
-+  `install`, `update` and `graph` (trimmed, case-insensitive, duplicates
-+  ignored). A list containing an unknown tag, or only separators, is rejected
-+  with the unmatched value; the help text no longer implies a single tag.
-+- Argument-count mistakes (for example `depengine import` or `depengine why
-+  fd extra`) now print `error:`, the command's usage line and its examples,
-+  then exit 2 instead of leaking Cobra's bare message and exit 1. Runtime
-+  failures keep their existing codes.
-+- `depengine init` without `--add` now writes an empty `[tools]` table with
-+  commented examples instead of fictional `tool1`/`tool2` entries. The
-+  confirmation says no tools are declared yet and points at editing `[tools]`
-+  and previewing with `install --dry-run`, so `validate` and a dry run no
-+  longer look like success for a scaffold that installs nothing.
-+- Take a cross-root `host.mutations.lock` in the per-user configuration
+- Reject `entrypoints` keys that are not bare filenames during validation,
+  `why` and planning, instead of after downloading and extracting the archive.
+  Distribution overrides follow the same rule; the message names the offending
+  key.
+- `--profile` now accepts a comma-separated list of tags as a union for
+  `install`, `update` and `graph` (trimmed, case-insensitive, duplicates
+  ignored). A list containing an unknown tag, or only separators, is rejected
+  with the unmatched value; the help text no longer implies a single tag.
+- Argument-count mistakes (for example `depengine import` or `depengine why
+  fd extra`) now print `error:`, the command's usage line and its examples,
+  then exit 2 instead of leaking Cobra's bare message and exit 1. Runtime
+  failures keep their existing codes.
+- `depengine init` without `--add` now writes an empty `[tools]` table with
+  commented examples instead of fictional `tool1`/`tool2` entries. The
+  confirmation says no tools are declared yet and points at editing `[tools]`
+  and previewing with `install --dry-run`, so `validate` and a dry run no
+  longer look like success for a scaffold that installs nothing.
+- Take a cross-root `host.mutations.lock` in the per-user configuration
   directory before the legacy temp-root lock. Two CLI processes with different
   `TMPDIR` values and different state roots now serialize their registry
   reads and publications instead of racing, while the legacy temp lock keeps
   coordination with older clients that share `TMPDIR`. An unavailable config
   namespace degrades to the temp/state locks with a warning rather than
   blocking mutations.
-+- Report a dpkg package that is present but not fully installed
+- Report a dpkg package that is present but not fully installed
   (`half-configured`, `unpacked`, `half-installed`, pending triggers, or
   requiring reinstallation) with its dpkg status and a repair path
   (`dpkg --configure -a` or `apt-get install -f`) instead of only "package
   status is incomplete or unsupported". A failed `postinst` otherwise left the
   operator with an install that failed closed and no next step; found by the
   042 real apt/dpkg comparison against metapac.
-+- Refuse to infer a pinned HTTP/GitHub archive's identity from presence: a
+- Refuse to infer a pinned HTTP/GitHub archive's identity from presence: a
   tracked archive with a missing or unresolved recorded checksum is no longer
   relabeled as a newly pinned artifact, an external payload with declared
   entrypoints is not adopted, and a pinned archive without entrypoints is a
   terminal declaration error before download with `unknown` observation.
   `why` reports `artifact_provenance_conflict`, and lock resolution reports
   `invalid_declaration`, for the same conditions.
-+- Report a durable unresolved installer entry in `depengine why` (and `why
+- Report a durable unresolved installer entry in `depengine why` (and `why
   --all`) instead of presenting candidates as runnable: every candidate is
   now `failed` with reason `install_attempt_unresolved`, and the detail names
   the blocked method, start time and the `forget` release. Install refuses
   before candidate evaluation, so the old explanation contradicted the command
   it was explaining.
-+- Persist the ordinary installer-entry boundary before the first before-install
+- Persist the ordinary installer-entry boundary before the first before-install
   hook that will run, not only before the adapter. A hook is arbitrary code, so
   a failed install or hook now leaves an unresolved attempt that blocks retry
   until `forget` instead of silently re-running the hook. Once a before-hook has
@@ -55,17 +55,17 @@
   WAL adopts and releases that marker in the same save that persists the WAL,
   so a crash after WAL creation cannot block its own recovery. Preparation
   journals keep their existing boundary.
-+- Point the `audit` install, upgrade and repair remediation at inspection and
+- Point the `audit` install, upgrade and repair remediation at inspection and
   `forget` when an unresolved installer entry exists, instead of telling the
   operator to run an operation that the same report says is blocked (missing,
   outdated and broken rows share one guard); stop rendering `npm/npm` when a
   recorded attempt's method and kind are equal. Found by the 035 real
   mutate-then-fail npm comparison against metapac.
-+- Surface an unresolved installer entry in `audit` as
+- Surface an unresolved installer entry in `audit` as
   `E_INSTALL_ATTEMPT_UNRESOLVED` with the method, start time and the `forget`
   remediation. A killed installer could block future installs while inventory
   looked clean, and only a later install failure revealed it.
-+- Fail closed when another live state root tracks the same declared package at a
+- Fail closed when another live state root tracks the same declared package at a
   version depengine cannot prove equal: an install or upgrade with an unknown,
   channel (`latest`) or missing version on either side now refuses instead of
   assuming compatibility, because it cannot know whether the shared package
