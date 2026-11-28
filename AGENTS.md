@@ -12,7 +12,7 @@ Primary sources of truth:
 - `docs/schema-reference.md` and `docs/specs/`: schema and compatibility contracts.
 - `docs/support-boundary.md`: supported artifact/lockfile boundaries.
 - `go.mod`, `.golangci.yml`, `.goreleaser.yaml`, and CI: toolchain, release, and validation configuration.
-- `schema.toml`: project dependency intent.
+- `schema.example.toml`: example project declaration; a project's own `schema.toml` is operator-local and gitignored.
 - `~/.config/depengine/manifest.toml`: operator-local installation knowledge.
 
 ## Core contracts
