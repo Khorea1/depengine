@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- `undo` now releases only records the snapshot's schema owns. When another
+  schema added a tool after the snapshot and the original schema wrote state
+  last, the last-writer `SchemaPath` matched and `undo` could remove the other
+  project's tool. The per-tool `owner_schema_path` now decides: foreign records
+  are preserved with a warning, and `undo --format json` lists them under
+  `preserved`. Records without an owner and snapshots without schema identity
+  keep their previous behavior.
 - Resolve OpenWrt 25.12 and later to the new `openwrt` (apk) clan instead of
   `opkg`, which no longer exists there. OpenWrt 24.10 and older keep the
   legacy `opkg` clan, and `distro_family` treats `openwrt` and `opkg` as

@@ -1,5 +1,16 @@
 # Roadmap
 
+**Undo ownership isolation, delivery 048 (2026-11-27):** `undo` compared only
+the last-writer `SchemaPath` with the snapshot, so when schema A snapshotted,
+schema B added a tool, and A then wrote state again, A's `undo` removed B's
+record and could uninstall B's package. Undo now splits additions by the
+per-tool `owner_schema_path`: records owned by another schema are preserved
+with a warning and reported as `preserved` in JSON, while unowned legacy
+records and snapshots without schema identity keep the old behavior. This
+closes one cross-project destructive path; the global claim ledger, upgrade
+isolation within one state root, and undo invoked from a different project
+still require the ADR-010 ledger. See `dep-xfg` and `dep-vd0`.
+
 **Diverse native managers and OpenWrt's apk split, delivery 047 (2026-11-27):**
 The integration matrix now runs real lifecycles for OpenWrt 24.10 (opkg),
 OpenWrt 25.12 (apk), Void musl (xbps), openSUSE Tumbleweed (zypper), and a
