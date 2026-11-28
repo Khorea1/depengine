@@ -137,14 +137,14 @@ func runUndo(ctx context.Context, undoList *bool, undoSpecific *string, undoJSON
 	defer func() { _ = ls.Close() }()
 
 	curState := ls.State()
-	toRemove := diffUndoTools(curState.Tools, snapState.Tools)
-	if len(toRemove) == 0 {
+	added := diffUndoTools(curState.Tools, snapState.Tools)
+	if len(added) == 0 {
 		// Do not restore snapshot state here: tools the user deliberately
 		// removed after the snapshot exist in snapState but not in curState;
 		// restoring snapState.Tools would reintroduce phantom entries.
 		log.Default.Info("nothing to undo (no tools were added since snapshot)")
 		if *undoJSON {
-			return writeUndoReport(snapPath, []string{}, []string{})
+			return writeUndoReport(snapPath, []string{}, []string{}, nil)
 		}
 		return nil
 	}
@@ -155,6 +155,19 @@ func runUndo(ctx context.Context, undoList *bool, undoSpecific *string, undoJSON
 	if err := validateUndoSnapshot(curState, snapState); err != nil {
 		log.Default.Error("unsafe undo", "error", err)
 		return exitWithCode(3)
+	}
+
+	// The last writer can match the snapshot while another schema added a
+	// record in between. Release only records this snapshot's schema owns.
+	toRemove, foreign := splitUndoOwnership(added, curState.Tools, snapState.SchemaPath)
+	if len(foreign) > 0 {
+		log.Default.Warn("undo preserves tools tracked by another schema", "schema", snapState.SchemaPath, "tools", strings.Join(foreign, ", "))
+	}
+	if len(toRemove) == 0 {
+		if *undoJSON {
+			return writeUndoReport(snapPath, []string{}, []string{}, foreign)
+		}
+		return nil
 	}
 
 	facts := gatherUndoFacts()
@@ -173,7 +186,7 @@ func runUndo(ctx context.Context, undoList *bool, undoSpecific *string, undoJSON
 	}
 	recordRemoveJournal("undo", nil, succeeded, requested, originalTools)
 	if *undoJSON && (saveErr == nil || hadFailure) {
-		if err := writeUndoReport(snapPath, sortedBoolKeys(succeeded), missingStringKeys(toRemove, succeeded)); err != nil {
+		if err := writeUndoReport(snapPath, sortedBoolKeys(succeeded), missingStringKeys(toRemove, succeeded), foreign); err != nil {
 			return exitWithCode(3)
 		}
 	}
@@ -182,13 +195,14 @@ func runUndo(ctx context.Context, undoList *bool, undoSpecific *string, undoJSON
 
 // undoMachineReport is the `undo --format json` payload for an executed undo.
 type undoMachineReport struct {
-	Snapshot string   `json:"snapshot"`
-	Removed  []string `json:"removed"`
-	Failed   []string `json:"failed"`
+	Snapshot  string   `json:"snapshot"`
+	Removed   []string `json:"removed"`
+	Failed    []string `json:"failed"`
+	Preserved []string `json:"preserved,omitempty"`
 }
 
-func writeUndoReport(snapshot string, removed, failed []string) error {
-	return writeMachineOutput(os.Stdout, "undo", undoMachineReport{Snapshot: snapshot, Removed: removed, Failed: failed})
+func writeUndoReport(snapshot string, removed, failed, preserved []string) error {
+	return writeMachineOutput(os.Stdout, "undo", undoMachineReport{Snapshot: snapshot, Removed: removed, Failed: failed, Preserved: preserved})
 }
 
 // missingStringKeys returns the sorted names present in want and absent from
@@ -317,6 +331,26 @@ func diffUndoTools(curTools, snapTools map[string]state.ToolState) []string {
 		}
 	}
 	return toRemove
+}
+
+// splitUndoOwnership separates additions since the snapshot that this undo may
+// release from records another schema owns. SchemaPath records only the last
+// writer, so the per-tool owner is the only evidence that an addition came from
+// a different project. Records without an owner, and snapshots without schema
+// identity, keep the pre-ownership behavior: there is nothing to compare.
+func splitUndoOwnership(added []string, curTools map[string]state.ToolState, snapshotSchema string) (removable, foreign []string) {
+	owner := state.CanonicalSchemaPath(snapshotSchema)
+	for _, name := range added {
+		recorded := state.CanonicalSchemaPath(curTools[name].OwnerSchemaPath)
+		if owner != "" && recorded != "" && recorded != owner {
+			foreign = append(foreign, name)
+			continue
+		}
+		removable = append(removable, name)
+	}
+	sort.Strings(removable)
+	sort.Strings(foreign)
+	return removable, foreign
 }
 
 // validateUndoSnapshot rejects detectable cross-schema and stale snapshots

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -251,6 +252,41 @@ func TestDiffUndoTools(t *testing.T) {
 	}
 }
 
+func TestSplitUndoOwnershipPreservesOtherSchemaRecords(t *testing.T) {
+	const schemaA = "/projects/a/schema.toml"
+	const schemaB = "/projects/b/schema.toml"
+	current := map[string]state.ToolState{
+		"from-a": {Method: "go", MethodKind: "go", OwnerSchemaPath: schemaA},
+		"from-b": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: schemaB},
+		"legacy": {Method: "go", MethodKind: "go"},
+	}
+
+	removable, foreign := splitUndoOwnership([]string{"legacy", "from-b", "from-a"}, current, schemaA)
+	if want := []string{"from-a", "legacy"}; !reflect.DeepEqual(removable, want) {
+		t.Errorf("removable = %v, want %v", removable, want)
+	}
+	if want := []string{"from-b"}; !reflect.DeepEqual(foreign, want) {
+		t.Errorf("foreign = %v, want %v", foreign, want)
+	}
+
+	// A snapshot without schema identity has no project to compare against;
+	// keep the pre-ownership behavior instead of guessing.
+	removable, foreign = splitUndoOwnership([]string{"legacy", "from-b", "from-a"}, current, "")
+	if len(removable) != 3 || len(foreign) != 0 {
+		t.Errorf("no-identity split = %v removable, %v foreign; want all removable", removable, foreign)
+	}
+}
+
+func TestSplitUndoOwnershipCanonicalizesOwner(t *testing.T) {
+	dir := t.TempDir()
+	schema := filepath.Join(dir, "schema.toml")
+	current := map[string]state.ToolState{"tool": {OwnerSchemaPath: schema}}
+	removable, foreign := splitUndoOwnership([]string{"tool"}, current, filepath.Join(dir, ".", "schema.toml"))
+	if len(removable) != 1 || len(foreign) != 0 {
+		t.Fatalf("canonical owner split = %v removable, %v foreign; want the record removable", removable, foreign)
+	}
+}
+
 func TestResolveUndoMethodKind(t *testing.T) {
 	ts := state.ToolState{Method: "go", MethodKind: "golang"}
 	if got := resolveUndoMethodKind(ts); got != "golang" {
@@ -496,5 +532,40 @@ func TestRunUndoRejectsExternalSchemaBeforeRemovalAndKeepsState(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, after) {
 		t.Fatalf("undo modified global state on cross-schema refusal: before=%+v after=%+v", before, after)
+	}
+}
+
+// A schema that wrote last can still see another schema's addition in the
+// shared state file. Undo must release only the invoking schema's records, even
+// though the last-writer SchemaPath matches the snapshot.
+func TestRunUndoPreservesAdditionsOwnedByAnotherSchema(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	old := state.ToolState{Method: "native", MethodKind: "native", OwnerSchemaPath: "/project-a/schema.toml", Config: map[string]any{"pkg": "rust"}}
+	initial := &state.State{Version: state.CurrentVersion, SchemaPath: "/project-a/schema.toml", Tools: map[string]state.ToolState{"rust": old}}
+	if err := state.Save(initial); err != nil {
+		t.Fatalf("seed initial state: %v", err)
+	}
+	snapshot, err := state.SaveSnapshot()
+	if err != nil {
+		t.Fatalf("save snapshot: %v", err)
+	}
+	current := &state.State{Version: state.CurrentVersion, SchemaPath: "/project-a/schema.toml", Tools: map[string]state.ToolState{
+		"rust":  old,
+		"other": {Method: "no-such-method", MethodKind: "no-such-method", OwnerSchemaPath: "/project-b/schema.toml", Config: map[string]any{"pkg": "other"}},
+	}}
+	if err := state.Save(current); err != nil {
+		t.Fatalf("seed other project: %v", err)
+	}
+	list, jsonOut := false, false
+	specific := snapshot.Path
+	if err := runUndo(context.Background(), &list, &specific, &jsonOut); err != nil {
+		t.Fatalf("undo with only another schema's additions returned %v, want nil", err)
+	}
+	after, err := state.Load()
+	if err != nil {
+		t.Fatalf("read state after undo: %v", err)
+	}
+	if _, ok := after.Tools["other"]; !ok {
+		t.Fatal("undo released a record owned by another schema")
 	}
 }
