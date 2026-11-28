@@ -247,7 +247,9 @@ Removal uses it only as **provenance**, never as physical ownership:
   only records owned by the snapshot's schema. The last-writer `SchemaPath` is
   not enough, because another schema can add a record and the original schema
   can write again. Foreign records are preserved with a warning and reported as
-  `preserved` in JSON; unowned legacy records keep their previous behavior.
+  `preserved` in JSON; unowned legacy records keep their previous behavior, and
+  a first-install snapshot without schema identity falls back to the current
+  last writer rather than treating every owner as removable.
 
 The field is backward compatible: existing state files load with an empty owner,
 and old binaries ignore the new key. It does **not** establish cross-state

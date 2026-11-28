@@ -159,9 +159,15 @@ func runUndo(ctx context.Context, undoList *bool, undoSpecific *string, undoJSON
 
 	// The last writer can match the snapshot while another schema added a
 	// record in between. Release only records this snapshot's schema owns.
-	toRemove, foreign := splitUndoOwnership(added, curState.Tools, snapState.SchemaPath)
+	// A first-install snapshot has no schema identity, so fall back to the
+	// current last writer rather than treating every owner as removable.
+	owner := snapState.SchemaPath
+	if owner == "" {
+		owner = curState.SchemaPath
+	}
+	toRemove, foreign := splitUndoOwnership(added, curState.Tools, owner)
 	if len(foreign) > 0 {
-		log.Default.Warn("undo preserves tools tracked by another schema", "schema", snapState.SchemaPath, "tools", strings.Join(foreign, ", "))
+		log.Default.Warn("undo preserves tools tracked by another schema", "schema", owner, "tools", strings.Join(foreign, ", "))
 	}
 	if len(toRemove) == 0 {
 		if *undoJSON {
@@ -336,8 +342,9 @@ func diffUndoTools(curTools, snapTools map[string]state.ToolState) []string {
 // splitUndoOwnership separates additions since the snapshot that this undo may
 // release from records another schema owns. SchemaPath records only the last
 // writer, so the per-tool owner is the only evidence that an addition came from
-// a different project. Records without an owner, and snapshots without schema
-// identity, keep the pre-ownership behavior: there is nothing to compare.
+// a different project. Records without an owner keep the pre-ownership
+// behavior; callers pass a fallback owner when the snapshot has no schema
+// identity.
 func splitUndoOwnership(added []string, curTools map[string]state.ToolState, snapshotSchema string) (removable, foreign []string) {
 	owner := state.CanonicalSchemaPath(snapshotSchema)
 	for _, name := range added {
