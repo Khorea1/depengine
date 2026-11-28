@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
++- Reject `entrypoints` keys that are not bare filenames during validation,
++  `why` and planning, instead of after downloading and extracting the archive.
++  Distribution overrides follow the same rule; the message names the offending
++  key.
 +- `--profile` now accepts a comma-separated list of tags as a union for
 +  `install`, `update` and `graph` (trimmed, case-insensitive, duplicates
 +  ignored). A list containing an unknown tag, or only separators, is rejected

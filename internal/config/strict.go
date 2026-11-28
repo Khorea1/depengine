@@ -371,6 +371,13 @@ func validateMethodValue(raw any, path, declaredKind string, errs *[]string) {
 					name, _ := v[key].(string)
 					validateBinaryNameValue(name, path+".binary", errs)
 				}
+				if key == "entrypoints" {
+					if table, ok := v[key].(map[string]any); ok {
+						for _, name := range sortedMapKeys(table) {
+							validateEntrypointNameValue(name, path+".entrypoints."+name, errs)
+						}
+					}
+				}
 			}
 		}
 		if known {
@@ -563,6 +570,19 @@ func validateBinaryNameValue(name, path string, errs *[]string) {
 	}
 }
 
+// validateEntrypointNameValue applies the executable single-filename rule to
+// launcher names, which become files in link_dir. Unlike binary, an empty name
+// has no fallback and is always invalid. The install-time guard in
+// internal/httpdownload remains the last line of defense for deferred
+// declarations, but authoring must reject the name before any download.
+func validateEntrypointNameValue(name, path string, errs *[]string) {
+	if name == "" {
+		*errs = append(*errs, path+": entrypoint name is required")
+		return
+	}
+	validateBinaryNameValue(name, path, errs)
+}
+
 // checkEffectiveRequires enforces a contract's Requires pairs against an
 // integrity view (base fields overlaid with distribution overrides). The base
 // table path already enforces these pairs for hand-written candidates via
@@ -694,6 +714,7 @@ func validateDistributions(raw any, base map[string]any, path string, contract *
 					if !ok || endpoint == "" {
 						*errs = append(*errs, p+".entrypoints."+name+": must be a string")
 					}
+					validateEntrypointNameValue(name, p+".entrypoints."+name, errs)
 				}
 			}
 		}
