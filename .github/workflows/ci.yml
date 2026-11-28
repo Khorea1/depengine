@@ -100,7 +100,8 @@ jobs:
         if-no-files-found: error
 
   # Multi-distro integration suite (Docker Compose, 4 distros plus real native
-  # lifecycle coverage for Fedora, Alpine, and Termux). Docker is required: if
+  # lifecycle coverage for Fedora, Alpine, Termux, Void, OpenWrt opkg/apk,
+  # openSUSE zypper, and a no-manager BusyBox host). Docker is required: if
   # unavailable, the job fails instead of reporting a false green.
   integration:
     runs-on: ubuntu-24.04
@@ -118,10 +119,11 @@ jobs:
           exit 1
         fi
 
-    - name: Run docker integration suite (debian, arch, fedora, alpine, native lifecycle)
+    - name: Run docker integration suite (distros and native lifecycles)
       run: |
         docker compose -f tests/integration/docker-compose.yml build
-        for distro in debian arch fedora alpine fedora-native alpine-native termux-native; do
+        for distro in debian arch fedora alpine fedora-native alpine-native termux-native \
+          openwrt-opkg-native openwrt-apk-native void-native busybox-no-manager opensuse-native; do
           docker compose -f tests/integration/docker-compose.yml run --rm "$distro"
         done
 

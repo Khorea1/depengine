@@ -1,5 +1,21 @@
 # Roadmap
 
+**Diverse native managers and OpenWrt's apk split, delivery 047 (2026-11-27):**
+The integration matrix now runs real lifecycles for OpenWrt 24.10 (opkg),
+OpenWrt 25.12 (apk), Void musl (xbps), openSUSE Tumbleweed (zypper), and a
+no-manager BusyBox rootfs. The new environments exposed four real defects:
+OpenWrt 25.12 was still resolved as opkg; `opkg status` exits 0 for an absent
+package and produced a false present; Void skipped the first install because
+its repository index was not synced before the availability probe and its
+logical name `xbps` is not an executable; and a host with no manager was
+reported as available by `why`/dry-run. Fixes: version-split `openwrt` clan
+with opkg/openwrt family aliases, a structured opkg observer, `NeedsSync` plus
+`xbps-install -S` for Void, `Manager.Executable`/`Binary()`, and availability
+that requires the manager binary on PATH. Limits: amd64 roots, one package,
+no OpenWrt in-place opkg-to-apk upgrade, no procd/overlayfs, rolling openSUSE
+tag. The freeze and ADR-010 gate remain. See
+[research 047](research/2026-11-27-native-environments-047.md).
+
 **Termux native lifecycle in the Termux rootfs image, delivery 046
 (2026-11-27):** The integration compose suite now runs the shared native
 lifecycle harness against real Termux `pkg` in `termux/termux-docker`, built

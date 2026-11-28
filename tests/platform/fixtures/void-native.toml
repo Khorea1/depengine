@@ -1,0 +1,7 @@
+schema_version = 1
+
+[tools.depengine-void-native]
+method_only = ["native"]
+
+[tools.depengine-void-native.native]
+pkg = "tree"

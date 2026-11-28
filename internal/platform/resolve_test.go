@@ -39,6 +39,43 @@ func TestResolveFamilyTable(t *testing.T) {
 	}
 }
 
+func TestResolveOpenWRTVersionSplit(t *testing.T) {
+	cases := []struct{ version, want string }{
+		{"24.10", "opkg"},
+		{"24.10-SNAPSHOT", "opkg"},
+		{"25.12", "openwrt"},
+		{"25.12-SNAPSHOT", "openwrt"},
+		{"26.04", "openwrt"},
+		{"snapshot", "openwrt"},
+		{"", "opkg"},
+		{"garbage", "opkg"},
+		{"25", "opkg"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.version, func(t *testing.T) {
+			f := &Facts{DistroID: "openwrt", DistroVersion: tc.version}
+			if got := ResolveFamily(f); got != tc.want {
+				t.Fatalf("ResolveFamily(openwrt %q) = %q, want %q", tc.version, got, tc.want)
+			}
+		})
+	}
+	if got := ResolveFamily(&Facts{DistroID: "lede", DistroVersion: "25.12"}); got != "openwrt" {
+		t.Fatalf("lede 25.12 = %q, want openwrt", got)
+	}
+}
+
+func TestOpenWrtFamilyAliasMatchesBothDirections(t *testing.T) {
+	if !MatchesDistroFamily("openwrt", []string{"opkg"}) {
+		t.Fatal("openwrt clan should match the legacy opkg family")
+	}
+	if !MatchesDistroFamily("opkg", []string{"openwrt"}) {
+		t.Fatal("legacy opkg clan should match the openwrt family")
+	}
+	if MatchesDistroFamily("openwrt", []string{"alpine"}) {
+		t.Fatal("openwrt must not match alpine")
+	}
+}
+
 func TestMatchesDistroFamily(t *testing.T) {
 	if !MatchesDistroFamily("arch", []string{"debian", "arch"}) {
 		t.Fatal("arch in [debian,arch] should match")

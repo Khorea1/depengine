@@ -67,6 +67,95 @@ services:
       - -c
       - cp tests/platform/fixtures/alpine-native.toml /tmp/schema.toml && sh tests/platform/native-lifecycle.sh /tmp/schema.toml depengine-alpine-native
 
+  # OpenWrt 24.10 still uses opkg; 25.12 replaced it with apk. The rootfs
+  # images do not create /var/lock, which opkg needs in a container, so the
+  # command creates it before the lifecycle harness runs.
+  openwrt-opkg-native:
+    build:
+      context: ../..
+      dockerfile: tests/integration/Dockerfile.static
+      args:
+        BASE_IMAGE: ghcr.io/openwrt/rootfs:x86-64-openwrt-24.10
+    volumes:
+      - ../../:/depengine:ro
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /var/lock /var/run
+        export DEPENGINE_BIN=/depengine-bin DEPENGINE_NOSUDO=1
+        cp /depengine/tests/platform/fixtures/openwrt-native.toml /tmp/schema.toml
+        sh /depengine/tests/platform/native-lifecycle.sh /tmp/schema.toml depengine-openwrt-native
+
+  openwrt-apk-native:
+    build:
+      context: ../..
+      dockerfile: tests/integration/Dockerfile.static
+      args:
+        BASE_IMAGE: ghcr.io/openwrt/rootfs:x86-64-openwrt-25.12
+    volumes:
+      - ../../:/depengine:ro
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /var/lock /var/run
+        export DEPENGINE_BIN=/depengine-bin DEPENGINE_NOSUDO=1
+        cp /depengine/tests/platform/fixtures/openwrt-native.toml /tmp/schema.toml
+        sh /depengine/tests/platform/native-lifecycle.sh /tmp/schema.toml depengine-openwrt-native
+
+  # Void's xbps manager on a musl/BusyBox rootfs. The repository index must be
+  # synced before xbps-query -R can answer the availability probe.
+  void-native:
+    build:
+      context: ../..
+      dockerfile: tests/integration/Dockerfile.static
+      args:
+        BASE_IMAGE: ghcr.io/void-linux/void-musl-busybox
+    volumes:
+      - ../../:/depengine:ro
+    command:
+      - sh
+      - -c
+      - |
+        export DEPENGINE_BIN=/depengine-bin DEPENGINE_NOSUDO=1
+        cp /depengine/tests/platform/fixtures/void-native.toml /tmp/schema.toml
+        sh /depengine/tests/platform/native-lifecycle.sh /tmp/schema.toml depengine-void-native
+
+  # A second RPM-backed manager (zypper) on a non-Fedora distribution.
+  opensuse-native:
+    build:
+      context: ../..
+      dockerfile: tests/integration/Dockerfile.static
+      args:
+        BASE_IMAGE: opensuse/tumbleweed
+    volumes:
+      - ../../:/depengine:ro
+    command:
+      - sh
+      - -c
+      - |
+        export DEPENGINE_BIN=/depengine-bin DEPENGINE_NOSUDO=1
+        cp /depengine/tests/platform/fixtures/opensuse-native.toml /tmp/schema.toml
+        sh /depengine/tests/platform/native-lifecycle.sh /tmp/schema.toml depengine-opensuse-native
+
+  # No package manager at all: the native adapter must report unavailable and
+  # the install must skip without a fabricated mutation.
+  busybox-no-manager:
+    build:
+      context: ../..
+      dockerfile: tests/integration/Dockerfile.static
+      args:
+        BASE_IMAGE: busybox:musl
+    volumes:
+      - ../../:/depengine:ro
+    command:
+      - sh
+      - -c
+      - |
+        export DEPENGINE_BIN=/depengine-bin
+        sh /depengine/tests/platform/no-manager-smoke.sh /depengine/tests/platform/fixtures/no-manager.toml
+
   # Real Termux pkg lifecycle in the published Termux rootfs image. The image
   # has no /tmp and its entrypoint switches to uid 1000 with a clean
   # environment, so the fixture goes under $TMPDIR and variables are set inside

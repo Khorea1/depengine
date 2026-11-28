@@ -1,0 +1,7 @@
+schema_version = 1
+
+[tools.depengine-opensuse-native]
+method_only = ["native"]
+
+[tools.depengine-opensuse-native.native]
+pkg = "tree"

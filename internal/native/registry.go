@@ -28,6 +28,9 @@ import "sort"
 // are implemented separately when exit-code checks cannot prove installed state.
 type Manager struct {
 	Name string // display/log name: "apt", "pacman", "dnf"...
+	// Executable is the concrete binary to probe when it differs from the
+	// logical manager name (e.g. Void exposes xbps-install, not xbps).
+	Executable string
 
 	SudoRequired bool // prefix sudo when the process is not root
 
@@ -130,11 +133,14 @@ var managers = map[string]Manager{
 		RemoveCmd:    []string{"apk", "del", "{pkg}"},
 		AtomicBatch:  true,
 	},
-	// void uses xbps-install -Sy (sync + install in one command).
-	// NeedsSync is false because -Sy handles the sync inline.
+	// void installs with -Sy, but the repository index must exist before the
+	// availability probe (xbps-query -R) can see a package on a fresh rootfs.
 	"void": {
 		Name:         "xbps",
+		Executable:   "xbps-install",
 		SudoRequired: true,
+		NeedsSync:    true,
+		SyncCmd:      []string{"xbps-install", "-S"},
 		InstallCmd:   []string{"xbps-install", "-Sy", "{pkg}"},
 		CheckCmd:     []string{"xbps-query", "{pkg}"},
 		// xbps-query -R queries the (synced) repo index rather than the
@@ -291,13 +297,29 @@ var managers = map[string]Manager{
 		AtomicBatch: true,
 	},
 
-	// opkg — embedded Linux package manager (OpenWrt, LEDE, etc).
+	// opkg — embedded Linux package manager used by OpenWrt 24.10 and older.
+	// `opkg status` exits 0 for an absent package, so installed state uses the
+	// structured observer in opkg_observe.go instead of CheckCmd.
 	"opkg": {
 		Name:         "opkg",
 		SudoRequired: true,
+		NeedsSync:    true,
+		SyncCmd:      []string{"opkg", "update"},
 		InstallCmd:   []string{"opkg", "install", "{pkg}"},
-		CheckCmd:     []string{"opkg", "status", "{pkg}"},
 		RemoveCmd:    []string{"opkg", "remove", "{pkg}"},
+		AtomicBatch:  true,
+	},
+
+	// openwrt — OpenWrt 25.12 and later, which replaced opkg with apk. OpenWrt
+	// normally runs as root and does not ship sudo, so SudoRequired is false.
+	"openwrt": {
+		Name:         "apk",
+		SudoRequired: false,
+		NeedsSync:    true,
+		SyncCmd:      []string{"apk", "update"},
+		InstallCmd:   []string{"apk", "add", "{pkg}"},
+		CheckCmd:     []string{"apk", "info", "-e", "{pkg}"},
+		RemoveCmd:    []string{"apk", "del", "{pkg}"},
 		AtomicBatch:  true,
 	},
 }
@@ -309,6 +331,7 @@ var managers = map[string]Manager{
 var managerNameToClan = map[string]string{
 	// Disambiguate managers with the same binary name across clans.
 	"apt":     "debian", // debian and mint both use "apt"; debian is the primary
+	"apk":     "alpine", // alpine and openwrt both use "apk"; alpine is the primary
 	"emerge":  "gentoo", // gentoo package manager
 	"portage": "gentoo", // backward compat for schema entries using "portage"
 	"yum":     "fedora", // yum is a symlink to dnf on modern systems
@@ -321,6 +344,15 @@ var managerNameToClan = map[string]string{
 func ManagerNameToClan(name string) (string, bool) {
 	clan, ok := managerNameToClan[name]
 	return clan, ok
+}
+
+// Binary returns the executable to probe for this manager. Most managers use
+// their logical name; Void is the current exception (xbps-install).
+func (m Manager) Binary() string {
+	if m.Executable != "" {
+		return m.Executable
+	}
+	return m.Name
 }
 
 // ManagerBinaryNames returns binary-name aliases accepted as native method
@@ -340,8 +372,8 @@ func ManagerBinaryNames() []string {
 func ManagerExecutableNames() []string {
 	seen := make(map[string]bool, len(managers)*3)
 	for _, manager := range managers {
-		if manager.Name != "" {
-			seen[manager.Name] = true
+		if binary := manager.Binary(); binary != "" {
+			seen[binary] = true
 		}
 		if len(manager.SyncCmd) > 0 && manager.SyncCmd[0] != "" {
 			seen[manager.SyncCmd[0]] = true
@@ -377,6 +409,7 @@ var clanToManagerKey = map[string]string{
 	"windows": "windows-winget",
 	"mint":    "mint",
 	"opkg":    "opkg",
+	"openwrt": "openwrt",
 }
 
 // IsDpkgClan reports whether this clan uses dpkg structured status queries.

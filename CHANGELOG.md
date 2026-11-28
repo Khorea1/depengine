@@ -1,6 +1,20 @@
 # Changelog
 
 ## Unreleased
+- Resolve OpenWrt 25.12 and later to the new `openwrt` (apk) clan instead of
+  `opkg`, which no longer exists there. OpenWrt 24.10 and older keep the
+  legacy `opkg` clan, and `distro_family` treats `openwrt` and `opkg` as
+  aliases for the same lineage.
+- Observe opkg installed state from `opkg status` output instead of its exit
+  code. `opkg status` exits 0 for an absent package, so OpenWrt 24.10 could
+  report every package as installed and skip the install; empty output is
+  absence and unknown or malformed output fails closed.
+- Sync Void's xbps repository index before the availability probe and probe
+  `xbps-install` as the manager binary. A fresh Void rootfs previously skipped
+  the package as not found.
+- Report the native adapter as unavailable when the resolved clan has no
+  manager binary on PATH. A minimal BusyBox host previously showed the native
+  method as ready and a dry run claimed it would install.
 - Reject `entrypoints` keys that are not bare filenames during validation,
   `why` and planning, instead of after downloading and extracting the archive.
   Distribution overrides follow the same rule; the message names the offending

@@ -25,6 +25,8 @@ type NativeAdapter struct {
 	clan         string    // detected on first Available() call
 	declaredClan string    // immutable constructor input; safe for host-free effect descriptions
 	once         sync.Once // ensures detectClan runs exactly once
+	availOnce    sync.Once
+	available    bool
 }
 
 // NewNativeAdapter creates an adapter. Clan is detected automatically when omitted.
@@ -49,7 +51,7 @@ func (a *NativeAdapter) detectClan(ctx context.Context, rn run.Runner) string {
 			if !ok {
 				continue
 			}
-			if run.LookPath(ctx, rn, mgr.Name) {
+			if run.LookPath(ctx, rn, mgr.Binary()) {
 				a.clan = clan
 				break
 			}
@@ -58,9 +60,20 @@ func (a *NativeAdapter) detectClan(ctx context.Context, rn run.Runner) string {
 	return a.clan
 }
 
-// Available probes each known native manager binary until one is found.
+// Available probes the detected clan's manager binary. A resolved clan alone
+// is not enough: hosts such as a minimal BusyBox image resolve to "unknown",
+// and a pre-set clan can name a manager that is not installed. The result is
+// cached alongside the clan so repeated availability checks do not probe again.
 func (a *NativeAdapter) Available(ctx context.Context, rn run.Runner) bool {
-	return a.detectClan(ctx, rn) != ""
+	clan := a.detectClan(ctx, rn)
+	if clan == "" {
+		return false
+	}
+	a.availOnce.Do(func() {
+		mgr, ok := native.Lookup(clan)
+		a.available = ok && run.LookPath(ctx, rn, mgr.Binary())
+	})
+	return a.available
 }
 
 func observeDpkg(ctx context.Context, rn run.Runner, pkg string) (native.DpkgPresence, string, error) {
@@ -133,6 +146,10 @@ func (a *NativeAdapter) Check(ctx context.Context, rn run.Runner, _ *config.Tool
 	if native.IsRpmClan(clan) {
 		state, _, err := observeRpm(ctx, rn, pkg)
 		return err == nil && state == native.RpmPresent
+	}
+	if native.IsOpkgClan(clan) {
+		state, _, err := observeOpkg(ctx, rn, pkg)
+		return err == nil && state == native.OpkgPresent
 	}
 	if pkg == "" {
 		return false
@@ -247,6 +264,9 @@ func (a *NativeAdapter) Observe(ctx context.Context, rn run.Runner, tool *config
 	if native.IsRpmClan(clan) {
 		return observeRpmPlan(ctx, rn, pkg)
 	}
+	if native.IsOpkgClan(clan) {
+		return observeOpkgPlan(ctx, rn, pkg)
+	}
 	cmd := native.BuildCheckCmd(clan, pkg)
 	if cmd == nil {
 		return plan.Observation{Presence: plan.PresenceAbsent}, nil
@@ -279,6 +299,36 @@ func observeDpkgPlan(ctx context.Context, rn run.Runner, pkg string) (plan.Obser
 		return plan.Observation{Presence: plan.PresenceUnknown, Detail: detail}, nil
 	}
 	if state == native.DpkgAbsent {
+		return plan.Observation{Presence: plan.PresenceAbsent, Detail: detail}, nil
+	}
+	return plan.Observation{Presence: plan.PresencePresent, Identity: plan.ObservedIdentity{Package: pkg}, KnownFields: []plan.IdentityField{plan.FieldPackage}}, nil
+}
+
+func observeOpkg(ctx context.Context, rn run.Runner, pkg string) (native.OpkgPresence, string, error) {
+	cmd := native.BuildOpkgObserveCmd(pkg)
+	if cmd == nil {
+		return native.OpkgUnknown, "invalid opkg package identity", nil
+	}
+	res := rn.Run(ctx, cmd[0], cmd[1:]...)
+	state, detail := native.ObserveOpkgResult(pkg, res)
+	if res.Err != nil {
+		return state, detail, res.Err
+	}
+	if res.WaitErr != nil {
+		return state, detail, res.WaitErr
+	}
+	return state, detail, nil
+}
+
+func observeOpkgPlan(ctx context.Context, rn run.Runner, pkg string) (plan.Observation, error) {
+	state, detail, err := observeOpkg(ctx, rn, pkg)
+	if err != nil {
+		return plan.Observation{Presence: plan.PresenceBroken, Detail: detail}, err
+	}
+	if state == native.OpkgUnknown {
+		return plan.Observation{Presence: plan.PresenceUnknown, Detail: detail}, nil
+	}
+	if state == native.OpkgAbsent {
 		return plan.Observation{Presence: plan.PresenceAbsent, Detail: detail}, nil
 	}
 	return plan.Observation{Presence: plan.PresencePresent, Identity: plan.ObservedIdentity{Package: pkg}, KnownFields: []plan.IdentityField{plan.FieldPackage}}, nil
@@ -422,6 +472,16 @@ func verifyNativeInstall(ctx context.Context, rn run.Runner, prefix, clan, pkg, 
 		}
 		return nil
 	}
+	if native.IsOpkgClan(clan) {
+		state, detail, err := observeOpkg(ctx, rn, pkg)
+		if err != nil {
+			return fmt.Errorf("%s: install reported success but package %q could not be verified: %w", prefix, pkg, err)
+		}
+		if state != native.OpkgPresent {
+			return fmt.Errorf("%s: install reported success but package %q is not authoritatively installed: %s", prefix, pkg, detail)
+		}
+		return nil
+	}
 	cmd := nativeManagerCommand(ctx, rn, managerName, clan, "check", pkg)
 	if cmd == nil {
 		return fmt.Errorf("%s: install reported success but clan %q has no verification command", prefix, clan)
@@ -504,6 +564,10 @@ func (a *NativeByManagerAdapter) Check(ctx context.Context, rn run.Runner, tool 
 	if native.IsRpmClan(clan) {
 		state, _, err := observeRpm(ctx, rn, pkg)
 		return err == nil && state == native.RpmPresent
+	}
+	if native.IsOpkgClan(clan) {
+		state, _, err := observeOpkg(ctx, rn, pkg)
+		return err == nil && state == native.OpkgPresent
 	}
 	cmd := nativeManagerCommand(ctx, rn, a.managerName, clan, "check", pkg)
 	if cmd == nil {
@@ -650,6 +714,9 @@ func (a *NativeByManagerAdapter) Observe(ctx context.Context, rn run.Runner, too
 	}
 	if native.IsRpmClan(clan) {
 		return observeRpmPlan(ctx, rn, pkg)
+	}
+	if native.IsOpkgClan(clan) {
+		return observeOpkgPlan(ctx, rn, pkg)
 	}
 	cmd := nativeManagerCommand(ctx, rn, a.managerName, clan, "check", pkg)
 	if cmd == nil {
