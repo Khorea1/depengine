@@ -243,14 +243,19 @@ Removal uses it only as **provenance**, never as physical ownership:
   keep their previous behavior.
 - Without `--schema`, removal is host-scoped as before; the operator named no
   project to scope against.
+- `undo` splits additions since the snapshot by the per-tool owner: it releases
+  only records owned by the snapshot's schema. The last-writer `SchemaPath` is
+  not enough, because another schema can add a record and the original schema
+  can write again. Foreign records are preserved with a warning and reported as
+  `preserved` in JSON; unowned legacy records keep their previous behavior.
 
 The field is backward compatible: existing state files load with an empty owner,
 and old binaries ignore the new key. It does **not** establish cross-state
-identity (independent `XDG_STATE_HOME` roots remain blind to each other), does
-not prove that two records with different owners describe disjoint physical
-resources, and does not replace the ADR-010 claim ledger or its admission
-protocol. A schema rename or copy changes the recorded string; those records
-become legacy-unassigned rather than silently adopted.
+identity on its own (the best-effort registry above is the only cross-root
+coordination), does not prove that two records with different owners describe
+disjoint physical resources, and does not replace the ADR-010 claim ledger or
+its admission protocol. A schema rename or copy changes the recorded string;
+those records become legacy-unassigned rather than silently adopted.
 
 ## Claim arbitration is not persisted ownership
 

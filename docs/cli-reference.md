@@ -935,7 +935,7 @@ shapes by command:
 | `remove` | `dry_run`, `removed`, `failed` |
 | `status` | array of tool status entries |
 | `tutorial` | `schema`, `directory`, `steps` |
-| `undo` | `snapshot`, `removed`, `failed`; with `--list`, `snapshots` |
+| `undo` | `snapshot`, `removed`, `failed`, `preserved` (records another schema owns); with `--list`, `snapshots` |
 | `update` | `lock_path`, `lock_version`, `dry_run`, `pinned`, `tools` |
 | `upgrade` | counters and per-tool `results` |
 | `validate` | `errors`, `warnings` |
