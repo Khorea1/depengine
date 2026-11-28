@@ -72,6 +72,9 @@ func TestAuditReportsMissingLockAndToolWithoutFailing(t *testing.T) {
 	if missing == nil || missing.Tool != "demo" {
 		t.Fatalf("findings missing W_TOOL_MISSING for demo: %+v", report.Findings)
 	}
+	if !strings.Contains(missing.Remediation, "why demo") {
+		t.Errorf("remediation = %q, want a host inspection before installing", missing.Remediation)
+	}
 	if !strings.Contains(missing.Remediation, "install --only demo") {
 		t.Errorf("remediation = %q, want an install command", missing.Remediation)
 	}

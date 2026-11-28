@@ -288,7 +288,7 @@ func auditState(ctx context.Context, report *auditReport, project *loadedProject
 				message += "; an unresolved installer entry blocks reinstalling"
 			}
 			report.add("state", "warning", "W_TOOL_MISSING", row.Name, message,
-				auditTransitionRemediation(row.Name, "run 'depengine install --only "+row.Name+"'", attempts))
+				auditTransitionRemediation(row.Name, "run 'depengine why "+row.Name+"' to confirm the host has no unresolved install, then 'depengine install --only "+row.Name+"'", attempts))
 		case "outdated":
 			report.add("state", "warning", "W_TOOL_OUTDATED", row.Name,
 				"installed identity no longer matches the schema or pinned version",
