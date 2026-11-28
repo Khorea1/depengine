@@ -128,6 +128,14 @@ func TestCatalogAuditRejectsNonRegularFilesAndCaseCollisions(t *testing.T) {
 	root := t.TempDir()
 	writeAuditRecipe(t, root, "alpha.toml", auditAlphaRecipe)
 	writeAuditRecipe(t, root, "ALPHA.toml", "recipe_version = 1\n[packages.ALPHA.native]\npkg = \"alpha\"\n")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A case-insensitive filesystem (APFS and NTFS defaults) stores both names
+	// as one file, so the collision never reaches the auditor. Keep asserting
+	// the non-regular-file rejections there instead of failing on the host.
+	caseInsensitive := len(entries) == 1
 	if err := os.Mkdir(filepath.Join(root, "directory.toml"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -137,15 +145,22 @@ func TestCatalogAuditRejectsNonRegularFilesAndCaseCollisions(t *testing.T) {
 	stdout, _, err := executeCatalogAudit(t, "--catalog", root, "--json")
 	expectCatalogAuditExit(t, err, 2)
 	report := decodeCatalogAudit(t, stdout)
-	if report.Checked != 4 || report.Failed != 3 {
+	wantChecked, wantFailed := 4, 3
+	if caseInsensitive {
+		wantChecked, wantFailed = 3, 3
+	}
+	if report.Checked != wantChecked || report.Failed != wantFailed {
 		t.Fatalf("invalid files did not fail: %+v", report)
 	}
 	joined := ""
 	for _, item := range report.Recipes {
 		joined += strings.Join(item.Errors, " ")
 	}
-	if !strings.Contains(joined, "case-insensitively") || !strings.Contains(joined, "regular file") {
-		t.Fatalf("missing collision/non-regular errors: %s", joined)
+	if !strings.Contains(joined, "regular file") {
+		t.Fatalf("missing non-regular error: %s", joined)
+	}
+	if !caseInsensitive && !strings.Contains(joined, "case-insensitively") {
+		t.Fatalf("missing collision error: %s", joined)
 	}
 }
 
