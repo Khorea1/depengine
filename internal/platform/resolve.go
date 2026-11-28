@@ -2,6 +2,7 @@ package platform
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -31,10 +32,11 @@ var idToFamily = map[string]string{
 	// suse family (zypper)
 	"opensuse-leap": "suse", "opensuse-tumbleweed": "suse", "sles": "suse",
 
-	"alpine":  "alpine",               // apk
-	"void":    "void",                 // xbps
-	"gentoo":  "gentoo",               // portage/emerge
-	"openwrt": "opkg", "lede": "opkg", // opkg (embedded Linux)
+	"alpine": "alpine", // apk
+	"void":   "void",   // xbps
+	"gentoo": "gentoo", // portage/emerge
+	// OpenWrt/LEDE are version-split below: 25.12 replaced opkg with apk.
+	// The legacy `opkg` clan remains for 24.10 and older.
 
 	"macos":  "macos",  // brew
 	"termux": "termux", // pkg (Termux's apt wrapper)
@@ -79,6 +81,8 @@ func KnownFamilies() []string {
 	set := map[string]struct{}{
 		"android": {},
 		"unknown": {},
+		"openwrt": {},
+		"opkg":    {},
 	}
 	for _, family := range idToFamily {
 		set[family] = struct{}{}
@@ -108,6 +112,16 @@ func ResolveFamily(f *Facts) string {
 		return "unknown"
 	}
 	id := strings.ToLower(strings.TrimSpace(f.DistroID))
+
+	// OpenWrt 25.12 migrated its package manager from opkg to apk. Keep a
+	// distinct clan so the native manager is selected correctly while
+	// distro_family matching still accepts the legacy opkg name below.
+	if id == "openwrt" || id == "lede" {
+		if openwrtUsesApk(f.DistroVersion) {
+			return "openwrt"
+		}
+		return "opkg"
+	}
 
 	if fam, ok := idToFamily[id]; ok {
 		return fam
@@ -141,9 +155,54 @@ func ResolveFamily(f *Facts) string {
 func MatchesDistroFamily(clan string, allowed []string) bool {
 	normalizedClan := NormalizeFamily(clan)
 	for _, fam := range allowed {
-		if NormalizeFamily(fam) == normalizedClan {
+		normalized := NormalizeFamily(fam)
+		if normalized == normalizedClan {
+			return true
+		}
+		// `opkg` was the historical clan name for OpenWrt. Treat it as an
+		// alias so a schema written before the 25.12 apk split keeps matching
+		// the same distro lineage, and the new name matches older releases.
+		if (normalizedClan == "openwrt" && normalized == "opkg") ||
+			(normalizedClan == "opkg" && normalized == "openwrt") {
 			return true
 		}
 	}
 	return false
+}
+
+// openwrtUsesApk reports whether an OpenWrt version ships apk instead of opkg.
+// 25.12 is the first release with apk; a bare "snapshot" is the main branch
+// after that switch. An unparseable or empty version stays on the legacy opkg
+// path rather than guessing.
+func openwrtUsesApk(version string) bool {
+	v := strings.ToLower(strings.TrimSpace(version))
+	if v == "snapshot" {
+		return true
+	}
+	major, rest, ok := leadingNumber(v)
+	if !ok {
+		return false
+	}
+	minor := 0
+	if dot := strings.IndexByte(rest, '.'); dot >= 0 {
+		if parsed, _, ok := leadingNumber(rest[dot+1:]); ok {
+			minor = parsed
+		}
+	}
+	return major > 25 || (major == 25 && minor >= 12)
+}
+
+func leadingNumber(value string) (int, string, bool) {
+	i := 0
+	for i < len(value) && value[i] >= '0' && value[i] <= '9' {
+		i++
+	}
+	if i == 0 {
+		return 0, value, false
+	}
+	n, err := strconv.Atoi(value[:i])
+	if err != nil {
+		return 0, value, false
+	}
+	return n, value[i:], true
 }

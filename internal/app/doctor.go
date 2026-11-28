@@ -356,7 +356,7 @@ func doctorManagersFor(ctx context.Context, rn run.Runner, clan string, report *
 		return managers
 	}
 	managers.Default = mgr.Name
-	managers.DefaultAvailable = run.LookPath(ctx, rn, mgr.Name)
+	managers.DefaultAvailable = run.LookPath(ctx, rn, mgr.Binary())
 	if !managers.DefaultAvailable {
 		report.Problems = append(report.Problems,
 			fmt.Sprintf("default native manager %q is not on PATH", mgr.Name))

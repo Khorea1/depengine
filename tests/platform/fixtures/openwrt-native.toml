@@ -1,0 +1,7 @@
+schema_version = 1
+
+[tools.depengine-openwrt-native]
+method_only = ["native"]
+
+[tools.depengine-openwrt-native.native]
+pkg = "tree"

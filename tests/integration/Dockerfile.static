@@ -1,0 +1,15 @@
+ARG BASE_IMAGE=busybox:musl
+
+FROM golang:1.27-alpine AS build
+
+WORKDIR /src
+RUN apk add --no-cache git
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+# These targets (OpenWrt, Void, BusyBox, Termux) do not provide glibc.
+RUN CGO_ENABLED=0 go build -o /out/depengine .
+
+FROM ${BASE_IMAGE}
+
+COPY --from=build /out/depengine /depengine-bin

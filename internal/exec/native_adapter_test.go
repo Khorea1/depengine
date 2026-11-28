@@ -33,6 +33,22 @@ func TestNativeAdapterAutoDetect(t *testing.T) {
 		}
 	})
 
+	t.Run("returns false for a resolved clan with a missing manager", func(t *testing.T) {
+		fr := &run.FakeRunner{LookPaths: map[string]bool{"apt": false}}
+		adapter := NewNativeAdapter("debian")
+		if adapter.Available(context.Background(), fr) {
+			t.Fatal("Available should be false when the manager binary is absent")
+		}
+	})
+
+	t.Run("returns false for an unknown clan", func(t *testing.T) {
+		fr := &run.FakeRunner{ExitCode: 0}
+		adapter := NewNativeAdapter("unknown")
+		if adapter.Available(context.Background(), fr) {
+			t.Fatal("Available should be false for an unknown clan")
+		}
+	})
+
 	t.Run("caches clan after detection", func(t *testing.T) {
 		fr := &run.FakeRunner{ExitCode: 0}
 		adapter := NewNativeAdapter("")

@@ -44,6 +44,17 @@ Android app sandbox or an emulator, does not exercise SELinux/app-data exec
 rules, and does not cover the interactive `android` APK handoff; the APK layer
 in the Android job remains the closer approximation for those.
 
+The `openwrt-opkg-native` and `openwrt-apk-native` services run the lifecycle
+against OpenWrt 24.10 and 25.12. OpenWrt 25.12 replaced opkg with apk, so
+depengine resolves it to the separate `openwrt` clan (24.10 stays `opkg`); the
+service creates `/var/lock` because the rootfs image has no writable tmpfs
+there. The `void-native` service uses `void-musl-busybox` and covers xbps after
+`xbps-install -S`; the `opensuse-native` service covers zypper on Tumbleweed.
+`busybox-no-manager` has no package manager at all and runs
+`no-manager-smoke.sh`, which asserts that native is reported unavailable and
+that no step claims "would install". All five use the shared
+`Dockerfile.static` with a `BASE_IMAGE` argument so the Go build is reused.
+
 `native-failure.sh` complements the success lifecycle with a package name
 reserved for the test suite. It attempts installation through the real native selection path, then proves
 that live observation remains absent and no removable tracked state was

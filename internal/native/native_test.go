@@ -34,7 +34,8 @@ func TestBuildCommandsMatchExpectedPerClan(t *testing.T) {
 		{"netbsd pkgin + sudo", "netbsd", true, "sudo pkgin -y install git", "pkg_info -e git"},
 		{"gentoo emerge + sudo", "gentoo", true, "sudo emerge --quiet git", "equery list git"},
 		{"mint apt + sudo", "mint", true, "sudo apt-get install -y git", ""},
-		{"opkg + sudo", "opkg", true, "sudo opkg install git", "opkg status git"},
+		{"opkg + sudo", "opkg", true, "sudo opkg install git", ""},
+		{"openwrt apk no sudo", "openwrt", true, "apk add git", "apk info -e git"},
 		{
 			"windows winget no sudo", "windows", true,
 			"winget install --id git --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity",
@@ -57,7 +58,7 @@ func TestBuildCommandsMatchExpectedPerClan(t *testing.T) {
 				if join(install) != tc.wantInstall {
 					t.Fatalf("install = %q, want %q", join(install), tc.wantInstall)
 				}
-				if !IsDpkgClan(tc.clan) && !IsRpmClan(tc.clan) {
+				if !IsDpkgClan(tc.clan) && !IsRpmClan(tc.clan) && !IsOpkgClan(tc.clan) {
 					check := BuildCheckCmd(tc.clan, "git")
 					if join(check) != tc.wantCheck {
 						t.Fatalf("check = %q, want %q", join(check), tc.wantCheck)
@@ -190,7 +191,7 @@ func contains(argv []string, arg string) bool {
 }
 
 func TestBuildSyncCmdOnlyForManagersThatNeedIt(t *testing.T) {
-	synced := map[string]bool{"debian": true, "alpine": true, "termux": true, "mint": true}
+	synced := map[string]bool{"debian": true, "alpine": true, "termux": true, "mint": true, "opkg": true, "openwrt": true, "void": true}
 	for clan := range synced {
 		t.Run(clan+" has sync", func(t *testing.T) {
 			if got := BuildSyncCmd(clan); got == nil {
@@ -198,8 +199,8 @@ func TestBuildSyncCmdOnlyForManagersThatNeedIt(t *testing.T) {
 			}
 		})
 	}
-	noSync := []string{"arch", "fedora", "suse", "macos", "void", "gentoo",
-		"freebsd", "openbsd", "netbsd", "windows", "opkg"}
+	noSync := []string{"arch", "fedora", "suse", "macos", "gentoo",
+		"freebsd", "openbsd", "netbsd", "windows"}
 	for _, clan := range noSync {
 		t.Run(clan+" no sync", func(t *testing.T) {
 			if got := BuildSyncCmd(clan); got != nil {
@@ -217,7 +218,7 @@ func TestBuildSyncCmdOnlyForManagersThatNeedIt(t *testing.T) {
 // Exit-code CheckCmd probes are read-only and must not be sudo-prefixed.
 func TestCheckCmdIsNeverSudoPrefixed(t *testing.T) {
 	for clan := range allKnownClans(t) {
-		if IsDpkgClan(clan) || IsRpmClan(clan) {
+		if IsDpkgClan(clan) || IsRpmClan(clan) || IsOpkgClan(clan) {
 			continue
 		}
 		got := BuildCheckCmd(clan, "anything")

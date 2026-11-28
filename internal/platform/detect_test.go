@@ -184,16 +184,17 @@ func TestDetectorCoversEveryKnownNativeClan(t *testing.T) {
 	}
 
 	cases := map[string]fixture{
-		"debian": {files: osRelease("ubuntu")},
-		"arch":   {files: osRelease("arch")},
-		"fedora": {files: osRelease("fedora")},
-		"suse":   {files: osRelease("opensuse-tumbleweed")},
-		"alpine": {files: osRelease("alpine")},
-		"void":   {files: osRelease("void")},
-		"gentoo": {files: osRelease("gentoo")},
-		"mint":   {files: osRelease("linuxmint")},
-		"opkg":   {files: osRelease("openwrt")},
-		"termux": {env: map[string]string{"TERMUX_VERSION": "0.119"}},
+		"debian":  {files: osRelease("ubuntu")},
+		"arch":    {files: osRelease("arch")},
+		"fedora":  {files: osRelease("fedora")},
+		"suse":    {files: osRelease("opensuse-tumbleweed")},
+		"alpine":  {files: osRelease("alpine")},
+		"void":    {files: osRelease("void")},
+		"gentoo":  {files: osRelease("gentoo")},
+		"mint":    {files: osRelease("linuxmint")},
+		"opkg":    {files: map[string]string{"/etc/os-release": "ID=openwrt\nNAME=OpenWrt\nVERSION_ID=24.10\n"}},
+		"openwrt": {files: map[string]string{"/etc/os-release": "ID=openwrt\nNAME=OpenWrt\nVERSION_ID=25.12\n"}},
+		"termux":  {env: map[string]string{"TERMUX_VERSION": "0.119"}},
 		"macos": {
 			commands: map[string]string{
 				"uname -s": "Darwin",

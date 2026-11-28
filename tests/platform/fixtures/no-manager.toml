@@ -1,0 +1,7 @@
+schema_version = 1
+
+[tools.demo]
+method_only = ["native"]
+
+[tools.demo.native]
+pkg = "tree"
