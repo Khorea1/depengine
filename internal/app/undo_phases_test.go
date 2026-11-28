@@ -569,3 +569,32 @@ func TestRunUndoPreservesAdditionsOwnedByAnotherSchema(t *testing.T) {
 		t.Fatal("undo released a record owned by another schema")
 	}
 }
+
+// A first-install snapshot has no schema identity. Undo falls back to the
+// current last writer so it still preserves a foreign record instead of
+// treating every addition as removable.
+func TestRunUndoEmptySnapshotUsesCurrentSchemaAsOwner(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	snapshot, err := state.SaveSnapshot()
+	if err != nil {
+		t.Fatalf("save empty snapshot: %v", err)
+	}
+	current := &state.State{Version: state.CurrentVersion, SchemaPath: "/project-a/schema.toml", Tools: map[string]state.ToolState{
+		"other": {Method: "no-such-method", MethodKind: "no-such-method", OwnerSchemaPath: "/project-b/schema.toml", Config: map[string]any{"pkg": "other"}},
+	}}
+	if err := state.Save(current); err != nil {
+		t.Fatalf("seed other project: %v", err)
+	}
+	list, jsonOut := false, false
+	specific := snapshot.Path
+	if err := runUndo(context.Background(), &list, &specific, &jsonOut); err != nil {
+		t.Fatalf("undo from an empty snapshot returned %v, want nil", err)
+	}
+	after, err := state.Load()
+	if err != nil {
+		t.Fatalf("read state after undo: %v", err)
+	}
+	if _, ok := after.Tools["other"]; !ok {
+		t.Fatal("undo released a foreign record when the snapshot had no schema identity")
+	}
+}

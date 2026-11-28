@@ -6,7 +6,8 @@ schema B added a tool, and A then wrote state again, A's `undo` removed B's
 record and could uninstall B's package. Undo now splits additions by the
 per-tool `owner_schema_path`: records owned by another schema are preserved
 with a warning and reported as `preserved` in JSON, while unowned legacy
-records and snapshots without schema identity keep the old behavior. This
+records keep the old behavior and a snapshot without schema identity falls
+back to the current last writer. This
 closes one cross-project destructive path; the global claim ledger, upgrade
 isolation within one state root, and undo invoked from a different project
 still require the ADR-010 ledger. See `dep-xfg` and `dep-vd0`.

@@ -451,15 +451,16 @@ projects with incompatible versions. The last-written `schema_path` in the
 state file is diagnostic metadata, **not** proof of ownership of each tool.
 
 `undo` removes only additions relative to a snapshot; it cannot restore
-previous tool versions. Before any removal it now rejects a snapshot whose
+previous tool versions. Before any removal it rejects a snapshot whose
 recorded schema differs from the current state's recorded schema, a legacy
 snapshot containing tools without schema provenance, or shared tool entries
-whose recorded identity changed since the snapshot. On success it removes only
-the newly added entries whose physical removal completed, releases their
-shared-resource claims (retaining any zero-ref records, since undo does not
-verify host cleanup), and does not resurrect entries independently removed
-since the snapshot. An empty snapshot without schema provenance remains
-accepted to preserve first-install undo.
+whose recorded identity changed since the snapshot. Additions are then split by
+the per-tool `owner_schema_path`: records owned by another schema are preserved
+and reported, and a first-install snapshot without schema identity falls back
+to the current last writer. On success it removes only the newly added entries
+whose physical removal completed, releases their shared-resource claims
+(retaining any zero-ref records, since undo does not verify host cleanup), and
+does not resurrect entries independently removed since the snapshot.
 
 This is a **partial safety barrier**, not project isolation: a single
 `schema_path` cannot reveal every intervening schema, unknown or inherited
