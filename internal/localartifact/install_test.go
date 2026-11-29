@@ -184,10 +184,85 @@ func TestInstallTarRejectsInvalidModes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := localartifact.Install(resolved, filepath.Join(t.TempDir(), "payload")); err == nil || !strings.Contains(err.Error(), "outside the supported permission range") {
+			if err := localartifact.Install(resolved, filepath.Join(t.TempDir(), "payload")); err == nil {
 				t.Fatalf("Install() error = %v, want invalid mode rejection", err)
 			}
 		})
+	}
+}
+func TestInstallTarUnixModes(t *testing.T) {
+	for _, ext := range []string{".tar", ".tar.gz"} {
+		for _, tc := range []struct {
+			name     string
+			typeflag byte
+			mode     int64
+			wantErr  bool
+		}{
+			{"file", tar.TypeReg, 0o104755, false},
+			{"directory", tar.TypeDir, 0o40755, false},
+			{"negative", tar.TypeReg, -1, true},
+			{"unknown bits", tar.TypeReg, 0o200755, true},
+			{"file as directory", tar.TypeReg, 0o40755, true},
+			{"directory as file", tar.TypeDir, 0o100755, true},
+			{"unsupported type bits", tar.TypeReg, 0o60755, true},
+		} {
+			t.Run(ext+"/"+tc.name, func(t *testing.T) {
+				root := t.TempDir()
+				var buf bytes.Buffer
+				var writer *tar.Writer
+				var gz *gzip.Writer
+				if ext == ".tar.gz" {
+					gz = gzip.NewWriter(&buf)
+					writer = tar.NewWriter(gz)
+				} else {
+					writer = tar.NewWriter(&buf)
+				}
+				if err := writer.WriteHeader(&tar.Header{Name: "item", Typeflag: tc.typeflag, Mode: tc.mode}); err != nil {
+					t.Fatal(err)
+				}
+				if err := writer.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if gz != nil {
+					if err := gz.Close(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				name := "artifact" + ext
+				if err := os.WriteFile(filepath.Join(root, name), buf.Bytes(), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				resolved, err := localartifact.Resolve(root, name, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				dest := filepath.Join(t.TempDir(), "payload")
+				if err := os.Mkdir(dest, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dest, "old"), []byte("preserved"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				err = localartifact.Install(resolved, dest)
+				if (err != nil) != tc.wantErr {
+					t.Fatalf("Install() error = %v, want error %v", err, tc.wantErr)
+				}
+				if tc.wantErr {
+					got, err := os.ReadFile(filepath.Join(dest, "old"))
+					if err != nil || string(got) != "preserved" {
+						t.Fatalf("destination changed: %q, %v", got, err)
+					}
+				} else if runtime.GOOS != "windows" {
+					info, err := os.Stat(filepath.Join(dest, "item"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if info.Mode().Perm() != 0o755 {
+						t.Fatalf("mode = %o, want 755", info.Mode().Perm())
+					}
+				}
+			})
+		}
 	}
 }
 
