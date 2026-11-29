@@ -47,6 +47,9 @@ func packageDatabase(kind, clan string) string {
 	case "deb":
 		// The dedicated method installs the archive through dpkg.
 		return "dpkg"
+	case "pacstall":
+		// Pacstall installs Debian packages through apt/dpkg.
+		return "dpkg"
 	case "native":
 		switch {
 		case IsDpkgClan(clan):
@@ -69,8 +72,8 @@ func packageDatabase(kind, clan string) string {
 // database, sorted for deterministic diagnostics: the native method, the
 // dedicated aur/deb methods, and every explicit manager kind or alias.
 func databaseKindNames() []string {
-	seen := map[string]bool{"native": true, "aur": true, "deb": true}
-	kinds := []string{"aur", "deb", "native"}
+	seen := map[string]bool{"native": true, "aur": true, "deb": true, "pacstall": true}
+	kinds := []string{"aur", "deb", "native", "pacstall"}
 	for name := range nativeManagerNames {
 		if seen[name] {
 			continue
@@ -80,6 +83,13 @@ func databaseKindNames() []string {
 	}
 	sort.Strings(kinds)
 	return kinds
+}
+
+// PackageDatabase returns the physical database a declared kind mutates on a
+// host of the given clan. The empty string means the kind does not write a
+// named native database, so callers must not infer sharing from the kind name.
+func PackageDatabase(kind, clan string) string {
+	return packageDatabase(kind, clan)
 }
 
 // PackageDatabaseKinds returns the declared kinds that mutate the same

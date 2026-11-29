@@ -18,7 +18,11 @@
   `aur` method now shares the pacman slot with `native` as its comment already
   claimed, and the dedicated `deb` method shares the dpkg slot with a
   dpkg-based native manager (including Termux's `pkg`), so `--jobs` cannot run
-  two pacman or dpkg mutations concurrently.
+  two pacman or dpkg mutations concurrently. `pacstall` installs through
+  apt/dpkg and now takes the same dpkg slot instead of running unlocked.
+  Explicit manager kinds (`apt`, `pacman`, `dnf`, `winget`, ...) derive the
+  slot from their physical database too; previously only `native` was
+  serialized, so two `apt` candidates could run concurrently.
 - `undo` now releases only records the snapshot's schema owns. When another
   schema added a tool after the snapshot and the original schema wrote state
   last, the last-writer `SchemaPath` matched and `undo` could remove the other
