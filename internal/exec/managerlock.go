@@ -12,21 +12,20 @@ import (
 // --jobs permits concurrency: the second invocation fails on the lock or, for
 // managers without a lock, corrupts their state.
 var managerLockedKinds = map[string]bool{
-	"native":   true,
-	"aur":      true,
-	"deb":      true,
-	"flatpak":  true,
-	"snap":     true,
-	"cask":     true,
-	"mas":      true,
-	"choco":    true,
-	"scoop":    true,
-	"winget":   true,
-	"conda":    true,
-	"nix":      true,
-	"sdkman":   true,
-	"asdf":     true,
-	"steamcmd": true,
+	"native":  true,
+	"aur":     true,
+	"deb":     true,
+	"flatpak": true,
+	"snap":    true,
+	"cask":    true,
+	"mas":     true,
+	"choco":   true,
+	"scoop":   true,
+	"winget":  true,
+	"conda":   true,
+	"nix":     true,
+	"sdkman":  true,
+	"asdf":    true,
 }
 
 // managerDatabaseKey names the physical package database a native manager

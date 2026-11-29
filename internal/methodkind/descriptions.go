@@ -29,7 +29,6 @@ var kindDescriptions = map[string]string{
 	"cask":       "Homebrew Cask applications on macOS.",
 	"mas":        "Mac App Store applications.",
 	"sdkman":     "SDKMAN! JVM SDKs.",
-	"steamcmd":   "SteamCMD app IDs; ordinary installs fail closed before mutation.",
 	"appman":     "AppImage packages through AM/AppMan.",
 	"pacstall":   "Pacstall packages on Debian-based systems.",
 	"aur":        "Arch User Repository packages through the configured AUR helper.",

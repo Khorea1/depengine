@@ -148,17 +148,6 @@ func TestSpecializedVerificationFieldProbes(t *testing.T) {
 		methods := [2]*config.MethodCandidate{{Kind: "snap", Config: map[string]any{"pkg": "demo-a"}}, {Kind: "snap", Config: map[string]any{"pkg": "demo-b"}}}
 		requireProbeStates(t, adapter, runner, [2]plan.ResolvedIdentity{{Package: "demo-a"}, {Package: "demo-b"}}, methods)
 	})
-
-	t.Run("steamcmd package remains unverifiable", func(t *testing.T) {
-		adapter := ecosystem.NewSteamCMDAdapter()
-		for _, pkg := range []string{"100", "200"} {
-			method := &config.MethodCandidate{Kind: "steamcmd", Config: map[string]any{"pkg": pkg}}
-			got := probeObservation(t, adapter, run.Runner(&verifyStateRunner{}), method)
-			if got.Presence != plan.PresenceUnknown {
-				t.Fatalf("Observe(%s) presence = %s, want unknown", pkg, got.Presence)
-			}
-		}
-	})
 }
 
 type specializedRunner struct {

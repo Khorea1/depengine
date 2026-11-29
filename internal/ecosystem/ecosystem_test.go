@@ -452,43 +452,6 @@ func TestPacstallCheckUsesCorrectFlag(t *testing.T) {
 	}
 }
 
-func TestSteamCMDCheckWithEmptyInstallDir(t *testing.T) {
-	t.Parallel()
-	adapter := NewSteamCMDAdapter()
-	tool := &config.Tool{Name: "test"}
-
-	t.Run("returns false when dir config is empty string", func(t *testing.T) {
-		mcWithEmptyDir := &config.MethodCandidate{
-			Config: map[string]any{"pkg": "730", "dir": ""},
-		}
-		fr := &run.FakeRunner{ExitCode: 0}
-		got := adapter.Check(context.Background(), fr, tool, mcWithEmptyDir)
-		if got {
-			t.Fatal("Check should return false when dir is empty string")
-		}
-	})
-
-	t.Run("returns false when no pkg", func(t *testing.T) {
-		mcNoPkg := &config.MethodCandidate{Config: map[string]any{}}
-		fr := &run.FakeRunner{ExitCode: 0}
-		got := adapter.Check(context.Background(), fr, tool, mcNoPkg)
-		if got {
-			t.Fatal("Check should return false when pkg is missing")
-		}
-	})
-
-	t.Run("uses explicit dir when provided", func(t *testing.T) {
-		mcWithDir := &config.MethodCandidate{
-			Config: map[string]any{"pkg": "730", "dir": "/tmp"},
-		}
-		fr := &run.FakeRunner{ExitCode: 0}
-		got := adapter.Check(context.Background(), fr, tool, mcWithDir)
-		if got {
-			t.Fatal("Check should return false (always checks for updates)")
-		}
-	})
-}
-
 // TestRemovalMatrixRegistryKinds locks in the CanRemove matrix for the
 // BaseAdapter-driven kinds in Configs. Kinds with a RemoveTmpl must be
 // removable; kinds deliberately left manual must not.

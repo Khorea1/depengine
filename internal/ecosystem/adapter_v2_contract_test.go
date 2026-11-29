@@ -24,7 +24,6 @@ func TestAdapterV2ResolversPreservePlannerIntent(t *testing.T) {
 		{"sdkman default version", &config.Tool{Name: "java"}, &config.MethodCandidate{Kind: "sdkman", Config: map[string]any{"pkg": "java"}}, NewSDKManAdapter()},
 		{"yarn berry", &config.Tool{Name: "eslint"}, &config.MethodCandidate{Kind: "yarn-berry", Config: map[string]any{"pkg": "eslint"}}, NewYarnBerryAdapter()},
 		{"pacstall", &config.Tool{Name: "foo"}, &config.MethodCandidate{Kind: "pacstall", Config: map[string]any{"pkg": "foo-pkg"}}, NewPacstallAdapter()},
-		{"steamcmd", &config.Tool{Name: "cs2"}, &config.MethodCandidate{Kind: "steamcmd", Config: map[string]any{"pkg": "730"}}, NewSteamCMDAdapter()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -62,7 +61,6 @@ func TestAdapterV2InstallResolvedRejectsNonCanonicalOperations(t *testing.T) {
 		{"sdkman", NewSDKManAdapter(), &config.Tool{Name: "java"}, &config.MethodCandidate{Kind: "sdkman", Config: map[string]any{"pkg": "java"}}},
 		{"yarn-berry", NewYarnBerryAdapter(), &config.Tool{Name: "eslint"}, &config.MethodCandidate{Kind: "yarn-berry", Config: map[string]any{"pkg": "eslint"}}},
 		{"pacstall", NewPacstallAdapter(), &config.Tool{Name: "foo"}, &config.MethodCandidate{Kind: "pacstall", Config: map[string]any{"pkg": "foo-pkg"}}},
-		{"steamcmd", NewSteamCMDAdapter(), &config.Tool{Name: "cs2"}, &config.MethodCandidate{Kind: "steamcmd", Config: map[string]any{"pkg": "730"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

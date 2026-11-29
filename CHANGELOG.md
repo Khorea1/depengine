@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Remove the `steamcmd` method. Schema validation accepted it while every
+  ordinary install failed closed before mutation because an installed server
+  identity cannot be observed, so the declaration could never be satisfied. A
+  schema that still declares it now fails validation as an unknown method
+  kind; use a container image or the host's native manager for dedicated
+  servers.
 - Cross-root coordination now compares declared methods that write the same
   package database. A record created by `aur` (pacman), `deb` (dpkg) or an
   explicit manager kind (`pacman`, `apt`, `winget`, ...) is visible to the

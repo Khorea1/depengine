@@ -1,7 +1,8 @@
 <h1 align="center">depengine</h1>
 
 <p align="center">
-  <b>Install the tools a project needs, without tying the project to one distro.</b>
+  <b>Install the tools a project needs on whatever machine clones it —<br>
+  and refuse to guess when the host is in an unknown state.</b>
 </p>
 
 <p align="center">
@@ -435,10 +436,6 @@ depengine currently supports:
 | Specialized | `sdkman`, `pacstall`, `aur`, `conda`, `asdf`, `nix`, `container`, `appimage`, `android`, `deb`, `msi`, `exe`, `msix`, `appx`, `macpkg`, `dmg` |
 | Artifacts/builds | `git`, `local`, `github`, `http` |
 
-`steamcmd` remains accepted by schema validation, but ordinary
-`depengine install` fails closed before installation because its observer cannot
-verify an installed server identity.
-
 `native` detects the host package manager. A tool can also name a uniquely
 identifying or explicitly disambiguated manager directly when package names
 differ by distro. The shared pkg executable is not a global method alias;
@@ -673,7 +670,7 @@ exit codes (`0` success, `1` tool failure, `2` schema error, `3` runtime error).
 | [`docs/architecture.md`](docs/architecture.md) | Internal packages and execution flow |
 | [`docs/development.md`](docs/development.md) | Where project notes and design records belong |
 | [`docs/testing.md`](docs/testing.md) | Property tests, fuzzing, security checks and reproduction |
-| [`docs/alternatives.md`](docs/alternatives.md) | Where depengine fits against mise, aqua, Nix, and Brewfile |
+| [`docs/alternatives.md`](docs/alternatives.md) | Where depengine fits against metapac, mise, aqua, Nix, and Brewfile |
 | [`docs/roadmap.md`](docs/roadmap.md) | Unfinished project work |
 | [`recipes/README.md`](recipes/README.md) | Recipe library, usage, and contribution rules |
 | [`docs/design/`](docs/design/) | Accepted ADRs and design records |

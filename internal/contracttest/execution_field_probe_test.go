@@ -107,7 +107,7 @@ func executionCalls(t *testing.T, kind, field string, value any) []run.FakeCall 
 		t.Fatalf("build %s intent: %v", kind, err)
 	}
 	paths := map[string]bool{}
-	for _, binary := range []string{"scoop", "choco", "cargo", "go", "pipx", "uv", "pip", "npm", "pnpm", "bun", "gem", "yarn", "composer", "apm", "code", "codium", "flatpak", "snap", "brew", "appman", "mas", "sdk", "steamcmd", "pacstall", "yay", "conda", "asdf", "nix"} {
+	for _, binary := range []string{"scoop", "choco", "cargo", "go", "pipx", "uv", "pip", "npm", "pnpm", "bun", "gem", "yarn", "composer", "apm", "code", "codium", "flatpak", "snap", "brew", "appman", "mas", "sdk", "pacstall", "yay", "conda", "asdf", "nix"} {
 		paths[binary] = true
 	}
 	runner := &run.FakeRunner{LookPaths: paths}
@@ -137,8 +137,6 @@ func executionAdapter(kind string) exec.AdapterV2 {
 		return ecosystem.NewCondaAdapter()
 	case "sdkman":
 		return ecosystem.NewSDKManAdapter()
-	case "steamcmd":
-		return ecosystem.NewSteamCMDAdapter()
 	case "pacstall":
 		return ecosystem.NewPacstallAdapter()
 	case "aur":

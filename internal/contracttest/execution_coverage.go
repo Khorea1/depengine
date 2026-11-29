@@ -8,7 +8,7 @@ var executionProbeKinds = map[string]bool{
 	"npm": true, "pnpm": true, "bun": true, "gem": true, "yarn": true,
 	"yarn-berry": true, "composer": true, "apm": true, "vscode": true,
 	"vscodium": true, "flatpak": true, "snap": true, "cask": true,
-	"mas": true, "appman": true, "sdkman": true, "steamcmd": true,
+	"mas": true, "appman": true, "sdkman": true,
 	"pacstall": true, "aur": true, "conda": true, "asdf": true, "nix": true,
 }
 
