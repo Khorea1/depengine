@@ -26,3 +26,16 @@ Finished or superseded reports move to
 | `report-spike-oci-resolver-2026-11-08.md` | dep-avu.8: avaliação de candidato para resolução de digest OCI |
 | `report-spike-codecs-2026-11-08.md` | dep-avu.9: avaliação independente de leitores XZ e Zstandard |
 | `report-audit-method-metadata-2026-11-08.md` | dep-avu.10: inventário de metadados de métodos e consumidores |
+| `2026-11-18_checkpoint-consolidacao.md` | Checkpoint cumulativo anterior à arbitragem de recursos do ADR-010 |
+| `2026-11-18_claims-planning-foundation.md` | Planejamento puro de reivindicações, sem aplicação no executor |
+| `2026-11-18_global-claims-design.md` | Desenho incremental de coordenação de reivindicações globais |
+| `2026-11-18_http-installed-identity-boundary.md` | Limites de identidade instalada por HTTP para reivindicações |
+| `2026-11-18_http-occupied-destination.md` | Classificação de destinos HTTP ocupados ou com ancestrais ausentes |
+| `2026-11-18_http-physical-resource-evidence.md` | Evidência de recurso físico para arquivos HTTP observados |
+| `2026-11-18_http-presence-evidence.md` | Classificação de falhas na observação de destinos HTTP |
+| `2026-11-18_lock-multischema-alternativas.md` | Alternativas de isolamento de lockfiles entre schemas |
+| `2026-11-18_resource-overlap-prototype.md` | Protótipo conservador de sobreposição de recursos |
+| `2026-11-19_host-file-slot-alias-probe.md` | Sondagem de aliases de destinos no sistema de arquivos |
+| `2026-11-19_native-observation-evidence-audit.md` | Auditoria de evidência de observação de gerenciadores nativos |
+| `report-manager-state-namespace-evidence-2026-11-19.md` | Sondagem diagnóstica de aliases de namespaces de gerenciadores |
+| `verification-integration-checkpoint-2026-11-18.md` | Verificação do checkpoint cumulativo anterior ao ADR-010 |
