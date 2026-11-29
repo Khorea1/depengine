@@ -445,7 +445,7 @@ tags = ["lint", "containers"]
 # SECTION 5 — Method kinds not exercised anywhere above.
 # The ones below (yarn classic, Yarn Berry, Composer, apm,
 # VS Code/VSCodium extensions, Homebrew casks, the Mac App Store, SDKMAN,
-# SteamCMD, Pacstall, asdf, container, appimage, android, and Windows's
+# Pacstall, asdf, container, appimage, android, and Windows's
 # three competing managers) had no working example anywhere in this repo
 # before now. All of
 # the ecosystem ones below take a single `pkg` field, exactly like
@@ -519,15 +519,6 @@ mas = "497799835"   # Xcode — the canonical mas example
 
 [packages.gradle]
 sdkman = "gradle"
-
-# --- steamcmd: dedicated game servers by numeric Steam AppID (found on
-# SteamDB or the store page URL). Check always reports "not installed" —
-# steamcmd re-validates/updates in place on every run instead of skipping,
-# which is the correct behavior for a server that must stay patched. ---
-[packages.valheim-server]
-steamcmd = "896660"
-[packages.tf2-server]
-steamcmd = "232250"
 
 # --- pacstall: AUR-style community packages for Debian/Ubuntu, repackaging
 # vendor .debs the distro won't ship directly. Its scripts conventionally

@@ -222,7 +222,6 @@ func RegisterAll(aurHelper string) {
 
 	// Specialized adapters (not BaseAdapter-compatible).
 	exec.Register(NewSDKManAdapter())
-	exec.Register(NewSteamCMDAdapter())
 	exec.Register(NewYarnBerryAdapter())
 	exec.Register(NewPacstallAdapter())
 	exec.Register(NewCondaAdapter())

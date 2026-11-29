@@ -235,7 +235,7 @@ func isNativeLockMethod(method string) bool {
 		return true
 	}
 	switch method {
-	case "winget", "scoop", "choco", "cask", "mas", "aur", "steamcmd":
+	case "winget", "scoop", "choco", "cask", "mas", "aur":
 		return false
 	}
 	for _, name := range native.ManagerNames() {
