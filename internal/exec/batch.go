@@ -110,7 +110,7 @@ func (ex *Executor) identifyBatchCandidates(ctx context.Context, rc *runContext,
 			// Nor may it change a package another live state root tracks at an
 			// unproven version. Leave the candidate to the serial path, which
 			// owns the cross-state diagnostic and the registry warning.
-			if detail, conflictErr := crossStateMutationConflict(toolName, method.Kind, crossStatePackage(resolvedPlan, method), crossStateVersion(resolvedPlan, method)); conflictErr != nil || detail != "" {
+			if detail, conflictErr := crossStateMutationConflict(toolName, method.Kind, rc.clan, crossStatePackage(resolvedPlan, method), crossStateVersion(resolvedPlan, method)); conflictErr != nil || detail != "" {
 				resolutions[toolName] = resolution
 				break
 			}

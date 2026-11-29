@@ -236,3 +236,63 @@ func TestCrossStateInstallCannotReplaceAnotherRootsVersion(t *testing.T) {
 		t.Fatalf("installs = %d, want none", installs)
 	}
 }
+
+// AUR helpers install into pacman's database, so a native pacman mutation must
+// see an AUR record for the same package as the same physical resource instead
+// of treating the different method labels as disjoint.
+func TestCrossStateMutationConflictSeesTheSamePacmanDatabase(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	seedOtherRoot(t, tmp, depstate.ToolState{
+		Method: "aur", MethodKind: "aur", Version: "1.0.0", Config: map[string]any{"pkg": "probe", "version": "1.0.0"},
+	})
+
+	detail, err := crossStateMutationConflict("probe", "native", "arch", "probe", "2.0.0")
+	if err != nil {
+		t.Fatalf("crossStateMutationConflict() error = %v", err)
+	}
+	if !strings.Contains(detail, "1.0.0") || !strings.Contains(detail, "2.0.0") {
+		t.Fatalf("native pacman mutation did not see the AUR record: %q", detail)
+	}
+}
+
+// A declared database that the current host's native manager does not use must
+// not become a false conflict: deb writes dpkg, and pacman's database is not
+// dpkg, even though both are "native-ish" method kinds.
+func TestCrossStateMutationConflictKeepsSeparateDatabases(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	seedOtherRoot(t, tmp, depstate.ToolState{
+		Method: "aur", MethodKind: "aur", Version: "1.0.0", Config: map[string]any{"pkg": "probe", "version": "1.0.0"},
+	})
+
+	detail, err := crossStateMutationConflict("probe", "deb", "arch", "probe", "2.0.0")
+	if err != nil {
+		t.Fatalf("crossStateMutationConflict() error = %v", err)
+	}
+	if detail != "" {
+		t.Fatalf("deb on a pacman host must not conflict with the pacman database: %q", detail)
+	}
+}
+
+// The deb method writes dpkg's database, which is also what a dpkg-based
+// native manager mutates, so a native record must block a deb replacement of
+// the same package on a Debian-like host.
+func TestCrossStateDebSeesTheNativeDpkgRecord(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	seedOtherRoot(t, tmp, depstate.ToolState{
+		Method: "native", MethodKind: "native", Version: "1.0.0", Config: map[string]any{"pkg": "probe", "version": "1.0.0"},
+	})
+
+	detail, err := crossStateMutationConflict("probe", "deb", "debian", "probe", "2.0.0")
+	if err != nil {
+		t.Fatalf("crossStateMutationConflict() error = %v", err)
+	}
+	if !strings.Contains(detail, "1.0.0") || !strings.Contains(detail, "2.0.0") {
+		t.Fatalf("deb mutation did not see the native dpkg record: %q", detail)
+	}
+}

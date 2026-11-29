@@ -305,7 +305,7 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 		// Mirror the executor's cross-state gate. The registry is advisory;
 		// an unreadable one cannot prove the candidate is safe, but `why` must
 		// not invent a conflict it could not read either.
-		if detail, conflictErr := crossStateMutationConflict(tool.Name, method.Kind, crossStatePackage(resolvedPlan, method), crossStateVersion(resolvedPlan, method)); conflictErr == nil && detail != "" {
+		if detail, conflictErr := crossStateMutationConflict(tool.Name, method.Kind, clan, crossStatePackage(resolvedPlan, method), crossStateVersion(resolvedPlan, method)); conflictErr == nil && detail != "" {
 			attempt.Status = "failed"
 			attempt.ReasonCode = ReasonCrossStateConflict
 			attempt.Error = detail

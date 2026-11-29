@@ -263,10 +263,18 @@ type HostRootVersionConflict struct {
 // same declared kind and package at a version the current operation would
 // change. Equal concrete versions are compatible and reported as no conflict.
 func ConflictingHostRootVersion(kind, pkg, version string) (*HostRootVersionConflict, error) {
-	kind = strings.TrimSpace(kind)
+	return ConflictingHostRootVersionKinds([]string{kind}, pkg, version)
+}
+
+// ConflictingHostRootVersionKinds is ConflictingHostRootVersion over a set of
+// declared kinds that mutate one physical package database (see
+// native.PackageDatabaseKinds). Callers supply the set; the registry does not
+// infer equivalence from labels on its own.
+func ConflictingHostRootVersionKinds(kinds []string, pkg, version string) (*HostRootVersionConflict, error) {
+	wanted := kindSet(kinds)
 	pkg = strings.TrimSpace(pkg)
 	version = strings.TrimSpace(version)
-	if kind == "" || pkg == "" {
+	if len(wanted) == 0 || pkg == "" {
 		return nil, nil
 	}
 	currentPath := DefaultPath()
@@ -292,7 +300,7 @@ func ConflictingHostRootVersion(kind, pkg, version string) (*HostRootVersionConf
 			if trackedKind == "" {
 				trackedKind = tracked.Method
 			}
-			if strings.TrimSpace(trackedKind) != kind {
+			if !wanted[strings.TrimSpace(trackedKind)] {
 				continue
 			}
 			trackedPkg, _ := tracked.Config["pkg"].(string)
@@ -323,9 +331,15 @@ func ConflictingHostRootVersion(kind, pkg, version string) (*HostRootVersionConf
 // names loads and still contains the resource; missing files are abandoned
 // entries, and unreadable files are not evidence of a conflict.
 func ConflictingHostRoot(kind, pkg string) (statePath, schemaPath string, found bool, err error) {
-	kind = strings.TrimSpace(kind)
+	return ConflictingHostRootKinds([]string{kind}, pkg)
+}
+
+// ConflictingHostRootKinds is ConflictingHostRoot over a set of declared kinds
+// that mutate one physical package database.
+func ConflictingHostRootKinds(kinds []string, pkg string) (statePath, schemaPath string, found bool, err error) {
+	wanted := kindSet(kinds)
 	pkg = strings.TrimSpace(pkg)
-	if kind == "" || pkg == "" {
+	if len(wanted) == 0 || pkg == "" {
 		return "", "", false, nil
 	}
 	currentPath := DefaultPath()
@@ -351,7 +365,7 @@ func ConflictingHostRoot(kind, pkg string) (statePath, schemaPath string, found 
 			if trackedKind == "" {
 				trackedKind = tracked.Method
 			}
-			if strings.TrimSpace(trackedKind) != kind {
+			if !wanted[strings.TrimSpace(trackedKind)] {
 				continue
 			}
 			trackedPkg, _ := tracked.Config["pkg"].(string)
@@ -365,4 +379,18 @@ func ConflictingHostRoot(kind, pkg string) (statePath, schemaPath string, found 
 		}
 	}
 	return "", "", false, nil
+}
+
+// kindSet trims and deduplicates the declared kinds a caller asks about.
+func kindSet(kinds []string) map[string]bool {
+	if len(kinds) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(kinds))
+	for _, kind := range kinds {
+		if kind = strings.TrimSpace(kind); kind != "" {
+			out[kind] = true
+		}
+	}
+	return out
 }
