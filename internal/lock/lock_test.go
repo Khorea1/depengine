@@ -1457,9 +1457,18 @@ func TestValidateFrozenV2AllowsExtraProjectionEntries(t *testing.T) {
 	}
 }
 
+func mustMergeLegacyV1(t *testing.T, existing, fresh *Lock) *Lock {
+	t.Helper()
+	merged, err := MergeLegacyV1(existing, fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return merged
+}
+
 func TestMergeNilInputs(t *testing.T) {
-	if got := Merge(nil, nil); got != nil {
-		t.Fatalf("Merge(nil, nil) = %#v, want nil", got)
+	if got := mustMergeLegacyV1(t, nil, nil); got != nil {
+		t.Fatalf("mustMergeLegacyV1(t, nil, nil) = %#v, want nil", got)
 	}
 
 	existing := &Lock{
@@ -1467,8 +1476,8 @@ func TestMergeNilInputs(t *testing.T) {
 		Tools:       map[string]ToolPin{"a/http/0": {Latest: "v1.0.0"}},
 		MethodsHash: map[string]string{"a": "hash-a"},
 	}
-	if got := Merge(existing, nil); got != existing {
-		t.Fatalf("Merge(existing, nil) = %#v, want existing unchanged", got)
+	if got := mustMergeLegacyV1(t, existing, nil); got != existing {
+		t.Fatalf("mustMergeLegacyV1(t, existing, nil) = %#v, want existing unchanged", got)
 	}
 
 	fresh := &Lock{
@@ -1476,8 +1485,8 @@ func TestMergeNilInputs(t *testing.T) {
 		Tools:       map[string]ToolPin{"b/http/0": {Latest: "v2.0.0"}},
 		MethodsHash: map[string]string{"b": "hash-b"},
 	}
-	if got := Merge(nil, fresh); got != fresh {
-		t.Fatalf("Merge(nil, fresh) = %#v, want fresh unchanged", got)
+	if got := mustMergeLegacyV1(t, nil, fresh); got != fresh {
+		t.Fatalf("mustMergeLegacyV1(t, nil, fresh) = %#v, want fresh unchanged", got)
 	}
 }
 
@@ -1489,7 +1498,7 @@ func TestMergeFreshValueWins(t *testing.T) {
 		"tool/http/0": {Latest: "v2.0.0", Checksum: "sha256:" + strings.Repeat("b", 64)},
 	}, MethodsHash: map[string]string{"tool": "fresh-hash"}}
 
-	got := Merge(existing, fresh)
+	got := mustMergeLegacyV1(t, existing, fresh)
 	if got != fresh {
 		t.Fatalf("Merge returned %p, want fresh %p", got, fresh)
 	}
@@ -1536,7 +1545,7 @@ func TestMergeKeepsExistingFieldWhenFreshEmpty(t *testing.T) {
 			existing := &Lock{Version: 1, Tools: map[string]ToolPin{"tool/http/0": tc.existing}}
 			fresh := &Lock{Version: 1, Tools: map[string]ToolPin{"tool/http/0": tc.fresh}}
 
-			got := Merge(existing, fresh)
+			got := mustMergeLegacyV1(t, existing, fresh)
 			if pin := got.Tools["tool/http/0"]; pin != tc.want {
 				t.Fatalf("merged pin = %#v, want %#v", pin, tc.want)
 			}
@@ -1558,7 +1567,7 @@ func TestMergeCarriesToolsAbsentFromFresh(t *testing.T) {
 		MethodsHash: map[string]string{"profiled": "profiled-hash"},
 	}
 
-	got := Merge(existing, fresh)
+	got := mustMergeLegacyV1(t, existing, fresh)
 	if pin := got.Tools["outside/http/0"]; pin != (ToolPin{Latest: "v9.9.9", Checksum: materialized}) {
 		t.Fatalf("outside pin = %#v, want preserved wholesale", pin)
 	}
@@ -1591,54 +1600,18 @@ func v2TestLockWithProjection(t *testing.T, tools map[string]ToolPin) *Lock {
 	return l
 }
 
-func TestMergePreservesV2UniversalProjection(t *testing.T) {
-	existing := v2TestLockWithProjection(t, map[string]ToolPin{
+func TestMergeLegacyV1RejectsV2Inputs(t *testing.T) {
+	v2 := v2TestLockWithProjection(t, map[string]ToolPin{
 		"outside/http/0": {Latest: "v9.9.9"},
 	})
-	wantProjection := existing.UniversalProjection
-	fresh := &Lock{
-		Version:     1,
-		Tools:       map[string]ToolPin{"profiled/http/0": {Latest: "v2.0.0"}},
-		MethodsHash: map[string]string{"profiled": "fresh-hash"},
+	v1 := &Lock{Version: 1, Tools: map[string]ToolPin{"profiled/http/0": {Latest: "v2.0.0"}}}
+	for _, inputs := range [][2]*Lock{{v1, v2}, {v2, v1}, {v2, nil}, {nil, v2}, {v2, v2}} {
+		if merged, err := MergeLegacyV1(inputs[0], inputs[1]); err == nil || merged != nil {
+			t.Fatalf("legacy merge accepted v2 input: %+v, %v", merged, err)
+		}
 	}
-
-	got := Merge(existing, fresh)
-	if got.Version != CurrentVersion {
-		t.Fatalf("merged version = %d, want %d (v2 downgrade)", got.Version, CurrentVersion)
-	}
-	if got.UniversalProjection != wantProjection {
-		t.Fatal("merged universal projection was regenerated or dropped; want verbatim preservation")
-	}
-	if pin := got.Tools["outside/http/0"]; pin.Latest != "v9.9.9" {
-		t.Fatalf("outside pin = %#v, want preserved for partial/profile scope", pin)
-	}
-	if pin := got.Tools["profiled/http/0"]; pin.Latest != "v2.0.0" {
-		t.Fatalf("fresh pin = %#v, want kept", pin)
-	}
-}
-
-func TestMergeKeepsFreshProjectionWhenPresent(t *testing.T) {
-	existing := v2TestLockWithProjection(t, nil)
-	fresh := v2TestLockWithProjection(t, nil)
-	other := plan.New("other", "http", true)
-	other.Identity.RequestedVersion = &plan.VersionIntent{Mode: plan.VersionExact, Value: "9.9.9"}
-	other.Identity.Version = "9.9.9"
-	otherDoc, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{other})
-	if err != nil {
-		t.Fatal(err)
-	}
-	otherData, err := plan.EncodeLockDocument(otherDoc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fresh.UniversalProjection = string(otherData)
-
-	got := Merge(existing, fresh)
-	if got.UniversalProjection != fresh.UniversalProjection {
-		t.Fatal("Merge overwrote a fresh v2 projection with the existing one")
-	}
-	if got.Version != CurrentVersion {
-		t.Fatalf("merged version = %d, want %d", got.Version, CurrentVersion)
+	if len(v2.Tools) != 1 || len(v1.Tools) != 1 || v2.Version != CurrentVersion || v1.Version != 1 {
+		t.Fatal("rejected legacy merge mutated an input")
 	}
 }
 
@@ -1713,7 +1686,7 @@ func TestMergeClearsRemovedMutableGitPin(t *testing.T) {
 		"tool/git/0": {Selector: "branch:main", Revision: commit, Checksum: "sha256:abc"},
 	}}
 	fresh := &Lock{Version: 1, Tools: map[string]ToolPin{}, clearGitRevision: map[string]struct{}{"tool/git/0": {}}}
-	merged := Merge(existing, fresh)
+	merged := mustMergeLegacyV1(t, existing, fresh)
 	pin := merged.Tools["tool/git/0"]
 	if pin.Revision != "" || pin.Selector != "" || pin.Checksum != "sha256:abc" {
 		t.Fatalf("merged pin = %+v, want only non-Git fields retained", pin)
@@ -1836,7 +1809,7 @@ func TestMergeClearsRemovedMutableContainerPin(t *testing.T) {
 		"tool/container/0": {ContainerTag: "latest", ContainerDigest: digest, Checksum: "sha256:abc"},
 	}}
 	fresh := &Lock{Version: 1, Tools: map[string]ToolPin{}, clearContainerDigest: map[string]struct{}{"tool/container/0": {}}}
-	merged := Merge(existing, fresh)
+	merged := mustMergeLegacyV1(t, existing, fresh)
 	pin := merged.Tools["tool/container/0"]
 	if pin.ContainerTag != "" || pin.ContainerDigest != "" || pin.Checksum != "sha256:abc" {
 		t.Fatalf("merged pin = %+v, want only non-container fields retained", pin)

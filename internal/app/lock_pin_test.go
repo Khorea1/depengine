@@ -117,7 +117,7 @@ func buildV2LockForInstallTest(t *testing.T, tools map[string]lock.ToolPin) *loc
 	return l
 }
 
-func TestMergeInstallLockPreservesV2Projection(t *testing.T) {
+func TestMergeInstallLockRejectsV2Projection(t *testing.T) {
 	old := buildV2LockForInstallTest(t, map[string]lock.ToolPin{
 		"outside/http/0": {Latest: "v9.9.9"},
 	})
@@ -127,19 +127,11 @@ func TestMergeInstallLockPreservesV2Projection(t *testing.T) {
 		Tools:       map[string]lock.ToolPin{"tool/http/0": {Latest: "v2.0.0"}},
 		MethodsHash: map[string]string{"tool": "fresh"},
 	}
-
-	merged, err := mergeInstallLock(old, fresh)
-	if err != nil {
-		t.Fatal(err)
+	if merged, err := mergeInstallLock(old, fresh); err == nil || merged != nil {
+		t.Fatalf("legacy merge accepted a v2 lock: %+v, %v", merged, err)
 	}
-	if merged.Version != lock.CurrentVersion {
-		t.Fatalf("merged version = %d, want %d (install downgraded v2 to v1)", merged.Version, lock.CurrentVersion)
-	}
-	if merged.UniversalProjection != wantProjection {
-		t.Fatal("mergeInstallLock regenerated or dropped the universal projection; want verbatim preservation")
-	}
-	if pin := merged.Tools["outside/http/0"]; pin.Latest != "v9.9.9" {
-		t.Fatalf("partial/profile pin = %#v, want preserved outside entry", pin)
+	if old.UniversalProjection != wantProjection || len(old.Tools) != 1 || len(fresh.Tools) != 1 {
+		t.Fatal("rejected merge mutated an input")
 	}
 }
 

@@ -219,6 +219,10 @@ func TestFullUpdateMigratesBeforeProfileRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	runTestUpdate(t, schemaPath, "")
+	migrated, err := lock.Load(lockPath)
+	if err != nil || migrated == nil || migrated.Version != lock.CurrentVersion || len(migrated.Tools) != 0 {
+		t.Fatalf("migration retained legacy payload: %+v, %v", migrated, err)
+	}
 	runTestUpdate(t, schemaPath, "dev")
 	got, err := lock.Load(lockPath)
 	if err != nil {
@@ -507,12 +511,14 @@ func TestRunUpdatePreservesMaterializedAutoChecksumPin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := lock.NewUniversal(previousDocument, map[string]string{"auto": "stale-auto-identity", "pinned": "stale-pinned-identity"}, nil, map[string]lock.ToolPin{
-		"auto/http/0":   {Checksum: "sha256:" + strings.Repeat("1", 64)},
-		"pinned/http/0": {Checksum: "sha256:" + strings.Repeat("f", 64)},
-	})
+	old, err := lock.NewUniversal(previousDocument, map[string]string{"auto": "stale-auto-identity", "pinned": "stale-pinned-identity"}, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Simulate an older v2 lock with redundant, conflicting v1 pins.
+	old.Tools = map[string]lock.ToolPin{
+		"auto/http/0":   {Checksum: "sha256:" + strings.Repeat("1", 64)},
+		"pinned/http/0": {Checksum: "sha256:" + strings.Repeat("f", 64)},
 	}
 
 	lockPath := lock.DefaultPath(schemaPath)
@@ -530,14 +536,10 @@ func TestRunUpdatePreservesMaterializedAutoChecksumPin(t *testing.T) {
 		t.Fatal("runUpdate did not write a lock")
 	}
 
-	// V2 retains legacy pins as compatibility payload; the projection is the
-	// authoritative fresh identity. The materialized auto checksum must be
-	// carried into that projection without reusing mutable legacy values.
-	if pin := got.Tools["auto/http/0"]; pin.Checksum != "sha256:"+strings.Repeat("1", 64) {
-		t.Fatalf("auto legacy pin = %#v, want unchanged conflicting compatibility payload", pin)
-	}
-	if pin := got.Tools["pinned/http/0"]; pin.Checksum != "sha256:"+strings.Repeat("f", 64) {
-		t.Fatalf("pinned legacy pin = %#v, want unchanged compatibility payload", pin)
+	// The projection carries forward the materialized checksum without
+	// copying the stale, non-authoritative legacy payload into the new lock.
+	if len(got.Tools) != 0 {
+		t.Fatalf("update retained legacy pins: %+v", got.Tools)
 	}
 	if h := got.MethodsHash["auto"]; h == "" || h == "stale-auto-identity" {
 		t.Fatalf("auto methods_hash = %q, want freshly computed hash (identity change accepted)", h)

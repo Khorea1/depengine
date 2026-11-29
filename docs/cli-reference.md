@@ -611,7 +611,7 @@ Examples:
   depengine update                    # resolve mutable references; write depengine.lock
   depengine update --dry-run -v       # show the pins without writing
   depengine update --profile desktop  # refresh tagged tools (requires a v2 lock)
-  depengine update --prune             # remove metadata for deleted tools
+  depengine update --prune             # report metadata removed for deleted tools
 ```
 
 | Flag | Scope | Default | Description |
@@ -627,7 +627,7 @@ Examples:
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--profile <string>` | local | `` | re-resolve tools with matching tags (comma-separated list); requires a v2 lock |
-| `--prune` | local | `false` | remove obsolete lock metadata for tools absent from the full effective schema |
+| `--prune` | local | `false` | report obsolete lock metadata removed for tools absent from the full effective schema |
 | `--quiet` | local | `false` | suppress progress and the Next hint |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
 | `-v, --verbose` | local | `false` | include the resolved lock projection in the output |

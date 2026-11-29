@@ -131,23 +131,22 @@ method whose contract cannot expose immutable identity is projected as a
 `delegated` entry instead: it records the method, package, requested intent, and
 declaration identity without a concrete version. Generation requires complete
 supported coverage. Profiled updates require a readable v2 lock.
-The document is persisted alongside method-specific pins retained as
-compatibility/migration payload. In a v2 lock, `LockDocument` is the sole
-operational resolved-identity authority for install, status, and upgrade;
+New v2 documents omit legacy method-specific pins. Existing v2 locks containing
+them remain readable, but a successful update discards them. In a v2 lock,
+`LockDocument` is the sole operational resolved-identity authority for install, status, and upgrade;
 `ToolPin` entries do not drive resolution or version selection. `MethodsHash`
 and `SourceHash` validate requested method/source intent during frozen checks
 and identify update drift; they do not supply concrete resolved identity.
 Lock v1 continues to use its method pins through the bounded legacy
 resolver/application path and remains readable.
 
-`depengine update --prune` explicitly removes stale legacy pins, method/source
-identity hashes, and recipe digests for tool names no longer present in the
-**full effective schema**, including tools from the manifest and catalog.
-It does not treat tools omitted by `--profile` as deleted. This only cleans
-lockfile metadata; it does not uninstall software, change the global host
-state, assign physical ownership, or modify the authoritative v2 projection.
-Without `--prune`, existing lockfile compatibility retention is unchanged.
-Combine `--prune --dry-run` to preview without writing; JSON output includes
+Every successful update regenerates metadata from the **full effective schema**,
+including tools from the manifest and catalog, and drops all legacy pins. It
+does not treat tools omitted by `--profile` as deleted. `--prune` remains
+accepted for compatibility and reports obsolete tool names from the previous
+lock; it no longer changes the generated document. This does not uninstall
+software, change global host state, or assign physical ownership. Combine
+`--prune --dry-run` to preview without writing; JSON output includes
 `pruned_tools` only when obsolete tool names were identified.
 
 A Git revision in a v2 lock is exactly comparable when the installation
@@ -365,7 +364,7 @@ After changing resolver details that keep the same kind/label, run
 requested-identity gap: `update` resolves the selected install candidate,
 projects its resolved identity into a v2 `LockDocument` (pinned when the method
 exposes concrete identity, delegated otherwise), and persists it
-alongside the legacy pins. Install and upgrade check the selected method and
+without legacy pins. Install and upgrade check the selected method and
 requested intent; immutable entries also enforce their resolved identity.
 Delegated entries do not pin a version, including under `--frozen-lockfile`.
 

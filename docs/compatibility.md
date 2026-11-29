@@ -31,6 +31,9 @@ entry. Delegated entries do not pin versions. If a selected tool has neither,
 the update fails closed and leaves an existing lock unchanged. An existing v2
 lock is never downgraded. A profiled update requires a readable v2 lock and
 otherwise fails with exit 2; a whole-schema update is the migration step.
+Successful full and profiled updates omit redundant v1 pins from v2 files.
+Existing v2 files containing those pins remain readable. `--prune` now
+reports obsolete metadata removed by normal regeneration.
 
 ADR-008 (accepted 2026-10-25) adds a catalog layer that supplies recipes by
 name. The lookup backend, CLI flags, and lock v2 recipe digests are implemented.

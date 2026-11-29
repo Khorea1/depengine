@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"reflect"
 	"strings"
@@ -10,9 +11,10 @@ import (
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/lock"
+	"github.com/Khorea1/depengine/internal/plan"
 )
 
-func TestPruneRemovedLockEntriesKeepsActiveToolsAcrossProfiles(t *testing.T) {
+func TestObsoleteLockToolNamesKeepsActiveToolsAcrossProfiles(t *testing.T) {
 	l := &lock.Lock{
 		Version: 1,
 		Tools: map[string]lock.ToolPin{
@@ -27,12 +29,18 @@ func TestPruneRemovedLockEntriesKeepsActiveToolsAcrossProfiles(t *testing.T) {
 		RecipeDigest: map[string]string{"outside": "keep", "removed": "discard"},
 	}
 	full := map[string]*config.Tool{"outside": {Name: "outside"}, "profiled": {Name: "profiled"}}
-	got := pruneRemovedLockEntries(l, full)
-	if want := []string{"empty", "other", "removed"}; !reflect.DeepEqual(got, want) {
+	projected := plan.New("projection-only", "http", true)
+	projected.Identity.Version = "1.2.3"
+	document, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{projected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := obsoleteLockToolNames(l, document, full)
+	if want := []string{"empty", "other", "projection-only", "removed"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("removed = %v, want %v", got, want)
 	}
-	if len(l.Tools) != 2 || len(l.MethodsHash) != 2 || len(l.SourceHash) != 2 || len(l.RecipeDigest) != 1 {
-		t.Fatalf("unexpected leftover metadata: %+v", l)
+	if len(l.Tools) != 3 || len(l.MethodsHash) != 4 || len(l.SourceHash) != 4 || len(l.RecipeDigest) != 2 {
+		t.Fatalf("report mutated previous metadata: %+v", l)
 	}
 	if l.Tools["outside/http/0"].Checksum != "keep" || l.MethodsHash["profiled"] != "keep" || l.SourceHash["outside/native/0"] != "keep" {
 		t.Fatalf("current tools' metadata lost: %+v", l)
@@ -55,9 +63,21 @@ func TestUpdatePruneDryRunDoesNotWrite(t *testing.T) {
 	}
 	cmd := newUpdateCmd()
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
-	cmd.SetArgs([]string{"--schema", schemaPath, "--no-manifest", "--prune", "--dry-run", "--quiet"})
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
+	cmd.SetArgs([]string{"--schema", schemaPath, "--no-manifest", "--prune", "--dry-run", "--quiet", "--format", "json"})
+	out := captureStdout(t, func() {
+		err = cmd.ExecuteContext(context.Background())
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	var report struct {
+		Data updateMachineReport `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(report.Data.PrunedTools, []string{"removed"}) {
+		t.Fatalf("pruned_tools = %v, want removed", report.Data.PrunedTools)
 	}
 	after, err := os.ReadFile(lockPath) // #nosec G304 -- lockPath is derived from a test-owned schema directory.
 	if err != nil {
@@ -68,7 +88,7 @@ func TestUpdatePruneDryRunDoesNotWrite(t *testing.T) {
 	}
 }
 
-func TestUpdatePruneUniversalRetainsProjectionAndOutOfProfileMetadata(t *testing.T) {
+func TestUpdateDropsLegacyPayloadAndRetainsOutOfProfileProjection(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	checksum := "sha256:" + strings.Repeat("a", 64)
@@ -102,30 +122,15 @@ func TestUpdatePruneUniversalRetainsProjectionAndOutOfProfileMetadata(t *testing
 	if err := lock.Save(lockPath, old); err != nil {
 		t.Fatal(err)
 	}
-	// A normal update retains obsolete compatibility pins until --prune.
+	// A normal profile update drops legacy pins, including those for active
+	// tools, but preserves the authoritative projection outside the profile.
 	runTestUpdate(t, schemaPath, "dev")
-	before, err := lock.Load(lockPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, exists := before.Tools["removed/http/0"]; !exists {
-		t.Fatal("default update pruned compatibility pin")
-	}
-	cmd := newUpdateCmd()
-	cmd.SilenceUsage, cmd.SilenceErrors = true, true
-	cmd.SetArgs([]string{"--schema", schemaPath, "--no-manifest", "--profile", "dev", "--prune", "--quiet"})
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
-		t.Fatal(err)
-	}
 	got, err := lock.Load(lockPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Version != lock.CurrentVersion {
-		t.Fatalf("prune demoted v2 lock to v%d", got.Version)
-	}
-	if _, exists := got.Tools["removed/http/0"]; exists {
-		t.Fatal("obsolete v2 compatibility pin retained")
+	if got.Version != lock.CurrentVersion || len(got.Tools) != 0 {
+		t.Fatalf("update retained legacy payload or demoted the lock: %+v", got)
 	}
 	if _, exists := got.MethodsHash["removed"]; exists {
 		t.Fatal("obsolete v2 methods hash retained")
@@ -136,12 +141,6 @@ func TestUpdatePruneUniversalRetainsProjectionAndOutOfProfileMetadata(t *testing
 	if _, exists := got.RecipeDigest["removed"]; exists {
 		t.Fatal("obsolete v2 recipe digest retained")
 	}
-	if _, exists := got.Tools["outside/http/0"]; !exists {
-		t.Fatal("out-of-profile compatibility pin lost")
-	}
-	if _, exists := got.Tools["dependency/http/0"]; !exists {
-		t.Fatal("declared dependency_only compatibility pin lost")
-	}
 	if _, exists := got.MethodsHash["dependency"]; !exists {
 		t.Fatal("declared dependency_only method hash lost")
 	}
@@ -150,6 +149,6 @@ func TestUpdatePruneUniversalRetainsProjectionAndOutOfProfileMetadata(t *testing
 		t.Fatal(err)
 	}
 	if err := projection.VerifyCoverage([]string{"active", "outside"}); err != nil {
-		t.Fatalf("prune damaged universal coverage: %v", err)
+		t.Fatalf("update damaged universal coverage: %v", err)
 	}
 }

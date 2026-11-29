@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Successful v2 lock updates no longer copy legacy v1 pins. Existing locks
+  with those pins remain readable; the v2 projection is authoritative.
+  `update --prune` reports removed tool metadata, which is now dropped on
+  every update. Legacy install merges reject v2 inputs. `update --format json`
+  now emits the machine output, including `pruned_tools` when requested.
 - `update --profile` now requires a readable v2 lock (exit 2 otherwise,
   including dry-run). Run `depengine update` without `--profile` to migrate or
   regenerate first. Failed profiled updates leave the lock unchanged. All

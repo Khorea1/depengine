@@ -25,12 +25,13 @@ func TestResolveInstallLockUsesV2ProjectionWithoutLegacyResolution(t *testing.T)
 	if err != nil {
 		t.Fatalf("BuildLockDocument() error: %v", err)
 	}
-	lk, err := lock.NewUniversal(document, nil, nil, map[string]lock.ToolPin{
-		"tool/git/0": {Selector: "branch:main", Revision: staleRevision},
-	})
+	lk, err := lock.NewUniversal(document, nil, nil)
 	if err != nil {
 		t.Fatalf("NewUniversal() error: %v", err)
 	}
+
+	// Simulate a v2 file written by an older client.
+	lk.Tools = map[string]lock.ToolPin{"tool/git/0": {Selector: "branch:main", Revision: staleRevision}}
 
 	schemaPath := filepath.Join(t.TempDir(), "schema.toml")
 	if err := lock.Save(lock.DefaultPath(schemaPath), lk); err != nil {

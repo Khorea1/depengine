@@ -75,3 +75,39 @@ migration and rejection paths, and exercise full/profile update, frozen install,
 idempotency and removal using the existing mise/Aqua adapter with an isolated
 command double. That test verifies depengine's delegation and bookkeeping only;
 real upstream registry, signature, artifact and platform verification remain open.
+
+## Second delivery: isolate the remaining legacy writer
+
+A regenerated v2 envelope no longer carries non-authoritative v1 `ToolPin`
+rows. Existing v2 files remain readable, and ordinary install does not rewrite
+them. Full and profile updates preserve the authoritative projection and its
+integrity carry-forward rules, not opaque legacy fields. The `--prune` flag now
+reports obsolete names rather than choosing a separate persistence policy.
+`MergeLegacyV1` refuses every non-v1 input; the legacy writer cannot construct a
+hybrid v2 document.
+
+The remaining writer cannot be replaced by simply projecting the current
+candidate into `depengine.lock`. `plan.LockDocument.Validate` requires one
+entry per logical tool, `EntryForPlan` binds the selected candidate, and frozen
+validation requires install-closure coverage. A lazy install can safely reach
+several candidates for a tool, and `--only`/`--profile` or a failed run may never
+reach other tools. Publishing such a document as a normal v2 lock would either
+prevent safe fallback or misrepresent completeness. Eager `update` inside
+`install` would also change selection and availability semantics.
+
+For the reduction trial, prefer **one authoritative project-lock writer** over
+adding a second projection format, draft flag, candidate cache or sidecar
+ledger. The proposed end-state is explicit `update` for reproducibility and a
+separate non-frozen policy execution contract for installs without a lock. The
+latter would preserve existing pre-effect and recovery barriers, but must not
+claim the cross-run pinning guarantees of v1. Before switching, determine
+whether unlocked installs must persist resolved identity in the existing local
+state, whether mutable selectors must require an explicit lock, and how tracked
+versions are protected from unintended replacement. Exercise safe fallback,
+interrupted hooks/installers, repeated installs, catalog identity changes,
+partial selections and concurrent writes. Do not expand the state format or
+remove the v1 writer until those contracts are agreed and demonstrated.
+
+This delivery narrows the legacy boundary but does not retire install bootstrap
+or change frozen compatibility. The unresolved product trade-off is whether
+automatic shared pins on unlocked installs justify their maintenance cost.

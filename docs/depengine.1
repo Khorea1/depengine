@@ -287,7 +287,7 @@ Examples:
   depengine update                    # resolve mutable references; write depengine.lock
   depengine update \-\-dry\-run \-v       # show the pins without writing
   depengine update \-\-profile desktop  # refresh tagged tools (requires a v2 lock)
-  depengine update \-\-prune             # remove metadata for deleted tools
+  depengine update \-\-prune             # report metadata removed for deleted tools
 .fi
 .TP
 .B "depengine upgrade [flags]"
@@ -933,7 +933,7 @@ disable personal manifest (default: auto\-detect) Scope: local. Default: false.
 re\-resolve tools with matching tags (comma\-separated list); requires a v2 lock Scope: local. Default: .
 .TP
 .B "\-\-prune"
-remove obsolete lock metadata for tools absent from the full effective schema Scope: local. Default: false.
+report obsolete lock metadata removed for tools absent from the full effective schema Scope: local. Default: false.
 .TP
 .B "\-\-quiet"
 suppress progress and the Next hint Scope: local. Default: false.

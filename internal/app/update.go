@@ -40,7 +40,7 @@ func newUpdateCmd() *cobra.Command {
 		Example: `  depengine update                    # resolve mutable references; write depengine.lock
   depengine update --dry-run -v       # show the pins without writing
   depengine update --profile desktop  # refresh tagged tools (requires a v2 lock)
-  depengine update --prune             # remove metadata for deleted tools`,
+  depengine update --prune             # report metadata removed for deleted tools`,
 		GroupID: groupManage,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -48,6 +48,7 @@ func newUpdateCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
+			*updateJSON = *updateFormat == "json"
 			catalog, err := catalogFromCommand(cmd)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -65,7 +66,7 @@ func newUpdateCmd() *cobra.Command {
 	f.StringVar(updateProfile, "profile", "", ifPT("resolver ferramentas com tags correspondentes (lista separada por vírgulas); requer lock v2", "re-resolve tools with matching tags (comma-separated list); requires a v2 lock"))
 	f.BoolVar(updateFrozen, "frozen-lockfile", false, "abort if depengine.lock does not exist")
 	f.BoolVar(updateDryRun, "dry-run", false, "show what would be updated without writing lock")
-	f.BoolVar(updatePrune, "prune", false, "remove obsolete lock metadata for tools absent from the full effective schema")
+	f.BoolVar(updatePrune, "prune", false, "report obsolete lock metadata removed for tools absent from the full effective schema")
 	f.BoolVarP(updateVerbose, "verbose", "v", false, "include the resolved lock projection in the output")
 	f.BoolVar(updateQuiet, "quiet", false, "suppress progress and the Next hint")
 	f.BoolVar(updateJSON, "json", false, "shorthand for --format=json")
@@ -193,13 +194,7 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 		lg.Error("resolve universal lock", "error", resolveErr)
 		return exitWithCode(2)
 	}
-	legacyTools := make(map[string]lock.ToolPin)
-	if oldLock != nil {
-		for key, pin := range oldLock.Tools {
-			legacyTools[key] = pin
-		}
-	}
-	newLock, err := lock.NewUniversal(document, methodsHash, sourceHash, legacyTools)
+	newLock, err := lock.NewUniversal(document, methodsHash, sourceHash)
 	if err == nil {
 		err = newLock.SetRecipeDigests(recipeDigests)
 	}
@@ -214,7 +209,7 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 
 	var prunedTools []string
 	if *updatePrune {
-		prunedTools = pruneRemovedLockEntries(newLock, fullSchema.Tools)
+		prunedTools = obsoleteLockToolNames(oldLock, previousDocument, fullSchema.Tools)
 	}
 
 	pinned := 0
@@ -274,45 +269,36 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 	return nil
 }
 
-// pruneRemovedLockEntries removes compatibility metadata for tools absent
-// from the COMPLETE effective schema, not the selected --profile subset.
-// Legacy pins/hashes for current tools are retained because their resolution
-// is not necessarily part of this update. A v2 projection is authoritative
-// and is never modified by this metadata-only cleanup.
-func pruneRemovedLockEntries(updated *lock.Lock, fullTools map[string]*config.Tool) []string {
-	if updated == nil {
+// obsoleteLockToolNames reports metadata removed by normal v2 regeneration.
+// Compare the previous lock against the full effective schema, not the profile.
+// Neither the previous lock nor the freshly generated projection is mutated.
+func obsoleteLockToolNames(previous *lock.Lock, document plan.LockDocument, fullTools map[string]*config.Tool) []string {
+	if previous == nil {
 		return nil
 	}
 	removed := make(map[string]struct{})
-	obsolete := func(name string) bool {
+	record := func(name string) {
 		if name == "" {
-			return false
+			return
 		}
-		if _, exists := fullTools[name]; exists {
-			return false
-		}
-		removed[name] = struct{}{}
-		return true
-	}
-	for key := range updated.Tools {
-		if obsolete(lockCandidateToolName(key)) {
-			delete(updated.Tools, key)
+		if _, exists := fullTools[name]; !exists {
+			removed[name] = struct{}{}
 		}
 	}
-	for key := range updated.SourceHash {
-		if obsolete(lockCandidateToolName(key)) {
-			delete(updated.SourceHash, key)
-		}
+	for key := range previous.Tools {
+		record(lockCandidateToolName(key))
 	}
-	for name := range updated.MethodsHash {
-		if obsolete(name) {
-			delete(updated.MethodsHash, name)
-		}
+	for key := range previous.SourceHash {
+		record(lockCandidateToolName(key))
 	}
-	for name := range updated.RecipeDigest {
-		if obsolete(name) {
-			delete(updated.RecipeDigest, name)
-		}
+	for name := range previous.MethodsHash {
+		record(name)
+	}
+	for name := range previous.RecipeDigest {
+		record(name)
+	}
+	for _, entry := range document.Entries {
+		record(entry.Tool.Name)
 	}
 	if len(removed) == 0 {
 		return nil

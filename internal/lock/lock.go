@@ -446,7 +446,7 @@ func SnapshotIntentMetadata(s *config.Schema) (map[string]string, map[string]str
 	return methods, sources, nil
 }
 
-// Merge folds the pins of an existing lock (typically the lock already on
+// MergeLegacyV1 folds the pins of an existing lock (typically the lock already on
 // disk) into fresh (typically a lock just produced by ResolveLegacyV1) and returns
 // the result that callers save.
 //
@@ -461,30 +461,28 @@ func SnapshotIntentMetadata(s *config.Schema) (map[string]string, map[string]str
 // the fresh resolution did not cover (e.g. filtered out by --profile). Pin
 // keys only present in fresh are kept as resolved.
 //
-// Ownership and nil behavior: when fresh is non-nil, Merge mutates fresh's
+// Ownership and nil behavior: when fresh is non-nil, MergeLegacyV1 mutates fresh's
 // Tools map and returns fresh; existing is never modified, and its pin values
 // are copied rather than aliased. When fresh is nil, existing is returned
 // unchanged (nil when both are nil).
 //
 // MethodsHash and SourceHash are intentionally not merged — fresh's maps pass
-// through untouched (or existing's, in the fresh-nil case above). Callers
-// apply their own identity policy: a regular install must not bless changed
-// method/source identity, while `depengine update` accepts freshly resolved
-// identity. That policy belongs to each caller, not to the pin merge.
+// through untouched (or existing's, in the fresh-nil case above). The caller
+// must preserve existing method/source identity rather than bless drift.
 //
-// Version and UniversalProjection are preserved: when the existing lock is v2
-// and the fresh resolution carries no projection (ResolveLegacyV1 only produces
-// legacy v1 pins; promotion to v2 happens via SetProjection in update), the
-// merged result keeps the existing v2 version and projection verbatim.
-// Install must not regenerate or drop the universal projection — update is
-// the operation that accepts/recalculates identity. When fresh already
-// carries a projection, it wins.
-func Merge(existing, fresh *Lock) *Lock {
+// Only v1 inputs are accepted. The v2 projection is generated exclusively by
+// update; mixing a legacy pin map into a v2 envelope is a caller error.
+func MergeLegacyV1(existing, fresh *Lock) (*Lock, error) {
+	for _, l := range []*Lock{existing, fresh} {
+		if l != nil && (l.Version != 1 || l.UniversalProjection != "") {
+			return nil, fmt.Errorf("lock: legacy merge requires v1 inputs")
+		}
+	}
 	if fresh == nil {
-		return existing
+		return existing, nil
 	}
 	if existing == nil {
-		return fresh
+		return fresh, nil
 	}
 	if fresh.Tools == nil {
 		fresh.Tools = make(map[string]ToolPin, len(existing.Tools))
@@ -534,16 +532,13 @@ func Merge(existing, fresh *Lock) *Lock {
 			fresh.Tools[key] = newPin
 		}
 	}
-	if existing.Version == CurrentVersion && existing.UniversalProjection != "" && fresh.UniversalProjection == "" {
-		fresh.Version = CurrentVersion
-		fresh.UniversalProjection = existing.UniversalProjection
-	}
+
 	// Install never changes existing recipe identity. A full update supplies
 	// a fresh digest map through the v2 projection.
 	if len(existing.RecipeDigest) > 0 && len(fresh.RecipeDigest) == 0 {
 		fresh.RecipeDigest = cloneStringMap(existing.RecipeDigest)
 	}
-	return fresh
+	return fresh, nil
 }
 
 // ValidateFrozen dispatches frozen validation by lock envelope version.

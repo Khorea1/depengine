@@ -40,7 +40,7 @@ func TestToolWideVersionDoesNotCreateOrApplyLegacyRegistryPin(t *testing.T) {
 			}
 			stale.MethodsHash, stale.SourceHash = methods, sources
 			// Old mutable pins must be cleared even when new resolution needs no pin.
-			merged := Merge(stale, fresh)
+			merged := mustMergeLegacyV1(t, stale, fresh)
 			if pin := merged.Tools[toolKey("probe", kind, 0)]; pin.PackageVersion != "" || pin.PackageSelector != "" {
 				t.Fatalf("stale registry pin survived exact-version requirement: %+v", pin)
 			}

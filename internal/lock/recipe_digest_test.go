@@ -235,18 +235,17 @@ func TestSnapshotRecipeDigests(t *testing.T) {
 	}
 }
 
-func TestMergePreservesRecipeDigestForV2(t *testing.T) {
+func TestMergeLegacyV1PreservesRecipeDigest(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("a", 64)
-	schema := recipeDigestSchema(digest)
-	existing := frozenV2TestLock(t, schema, "tool")
+	existing := &Lock{Version: 1, Tools: map[string]ToolPin{}}
 	if err := existing.SetRecipeDigests(map[string]string{"tool": digest}); err != nil {
 		t.Fatal(err)
 	}
 	fresh := &Lock{Version: 1, Tools: map[string]ToolPin{}}
 
-	merged := Merge(existing, fresh)
-	if merged.Version != CurrentVersion {
-		t.Fatalf("merged version = %d, want %d", merged.Version, CurrentVersion)
+	merged := mustMergeLegacyV1(t, existing, fresh)
+	if merged.Version != 1 {
+		t.Fatalf("merged version = %d, want 1", merged.Version)
 	}
 	if merged.RecipeDigest["tool"] != digest {
 		t.Fatalf("merged recipe digest = %q, want %q", merged.RecipeDigest["tool"], digest)
