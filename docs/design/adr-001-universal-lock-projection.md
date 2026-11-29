@@ -75,13 +75,13 @@ The lockfile is the immutable-resolution projection of `ResolvedInstallPlan`:
   install, status, and frozen validation do not silently migrate it. Any future
   format-only conversion must be representation-only.
 - A format-v1 freeze review alone does not retire the lock v1
-  reader/application path (`ResolveLegacyV1`, `ApplyLegacyV1`, or v1 frozen
+  reader/application path (`ApplyLegacyV1` or v1 frozen
   validation). Removal requires the compatibility policy to drop v1 inputs for
   a designated incompatible release after its documented deprecation window.
   The separate profiled-update writer gate is met: `update` writes only v2.
-  The install bootstrap/candidate writer remains until its pre-effect durability
-  and lazy fallback guarantees have a replacement. Do not extend v1 selector
-  coverage.
+  The install bootstrap/candidate writer is retired under decision 050: policy
+  installation no longer publishes shared pins. Local recovery barriers remain;
+  only explicit update writes project locks. Do not extend v1 selector coverage.
 - Readers predating delegated entries reject their stability value even though
   the outer lock version remains v2. Frozen reads fail closed; older non-frozen
   commands may ignore or regenerate an unreadable lock. Use a reader that

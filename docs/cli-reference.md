@@ -417,7 +417,7 @@ Examples:
 | `-h, --help` | local | `false` | help for install |
 | `--jobs <int>` | local | `1` | max concurrent installations (default 1 = sequential) |
 | `--json` | local | `false` | shorthand for --format=json |
-| `--lock <string>` | local | `` | lockfile to read and update (default: derived from schema path) |
+| `--lock <string>` | local | `` | lockfile to read (default: derived from schema path) |
 | `--log-level <string>` | local | `` | log level: debug, info, warn, error |
 | `--manifest <string>` | local | `` | path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml) |
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
@@ -728,7 +728,7 @@ Examples:
 
 `status` and `sbom` accept a missing `depengine.lock` as normal, but fail with a runtime error when an existing lockfile cannot be read or is invalid. `status` still degrades to state-only reporting when the schema cannot be loaded, provided its lockfile is readable.
 
-For non-frozen installs using a missing or v1 lockfile, depengine validates existing pins and records declaration metadata before execution. It resolves supported legacy selectors only when a candidate passes selection, condition and runtime availability checks. The selected pin is saved before candidate effects; a resolution or write failure fails the tool instead of installing an unpinned identity. Unreached alternatives are not resolved. Dry-run never writes the lock; frozen installs never resolve new legacy pins. A partial v1 lock may still lack pins required by frozen validation.
+`update` is the only project-lock writer. Non-frozen installs without a lock resolve only reached candidates using the current policy. Existing v1 pins are applied where available, but no new pins or recipe digests are written. An existing invalid or unreadable lock fails closed. Non-frozen installs without a current v2 lock refuse implicit replacement of a drifted target; run `depengine update` and `depengine upgrade` instead. Local recovery barriers remain in force. Unlocked installs do not promise cross-run reproducibility; delegated selectors may be resolved by the selected manager. Frozen validation still rejects a missing required pin.
 
 ## Mutation journal
 

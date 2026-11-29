@@ -178,9 +178,8 @@ func (ex *Executor) gateAdapterAvailable(ac *candidateAttempt, result *ToolResul
 	return proceed
 }
 
-// pinReachedCandidate makes legacy selector identity durable before resolving
-// the concrete plan. Native methods have no v1 selector pins; metadata was
-// published by the caller before the executor (including native batches).
+// pinReachedCandidate applies existing legacy identity before resolving the
+// concrete plan. Native methods have no v1 selector pins.
 func (ex *Executor) pinReachedCandidate(ac *candidateAttempt, result *ToolResult) attemptOutcome {
 	if ex.pinCandidate != nil && ac.method.Kind != "native" && !native.IsNativeManagerName(ac.method.Kind) {
 		method, err := ex.pinCandidate(ac.toolCtx, ac.tool, ac.declared, ac.method)
@@ -341,6 +340,14 @@ func (ex *Executor) gateAlreadyInstalled(ac *candidateAttempt, result *ToolResul
 // The replacement WAL requires an immutable target and must not be weakened
 // to accommodate mutable manager selectors such as Snap channels.
 func (ex *Executor) preflightReplacementTarget(ac *candidateAttempt, result *ToolResult) attemptOutcome {
+	if ex.noImplicitReplacement {
+		detail := "policy install cannot replace a drifted target without a current lock; run 'depengine update' and 'depengine upgrade'"
+		if rollbackErr := ac.prepared.rollback(ac.toolCtx); rollbackErr != nil {
+			detail += "; source rollback failed: " + rollbackErr.Error()
+		}
+		ex.failCandidate(ac, result, detail)
+		return finishTool
+	}
 	projection, err := plan.ProjectLock(*ac.resolved)
 	if err == nil {
 		err = projection.RequireImmutable()

@@ -14,7 +14,6 @@ import (
 	"github.com/Khorea1/depengine/internal/lock"
 	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/plan"
-	"github.com/Khorea1/depengine/internal/run"
 )
 
 func TestResolveInstallManifestPath(t *testing.T) {
@@ -175,7 +174,7 @@ func TestResolveInstallLockFrozenRejectsBeforeApplyingStaleLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := resolveInstallLock(context.Background(), installPlan{schema: schemaPath, frozen: true}, schema, log.Default, nil)
+	_, err := resolveInstallLock(installPlan{schema: schemaPath, frozen: true}, schema, log.Default)
 	var exitErr *ExitError
 	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
 		t.Fatalf("resolveInstallLock() error = %v, want exit code 2", err)
@@ -192,179 +191,10 @@ func TestResolveInstallLockFrozenRejectsUnreadableLock(t *testing.T) {
 	}
 	schema := &config.Schema{Tools: map[string]*config.Tool{}}
 
-	_, err := resolveInstallLock(context.Background(), installPlan{schema: schemaPath, frozen: true}, schema, log.Default, nil)
+	_, err := resolveInstallLock(installPlan{schema: schemaPath, frozen: true}, schema, log.Default)
 	var exitErr *ExitError
 	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
 		t.Fatalf("resolveInstallLock() error = %v, want exit code 2", err)
-	}
-}
-func TestReachedCandidateCompletesExistingGitPinBeforeEffects(t *testing.T) {
-	const commit = "0123456789abcdef0123456789abcdef01234567"
-	schemaPath := filepath.Join(t.TempDir(), "schema.toml")
-	method := &config.MethodCandidate{
-		Kind:   "git",
-		Config: map[string]any{"url": "https://example.test/tool.git", "branch": "main"},
-	}
-	schema := &config.Schema{Tools: map[string]*config.Tool{
-		"tool": {Name: "tool", Methods: []*config.MethodCandidate{method}},
-	}}
-	legacy := &lock.Lock{
-		Version:     1,
-		Tools:       map[string]lock.ToolPin{},
-		MethodsHash: map[string]string{"tool": "legacy-method-hash"},
-	}
-	lockPath := lock.DefaultPath(schemaPath)
-	if err := lock.Save(lockPath, legacy); err != nil {
-		t.Fatal(err)
-	}
-	runner := &run.FakeRunner{Stdout: commit + "\trefs/heads/main\n"}
-
-	resolved, err := resolveInstallLock(context.Background(), installPlan{schema: schemaPath}, schema, log.Default, runner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(runner.Calls) != 0 {
-		t.Fatal("preflight resolved an unreached candidate")
-	}
-	selected, err := newLegacyCandidatePinner(resolved, lockPath, false, runner)(context.Background(), schema.Tools["tool"], method, method)
-	if err != nil || selected.LockedRevision != commit {
-		t.Fatalf("selected = %+v, %v", selected, err)
-	}
-	if pin := resolved.Tools["tool/git/0"]; pin.Selector != "branch:main" || pin.Revision != commit {
-		t.Fatalf("resolved pin = %+v, want branch:main at %s", pin, commit)
-	}
-
-	gitCalls := 0
-	for _, call := range runner.Calls {
-		if call.Name == "git" {
-			gitCalls++
-		}
-	}
-	if gitCalls != 1 {
-		t.Fatalf("git resolution calls = %d, want exactly one before execution and save", gitCalls)
-	}
-	persisted, err := lock.Load(lockPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pin := persisted.Tools["tool/git/0"]; pin.Revision != commit {
-		t.Fatalf("persisted revision = %q, want installed revision %q", pin.Revision, commit)
-	}
-}
-
-func TestSaveLockfilePreservesOmittedMethodIdentity(t *testing.T) {
-	lockPath := filepath.Join(t.TempDir(), "depengine.lock")
-	schema := &config.Schema{Tools: map[string]*config.Tool{
-		"selected": {
-			Name: "selected",
-			Methods: []*config.MethodCandidate{{
-				Kind:   "native",
-				Config: map[string]any{"pkg": "selected"},
-			}},
-		},
-	}}
-	old := &lock.Lock{
-		Version:     1,
-		Tools:       map[string]lock.ToolPin{"omitted/http/0": {Latest: "v9.9.9"}},
-		MethodsHash: map[string]string{"omitted": "preserve-me"},
-		SourceHash:  map[string]string{"omitted/http/0": "preserve-source"},
-	}
-
-	if err := lock.Save(lockPath, resolvedLegacyForSave(t, schema, old)); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := lock.Load(lockPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got == nil {
-		t.Fatal("saveLockfile() did not write lock")
-	}
-	if got.MethodsHash["omitted"] != "preserve-me" {
-		t.Fatalf("omitted method identity = %q, want preserved hash", got.MethodsHash["omitted"])
-	}
-	if got.SourceHash["omitted/http/0"] != "preserve-source" {
-		t.Fatalf("omitted source identity = %q, want preserved hash", got.SourceHash["omitted/http/0"])
-	}
-	if got.Tools["omitted/http/0"].Latest != "v9.9.9" {
-		t.Fatalf("omitted pin was not preserved: %#v", got.Tools["omitted/http/0"])
-	}
-}
-
-func TestSaveLockfileDoesNotBlessAddedSourceIdentity(t *testing.T) {
-	lockPath := filepath.Join(t.TempDir(), "depengine.lock")
-	method := &config.MethodCandidate{
-		Kind:   "native",
-		Config: map[string]any{"pkg": "tool"},
-	}
-	schema := &config.Schema{Tools: map[string]*config.Tool{
-		"tool": {Name: "tool", Methods: []*config.MethodCandidate{method}},
-	}}
-	old, err := lock.ResolveLegacyV1(context.Background(), schema, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	method.Sources = []config.Source{{
-		Kind: "brew-tap", Name: "vendor/tools", URL: "https://example.test/vendor/tools.git",
-	}}
-
-	if err := lock.Save(lockPath, resolvedLegacyForSave(t, schema, old)); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := lock.Load(lockPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := got.SourceHash["tool/native/0"]; ok {
-		t.Fatalf("SourceHash = %v, want added source identity withheld until explicit update", got.SourceHash)
-	}
-}
-
-func TestSaveLockfilePreservesExistingCompositePinFields(t *testing.T) {
-	lockPath := filepath.Join(t.TempDir(), "depengine.lock")
-	newChecksum := "sha256:" + strings.Repeat("b", 64)
-	schema := &config.Schema{Tools: map[string]*config.Tool{
-		"tool": {
-			Name: "tool",
-			Methods: []*config.MethodCandidate{{
-				Kind: "http",
-				Config: map[string]any{
-					"url":      "https://example.test/releases/v1.2.3/tool.tar.gz",
-					"checksum": newChecksum,
-				},
-			}},
-		},
-	}}
-	old := &lock.Lock{
-		Version: 1,
-		Tools: map[string]lock.ToolPin{
-			"tool/http/0": {
-				Latest:   "v1.2.3",
-				Checksum: "sha256:" + strings.Repeat("a", 64),
-			},
-		},
-		MethodsHash: map[string]string{"tool": "old-hash"},
-	}
-
-	if err := lock.Save(lockPath, resolvedLegacyForSave(t, schema, old)); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := lock.Load(lockPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pin := got.Tools["tool/http/0"]
-	if pin.Latest != "v1.2.3" {
-		t.Fatalf("Latest = %q, want preserved v1.2.3", pin.Latest)
-	}
-	if pin.Checksum != newChecksum {
-		t.Fatalf("Checksum = %q, want newly resolved %q", pin.Checksum, newChecksum)
-	}
-	if got.MethodsHash["tool"] != "old-hash" {
-		t.Fatalf("MethodsHash = %q, want old-hash until explicit update", got.MethodsHash["tool"])
 	}
 }
 
@@ -395,7 +225,7 @@ func TestResolveInstallLockFrozenAcceptsSelectedSubsetLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := resolveInstallLock(context.Background(), installPlan{schema: schemaPath, frozen: true}, selected, log.Default, nil)
+	got, err := resolveInstallLock(installPlan{schema: schemaPath, frozen: true}, selected, log.Default)
 	if err != nil {
 		t.Fatalf("resolveInstallLock() rejected selected-scope lock: %v", err)
 	}

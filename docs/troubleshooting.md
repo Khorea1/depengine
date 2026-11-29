@@ -49,12 +49,12 @@ schema.toml: invalid schema:
 | `--skip matched no tool` | 2 | `--skip` names a tool the effective schema does not declare | Fix the name or drop it from `--skip` | `depengine validate` |
 | `--profile matched no tool` | 2 | `--profile` names a tag no tool declares (every tag in a comma-separated list must match) | Use a declared tag or add it to the tool | `depengine validate` |
 | `nothing to do` | 0 | The resolved plan is empty | Check selectors and the schema tool list | `depengine install --dry-run` |
-| `--frozen-lockfile requires a readable lockfile` | 2 | The lockfile is missing or unreadable | Run `depengine update` and commit `depengine.lock` | `depengine doctor` |
+| `install requires a readable lockfile when one exists` | 2 | The existing lockfile is unreadable or invalid | Run `depengine update` and commit `depengine.lock` | `depengine doctor` |
 | `--frozen-lockfile requires lockfile` | 2 | `--frozen-lockfile` was used without a lockfile | Run `depengine update` first | `depengine update --dry-run` |
 | `--frozen-lockfile requires an up-to-date supported lock` | 2 | Schema intent or resolved identity drifted from the lock | Re-run `depengine update` and review the change | `depengine diff` |
 | `lockfile cannot pin catalog recipes` | 2 | Existing lock is missing or has a changed catalog recipe digest | Run a whole-schema `depengine update` | `depengine doctor` |
 | `lock: unsupported version` | 2 | The lockfile format is newer than this binary | Upgrade depengine or regenerate the lock | `depengine doctor` |
-| `lock: package or registry changed for` | 2 | A package or registry identity changed since the lock was written | Run `depengine update` to accept the change | `depengine why <tool>` |
+| `lock: package, registry, or version request changed for` | 2 | A package or registry identity changed since the lock was written | Run `depengine update` to accept the change | `depengine why <tool>` |
 | `lock: package, registry, or version request changed for` | 2 | A package version or registry request changed since the lock was written | Run `depengine update` to accept the change | `depengine why <tool>` |
 | `this method requires a config table` | 2 | A method was written as a scalar or list where a table is required | Use the example in the diagnostic, `tool = { native = true }`, or a `[tools.tool.method]` block | `depengine validate` |
 | `expected table, got` | 2 | A section or tool was written with the wrong TOML shape | Use the table example in the diagnostic or `depengine explain` | `depengine validate` |

@@ -536,9 +536,9 @@ For a direct asset, `binary` is the installed filename. For an archive,
 `binary` retains its existing payload-check meaning; use `entrypoints` for
 stable commands whose files live below the archive root.
 
-Latest releases, implicit or written as `release = "latest"`, are pinned in
-`depengine.lock`; installation then resolves the asset only within that pinned
-release. Explicit `release` and `branch` values are left unchanged. The method
+Latest releases, implicit or written as `release = "latest"`, can be pinned by
+`depengine update`; installation using a pin resolves the asset only within
+that release. Without a lock, the reached candidate resolves the current release. Explicit `release` and `branch` values are left unchanged. The method
 name is canonically `github`, appears immediately before `http` in the default
 order, and has no global `gh` alias. This order only ranks declared candidates;
 it does not inject `github` automatically. A label such as `[tools.foo.gh]` is
@@ -667,7 +667,7 @@ desktop = true
 
 | Field | Required | Description |
 |-------|----------|--------------|
-| `url` or `repo` + `asset` | yes | Exactly one artifact source. `repo` + `asset` supports `{version}`, `{arch_any}` and `{os_any}`. Latest releases, implicit or written as `release = "latest"`, are pinned in `depengine.lock`; installation then resolves the asset only within that pinned release, and a `{latest}` placeholder in a literal `url` is pinned the same way. Explicit `release` and `branch` values are left unchanged and are not pinned. |
+| `url` or `repo` + `asset` | yes | Exactly one artifact source. `repo` + `asset` supports `{version}`, `{arch_any}` and `{os_any}`. Latest releases, implicit or written as `release = "latest"`, can be pinned by `depengine update`; installation using a pin resolves the asset only within that release, and a `{latest}` placeholder in a literal `url` can be pinned the same way. Explicit `release` and `branch` values are left unchanged and are not pinned. |
 | `install_dir` | no | Destination directory. Defaults to `~/.local/bin` (user-scope). There is no separate `system = true` boolean: pointing this at a system path (e.g. `/usr/local/bin`) is how a system-wide install is requested, and `sudo_required` is derived from the path the same way `http` derives it from `extract_to`. |
 | `binary` | no | Final executable name. Defaults to the tool's name. |
 | `scope` | no | Portable installation scope: `"user"` (default) or `"system"`. When set, supplies platform-native install root defaults (`~/.local/share/depengine/tools/<tool>` for user scope) while the adapter creates a PATH link in `~/.local/bin`. |
@@ -1634,8 +1634,8 @@ closed.
 Catalog content identity is pinned in lock v1 and v2 as a canonical digest of
 the recipe document. Install fails closed when an existing lock has a missing
 or changed digest for a catalog recipe, or a selected tool no longer comes
-from its locked recipe. A non-frozen install without a lock records the digest
-in v1 before effects; this does not add new legacy selector classes. Use a
+from its locked recipe. A non-frozen install without a lock does not persist a
+project-lock digest. Use a
 whole-schema `depengine update` to explicitly accept changes and write the v2
 projection when coverage permits. Older clients do not understand a v1 lock
 with `recipe_digest`; outside frozen mode they may proceed without the lock.

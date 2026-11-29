@@ -1,115 +1,78 @@
 package app
 
 import (
+	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/lock"
 	"github.com/Khorea1/depengine/internal/log"
-	"github.com/Khorea1/depengine/internal/run"
 )
 
-type changingGitRunner struct {
-	outputs []string
-	calls   int
-}
-
-func (r *changingGitRunner) Run(_ context.Context, _ string, _ ...string) run.Result {
-	out := r.outputs[r.calls]
-	r.calls++
-	return run.Result{Stdout: []byte(out)}
-}
-
-func resolvedLegacyForSave(t *testing.T, schema *config.Schema, old *lock.Lock) *lock.Lock {
-	t.Helper()
-	fresh, err := lock.ResolveLegacyV1(context.Background(), schema, nil)
-	if err != nil {
-		t.Fatal(err)
+func TestPolicyInstallLockMissingOrInvalid(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "depengine.lock")
+	schema := &config.Schema{Tools: map[string]*config.Tool{"demo": {Name: "demo", Recipe: &config.RecipeOrigin{Digest: "sha256:" + strings.Repeat("a", 64)}}}}
+	p := installPlan{lockPath: path}
+	if got, err := resolveInstallLock(p, schema, log.Default); err != nil || got != nil {
+		t.Fatalf("missing lock = %+v, %v", got, err)
 	}
-	resolved, err := mergeInstallLock(old, fresh)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("lock created: %v", err)
 	}
-	return resolved
-}
-
-func TestReachedCandidateFailsBeforeEffectsWhenLegacyResolutionFails(t *testing.T) {
-	schemaPath := filepath.Join(t.TempDir(), "schema.toml")
-	method := &config.MethodCandidate{
-		Kind:   "git",
-		Config: map[string]any{"url": "https://example.test/tool.git", "branch": "main"},
-	}
-	schema := &config.Schema{Tools: map[string]*config.Tool{
-		"tool": {Name: "tool", Methods: []*config.MethodCandidate{method}},
-	}}
-	runner := &run.FakeRunner{Err: errors.New("remote unavailable")}
-
-	resolved, err := resolveInstallLock(context.Background(), installPlan{schema: schemaPath}, schema, log.Default, runner)
-	if err != nil || resolved == nil {
-		t.Fatalf("metadata preflight = %+v, %v", resolved, err)
-	}
-	if len(runner.Calls) != 0 {
-		t.Fatal("preflight resolved an unreached selector")
-	}
-	pin := newLegacyCandidatePinner(resolved, lock.DefaultPath(schemaPath), false, runner)
-	if _, err := pin(context.Background(), schema.Tools["tool"], method, method); err == nil {
-		t.Fatal("reached resolver failure was ignored")
-	}
-	if len(runner.Calls) == 0 {
-		t.Fatal("resolver failure did not attempt the mutable selector")
-	}
-	if method.LockedRevision != "" {
-		t.Fatalf("LockedRevision = %q after failed preflight, want empty", method.LockedRevision)
-	}
-	if _, err := os.Stat(lock.DefaultPath(schemaPath)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("lock after failed resolution: error = %v, want not-exist", err)
-	}
-}
-
-func TestInstallPersistsOnlyPreExecutionLegacyIdentity(t *testing.T) {
-	const first = "0123456789abcdef0123456789abcdef01234567"
-	const second = "abcdef0123456789abcdef0123456789abcdef01"
-	schemaPath := filepath.Join(t.TempDir(), "schema.toml")
-	method := &config.MethodCandidate{
-		Kind:   "git",
-		Config: map[string]any{"url": "https://example.test/tool.git", "branch": "main"},
-	}
-	schema := &config.Schema{Tools: map[string]*config.Tool{
-		"tool": {Name: "tool", Methods: []*config.MethodCandidate{method}},
-	}}
-	lockPath := lock.DefaultPath(schemaPath)
-	legacy := &lock.Lock{Version: 1, Tools: map[string]lock.ToolPin{}, MethodsHash: map[string]string{"tool": "legacy-method-hash"}}
-	if err := lock.Save(lockPath, legacy); err != nil {
-		t.Fatal(err)
-	}
-	runner := &changingGitRunner{outputs: []string{first + "\trefs/heads/main\n", second + "\trefs/heads/main\n"}}
-
-	resolved, err := resolveInstallLock(context.Background(), installPlan{schema: schemaPath}, schema, log.Default, runner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if runner.calls != 0 {
-		t.Fatal("preflight resolved an unreached candidate")
-	}
-	pin := newLegacyCandidatePinner(resolved, lockPath, false, runner)
-	for range 2 {
-		selected, err := pin(context.Background(), schema.Tools["tool"], method, method)
-		if err != nil || selected.LockedRevision != first {
-			t.Fatalf("selected = %+v, %v", selected, err)
+	for _, contents := range []string{"invalid TOML [", "version = 999\n"} {
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := resolveInstallLock(p, schema, log.Default); err == nil || got != nil {
+			t.Fatalf("invalid lock accepted: %+v, %v", got, err)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil || string(after) != contents {
+			t.Fatalf("invalid lock changed: %q, %v", after, err)
 		}
 	}
-	if runner.calls != 1 {
-		t.Fatalf("legacy resolver calls = %d, want one pre-execution resolution", runner.calls)
+}
+
+func TestPolicyInstallLegacyLockReadOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "depengine.lock")
+	first := &config.MethodCandidate{Kind: "git", Config: map[string]any{"url": "https://example.test/a.git", "branch": "main"}}
+	second := &config.MethodCandidate{Kind: "git", Config: map[string]any{"url": "https://example.test/b.git", "branch": "main"}}
+	tool := &config.Tool{Name: "demo", Methods: []*config.MethodCandidate{first, second}}
+	schema := &config.Schema{Tools: map[string]*config.Tool{"demo": tool}}
+	const revision = "0123456789abcdef0123456789abcdef01234567"
+	old := &lock.Lock{Version: 1, Tools: map[string]lock.ToolPin{"demo/git/1": {Selector: "branch:main", Revision: revision}, "outside/http/0": {Latest: "v9"}}, MethodsHash: map[string]string{"outside": "old"}, SourceHash: map[string]string{"outside/http/0": "old-source"}}
+	if err := lock.Save(path, old); err != nil {
+		t.Fatal(err)
 	}
-	persisted, err := lock.Load(lockPath)
+	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pin := persisted.Tools["tool/git/0"]; pin.Revision != first {
-		t.Fatalf("persisted revision = %q, want pre-execution identity %q (not second resolution %q)", pin.Revision, first, second)
+	lk, err := resolveInstallLock(installPlan{lockPath: path}, schema, log.Default)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply := newLegacyCandidateApplier(lk)
+	for _, tc := range []struct {
+		method *config.MethodCandidate
+		want   string
+	}{{first, ""}, {second, revision}} {
+		effective := *tc.method
+		effective.LockedRevision = ""
+		got, err := apply(context.Background(), tool, tc.method, &effective)
+		if err != nil || got.LockedRevision != tc.want {
+			t.Fatalf("effective candidate = %+v, %v", got, err)
+		}
+		if effective.LockedRevision != "" {
+			t.Fatal("effective candidate mutated")
+		}
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("legacy lock changed: %v", err)
 	}
 }

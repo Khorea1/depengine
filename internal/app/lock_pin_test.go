@@ -68,39 +68,6 @@ func TestValidateInstallPackageLockIdentityIgnoresV2CompatibilityPins(t *testing
 	}
 }
 
-func TestMergeInstallLockRejectsNPMSelectorDrift(t *testing.T) {
-	old := &lock.Lock{Version: 1, Tools: map[string]lock.ToolPin{
-		"tool/npm/0": {PackageSelector: strings.Repeat("a", 64), PackageVersion: "1.2.3"},
-	}}
-	fresh := &lock.Lock{Version: 1, Tools: map[string]lock.ToolPin{
-		"tool/npm/0": {PackageSelector: strings.Repeat("b", 64), PackageVersion: "2.0.0"},
-	}}
-	merged, err := mergeInstallLock(old, fresh)
-	if err == nil || !strings.Contains(err.Error(), "package or registry changed") {
-		t.Fatalf("mergeInstallLock() error = %v, want npm selector drift rejection", err)
-	}
-	if merged != nil {
-		t.Fatalf("mergeInstallLock() returned stale merge after drift: %+v", merged.Tools["tool/npm/0"])
-	}
-}
-
-func TestMergeInstallLockKeepsMatchingNPMPin(t *testing.T) {
-	selector := strings.Repeat("a", 64)
-	old := &lock.Lock{Version: 1, Tools: map[string]lock.ToolPin{
-		"tool/npm/0": {PackageSelector: selector, PackageVersion: "1.2.3"},
-	}}
-	fresh := &lock.Lock{Version: 1, Tools: map[string]lock.ToolPin{
-		"tool/npm/0": {PackageSelector: selector, PackageVersion: "1.2.3"},
-	}}
-	merged, err := mergeInstallLock(old, fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pin := merged.Tools["tool/npm/0"]; pin.PackageSelector != selector || pin.PackageVersion != "1.2.3" {
-		t.Fatalf("matching npm pin changed during merge: %+v", pin)
-	}
-}
-
 func buildV2LockForInstallTest(t *testing.T, tools map[string]lock.ToolPin) *lock.Lock {
 	t.Helper()
 	p := plan.New("demo", "http", true)
@@ -115,24 +82,6 @@ func buildV2LockForInstallTest(t *testing.T, tools map[string]lock.ToolPin) *loc
 		t.Fatal(err)
 	}
 	return l
-}
-
-func TestMergeInstallLockRejectsV2Projection(t *testing.T) {
-	old := buildV2LockForInstallTest(t, map[string]lock.ToolPin{
-		"outside/http/0": {Latest: "v9.9.9"},
-	})
-	wantProjection := old.UniversalProjection
-	fresh := &lock.Lock{
-		Version:     1,
-		Tools:       map[string]lock.ToolPin{"tool/http/0": {Latest: "v2.0.0"}},
-		MethodsHash: map[string]string{"tool": "fresh"},
-	}
-	if merged, err := mergeInstallLock(old, fresh); err == nil || merged != nil {
-		t.Fatalf("legacy merge accepted a v2 lock: %+v, %v", merged, err)
-	}
-	if old.UniversalProjection != wantProjection || len(old.Tools) != 1 || len(fresh.Tools) != 1 {
-		t.Fatal("rejected merge mutated an input")
-	}
 }
 
 func TestNPMPackageVersionPinDrivesUpgradeDiscovery(t *testing.T) {

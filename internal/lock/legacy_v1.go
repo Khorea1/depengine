@@ -40,19 +40,6 @@ var (
 //
 // Compatibility-only: do not extend lock v1 with new selector classes.
 func ResolveLegacyV1(ctx context.Context, s *config.Schema, rn run.Runner) (*Lock, error) {
-	return resolveLegacyV1(ctx, s, rn, "")
-}
-
-// ResolveLegacyV1Candidate resolves only key while retaining the declaration's
-// original candidate indices and intent metadata.
-func ResolveLegacyV1Candidate(ctx context.Context, s *config.Schema, rn run.Runner, key string) (*Lock, error) {
-	if !isCanonicalKey(key) {
-		return nil, fmt.Errorf("lock: invalid candidate key %q", key)
-	}
-	return resolveLegacyV1(ctx, s, rn, key)
-}
-
-func resolveLegacyV1(ctx context.Context, s *config.Schema, rn run.Runner, selectedKey string) (*Lock, error) {
 	methodsHash, sourceHash, err := SnapshotIntentMetadata(s)
 	if err != nil {
 		return nil, err
@@ -67,17 +54,12 @@ func resolveLegacyV1(ctx context.Context, s *config.Schema, rn run.Runner, selec
 		clearPackageVersion:  make(map[string]struct{}),
 	}
 
-	found := selectedKey == ""
 	for name, tool := range s.Tools {
 		kindCount := make(map[string]int)
 		for _, method := range tool.Methods {
 			idx := kindCount[method.Kind]
 			kindCount[method.Kind] = idx + 1
 			key := toolKey(name, method.Kind, idx)
-			if selectedKey != "" && key != selectedKey {
-				continue
-			}
-			found = true
 			pin := ToolPin{}
 
 			// Resolve {latest} in URL fields (git and http methods only).
@@ -193,9 +175,6 @@ func resolveLegacyV1(ctx context.Context, s *config.Schema, rn run.Runner, selec
 		}
 	}
 
-	if !found {
-		return nil, fmt.Errorf("lock: candidate %q not found", selectedKey)
-	}
 	return l, nil
 }
 
@@ -252,7 +231,7 @@ func validateFrozenV1(s *config.Schema, l *Lock) error {
 			if requiresChecksumPin(method) && pin.Checksum == "" {
 				checksum, _ := method.Config["checksum"].(string)
 				if strings.HasSuffix(checksum, ":auto") {
-					return fmt.Errorf("lock: frozen lock needs update: missing resolved checksum pin for %q (materialize the auto checksum with a non-frozen install first)", key)
+					return fmt.Errorf("lock: frozen lock needs update: missing resolved checksum pin for %q (declare a trusted concrete checksum and run depengine update to migrate to v2)", key)
 				}
 				return fmt.Errorf("lock: frozen lock needs update: missing resolved checksum pin for %q", key)
 			}

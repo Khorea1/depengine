@@ -3,7 +3,7 @@
 **Scope decision 050 (2026-11-29):** Reduce and recompose incrementally;
 retain the policy and conservative safety core, prefer existing external
 managers, freeze catalog/adapter growth and defer the universal claim ledger.
-The first reduction removes the v1 `update` writer. Gate D remains unmet;
+Both v1 CLI writers are retired: `update` alone writes project locks. Gate D remains unmet;
 see [decision 050](research/2026-11-29-product-scope-050.md).
 
 **Declared package-database families, delivery 049 (2026-11-28):** The
@@ -637,9 +637,12 @@ Work on the current execution model comes before adding more installer types.
 - [x] Retire the `update` lock v1 writer. Profiled updates require a readable v2
   projection and otherwise fail without changing the lock; native-only schemas
   use delegated v2 entries. Do not extend v1 selector coverage.
-- [ ] Retire the install v1 writer without losing lazy resolution, durable
-  pre-effect pins, safe fallback or coverage checks. Define and verify the
-  replacement before switching bootstrap behavior.
+- [x] Retire the install v1 writer. Keep lazy policy execution and local
+  pre-effect recovery fences; shared immutable pins require explicit `update`.
+  Non-frozen installs without v2 refuse implicit replacement. No partial v2
+  projection is published.
+- [ ] Remove unused legacy resolver/merge helpers and validate the changed
+  policy install lifecycle on real disposable hosts.
 - [ ] Retire the v1 reader/application path only after designating an
   incompatible release and completing a documented deprecation window. A
   successful format-v1 freeze review alone is not sufficient. See

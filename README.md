@@ -301,9 +301,9 @@ The catalog lives under `$XDG_CONFIG_HOME/depengine/catalog` on Linux,
 participates. Use `--no-catalog` to disable both.
 
 Both lock versions record the catalog recipe's content digest. Install rejects
-missing or changed recipe identity in an existing lock. A first non-frozen
-install may create a bounded legacy lock; run a whole-schema `depengine update`
-to produce a complete v2 projection.
+missing or changed recipe identity in an existing lock. A non-frozen install without a lock executes the current policy without
+creating shared pins. Run a whole-schema `depengine update` to produce a
+complete v2 projection. Existing v1 locks are read-only.
 
 `depengine import <recipe.toml>` validates a recipe before writing it into the
 first catalog root. It rejects hooks, command-typed fields, and plans that
@@ -472,7 +472,7 @@ share the same explicit `--lock`.
 
 Lockfile isolation does not arbitrate conflicting global installs. Concurrent
 `update` and non-dry-run `install` operations that use the same lock path are
-serialized for the full read/resolve/write operation by an OS file lock. A
+serialized for the full read/resolve/execute or update operation by an OS file lock. A
 hidden sidecar, `.<lockfile-name>.depengine-txn`, is created next to the lock.
 Leave it in place; add `.*.depengine-txn` to your Git ignore rules if you want it
 ignored. A crash releases the OS lock, and a second invocation may wait for an
@@ -480,13 +480,12 @@ active installation. Separate lock paths are independent.
 
 ### What gets pinned
 
-`depengine.lock` v2 stores the immutable projection of each selected resolved
-install plan. `depengine update` fails instead of writing a partial lock when a
-non-native manager cannot expose a concrete version, revision, digest,
-checksummed artifact, or required Git-backed source revision. A native package
-name and presence-only check are not a version pin, so when native methods are
-the only unpinnable tools the update keeps or refreshes the legacy v1 lock and
-warns which tools blocked v2; it never downgrades an existing v2 lock.
+`depengine.lock` v2 stores an immutable or explicitly delegated projection of
+each selected resolved install plan. `depengine update` is the only lockfile
+writer and fails instead of writing a partial lock if any tool cannot be
+represented by a supported immutable or delegated entry. Delegated entries do
+not pin versions. Without a current lock, non-frozen installs do not implicitly
+replace a drifted target.
 `install --frozen-lockfile` and
 `upgrade` replay that pinned plan and reject schema intent or resolved identity
 drift; they do not re-resolve mutable selectors to fill gaps. For tracked tools

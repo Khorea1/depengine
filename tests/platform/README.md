@@ -28,9 +28,8 @@ disposable environments.
 
 The integration Docker Compose suite runs the same harness against real Fedora
 dnf5 and Alpine apk through its `fedora-native` and `alpine-native` services.
-Those services copy the fixture to `/tmp/schema.toml` first because install
-writes `depengine.lock` beside the schema, and the mounted repository is
-read-only.
+Those services copy the fixture to `/tmp/schema.toml` first because update and non-dry-run install use a transaction sidecar beside the
+selected lockfile, and the mounted repository is read-only.
 
 The `termux-native` service runs the same lifecycle against real Termux `pkg`
 in the published `termux/termux-docker` rootfs. The Termux image has no `/tmp`,

@@ -38,9 +38,10 @@ type Executor struct {
 	configuredMethodOrder []string // from config.Defaults.MethodOrder; default = config.DefaultMethodOrder
 
 	// system facts for when-condition evaluation
-	facts        *platform.Facts
-	lockDocument *plan.LockDocument
-	pinCandidate func(context.Context, *config.Tool, *config.MethodCandidate, *config.MethodCandidate) (*config.MethodCandidate, error)
+	facts                 *platform.Facts
+	lockDocument          *plan.LockDocument
+	noImplicitReplacement bool
+	pinCandidate          func(context.Context, *config.Tool, *config.MethodCandidate, *config.MethodCandidate) (*config.MethodCandidate, error)
 
 	// schema info for state tracking
 	schemaPath    string
@@ -227,7 +228,13 @@ func WithLockDocument(document plan.LockDocument) Option {
 	return func(ex *Executor) { ex.lockDocument = &copy }
 }
 
-// WithCandidatePinning installs the legacy caller's pre-effect pin boundary.
+// WithNoImplicitReplacement requires an explicit lock update and upgrade
+// instead of automatically replacing a drifted target during policy install.
+func WithNoImplicitReplacement() Option {
+	return func(ex *Executor) { ex.noImplicitReplacement = true }
+}
+
+// WithCandidatePinning applies existing legacy pins to the effective candidate.
 // The callback receives the selected declaration and its effective candidate.
 func WithCandidatePinning(pin func(context.Context, *config.Tool, *config.MethodCandidate, *config.MethodCandidate) (*config.MethodCandidate, error)) Option {
 	return func(ex *Executor) { ex.pinCandidate = pin }

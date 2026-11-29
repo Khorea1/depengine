@@ -86,7 +86,7 @@ func newInstallCmd() *cobra.Command {
 	f.StringVar(installProfile, "profile", "", "only install tools with any matching tag; comma-separated tags are unioned (e.g. minimal,desktop)")
 	f.BoolVar(installFrozen, "frozen-lockfile", false, "fail if depengine.lock is missing, detectably stale, or lacks a supported required pin")
 	f.StringVar(installBundle, "bundle", "", "install locked artifacts from a local frozen artifact bundle")
-	f.StringVar(installLock, "lock", "", "lockfile to read and update (default: derived from schema path)")
+	f.StringVar(installLock, "lock", "", "lockfile to read (default: derived from schema path)")
 	f.BoolVar(installDiagnose, "diagnose", false, "diagnostic mode: DEBUG + dry-run + detailed report")
 	f.StringVar(installLogLevel, "log-level", "", "log level: debug, info, warn, error")
 	f.StringVar(installSortBy, "sort-by", "", "sort output by: name, status, method")
@@ -267,14 +267,9 @@ func newInstallExecutor(p installPlan, s *config.Schema, clan string, facts *pla
 	return ex
 }
 
-// resolveInstallLock consumes an existing v2 projection without entering
-// legacy resolution. Missing or v1 locks retain the compatibility resolver
-// and persistence path; update is the promotion point to v2.
-func resolveInstallLock(ctx context.Context, p installPlan, s *config.Schema, lg *slog.Logger, rn run.Runner) (*lock.Lock, error) {
-	methods, sources, err := lock.SnapshotIntentMetadata(s)
-	if err != nil {
-		return nil, err
-	}
+// resolveInstallLock only reads project locks. A missing lock permits policy
+// execution; update is the sole writer and promotion point to v2.
+func resolveInstallLock(p installPlan, s *config.Schema, lg *slog.Logger) (*lock.Lock, error) {
 	lk, err := loadLockfile(p.schema, s, p.frozen, p.facts, lg, p.lockPath)
 	if err != nil {
 		return nil, err
@@ -282,35 +277,12 @@ func resolveInstallLock(ctx context.Context, p installPlan, s *config.Schema, lg
 	if p.bundle != "" && (!p.frozen || lk == nil || lk.Version != lock.CurrentVersion) {
 		return nil, fmt.Errorf("--bundle requires a current v2 frozen lockfile")
 	}
-	if lk != nil && lk.Version == lock.CurrentVersion {
-		if _, err := lk.ProjectionDocument(); err != nil {
-			return nil, fmt.Errorf("load universal lock projection: %w", err)
-		}
-		return lk, nil
-	}
 	if !p.frozen {
 		if err := validateInstallPackageLockIdentity(s, lk); err != nil {
 			lg.Error("lockfile identity changed; refusing unpinned install", "error", err)
 			return nil, exitWithCode(2)
 		}
 	}
-	if !p.frozen {
-		fresh := &lock.Lock{Version: 1, Tools: map[string]lock.ToolPin{}, MethodsHash: methods, SourceHash: sources}
-		if lk == nil {
-			digests, err := lock.SnapshotRecipeDigests(s)
-			if err != nil {
-				return nil, err
-			}
-			if err := fresh.SetRecipeDigests(digests); err != nil {
-				return nil, err
-			}
-		}
-		lk, err = mergeInstallLock(lk, fresh)
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	return lk, nil
 }
 
@@ -391,8 +363,8 @@ func shouldShareInstallHint(report *exec.ExecReport, dryRun bool) bool {
 }
 
 // installNextStepHint returns the one follow-up that moves a successful
-// install toward a reproducible lock. A legacy-only lock cannot pin mutable
-// or catalog artifacts, so update -- not another install -- is the next step.
+// install toward a reproducible lock. A missing or legacy lock is never
+// extended by install, so update is the next step.
 // Pure.
 func installNextStepHint(p installPlan, lk *lock.Lock, report *exec.ExecReport) string {
 	if !shouldShareInstallHint(report, p.dryRun) {
@@ -414,8 +386,7 @@ func installExitForReport(report *exec.ExecReport) error {
 
 // finishInstallRun synchronizes
 // recorded versions, prints the share hint, and maps the report to an exit.
-// Frozen installs and existing v2 locks are never rewritten; v2 identity is
-// owned by update, not by the legacy resolver.
+// Install never rewrites the project lock; its identity is owned by update.
 func finishInstallRun(ctx context.Context, report *exec.ExecReport, p installPlan, s *config.Schema, lockPath string, lk *lock.Lock, lg *slog.Logger, cs *cliStyle) error {
 	if !p.dryRun {
 		// Reconcile recorded versions with the lock: backfill versions the
@@ -429,7 +400,11 @@ func finishInstallRun(ctx context.Context, report *exec.ExecReport, p installPla
 	if shouldShareInstallHint(report, p.dryRun) {
 		fmt.Fprintln(os.Stderr)
 		fmt.Fprintln(os.Stderr, cs.dim("Share schema.toml in git so others can reproduce your declared tool set:"))
-		fmt.Fprintln(os.Stderr, cs.dim("  git add schema.toml depengine.lock && git commit"))
+		if lk != nil {
+			fmt.Fprintln(os.Stderr, cs.dim("  git add schema.toml depengine.lock && git commit"))
+		} else {
+			fmt.Fprintln(os.Stderr, cs.dim("  git add schema.toml && git commit"))
+		}
 	}
 
 	if hint := installNextStepHint(p, lk, report); hint != "" {
@@ -514,9 +489,8 @@ func runInstall(cmd *cobra.Command, installSchema, installManifest *string, inst
 	}
 	defer unlockMutations()
 
-	// A non-dry-run install persists legacy pins before candidate effects.
-	// Keep its initial lock read and candidate saves in the same per-file transaction
-	// as update, even if the installation itself takes time.
+	// Keep the selected lock snapshot stable against concurrent update until
+	// execution and version reconciliation finish. Install never writes it.
 	if !p.dryRun {
 		txn, err := lock.AcquireTransaction(ctx, lockPath)
 		if err != nil {
@@ -524,17 +498,21 @@ func runInstall(cmd *cobra.Command, installSchema, installManifest *string, inst
 		}
 		defer func() { _ = txn.Close() }()
 	}
-	lk, err := resolveInstallLock(ctx, p, s, lg, run.OSExecRunner{})
+	lk, err := resolveInstallLock(p, s, lg)
 	if err != nil {
 		return err
 	}
 	if !p.frozen && lk != nil && lk.Version == 1 {
-		if !p.dryRun {
-			if err := lock.Save(lockPath, lk); err != nil {
-				return fmt.Errorf("persist legacy install metadata: %w", err)
-			}
+		exec.WithCandidatePinning(newLegacyCandidateApplier(lk))(ex)
+	}
+	if !p.frozen && (lk == nil || lk.Version == 1) {
+		// Policy execution is not authorization to replace a drifted target.
+		exec.WithNoImplicitReplacement()(ex)
+		if lk == nil {
+			lg.Warn("no lockfile; installing current policy without reproducible pins; run 'depengine update' to create a lock")
+		} else {
+			lg.Warn("legacy lock is read-only; run 'depengine update' to migrate to v2")
 		}
-		exec.WithCandidatePinning(newLegacyCandidatePinner(lk, lockPath, p.dryRun, run.OSExecRunner{}))(ex)
 	}
 	if lk != nil && lk.Version == lock.CurrentVersion {
 		document, err := lk.ProjectionDocument()

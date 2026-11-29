@@ -111,3 +111,27 @@ remove the v1 writer until those contracts are agreed and demonstrated.
 This delivery narrows the legacy boundary but does not retire install bootstrap
 or change frozen compatibility. The unresolved product trade-off is whether
 automatic shared pins on unlocked installs justify their maintenance cost.
+
+
+## Third delivery: explicit lock generation
+
+Adopt the policy/reproducibility separation for the reduction trial. `update`
+is the only CLI writer of project lockfiles. `install` without a lock reaches
+candidates lazily and executes their resolved intent without publishing shared
+pins. Existing v1 locks apply their available pins read-only. Invalid existing
+locks and catalog digest mismatches fail closed. Existing v2/frozen replay is
+unchanged. A transaction sidecar still serializes install with update.
+
+This deliberately retires automatic cross-run pinning for unlocked installs;
+unversioned registry requests may be resolved by the selected manager instead
+of a separate pre-effect version query. Existing local mutation markers,
+source rollback and recovery fences remain in use. No new state or lock format
+is introduced. Non-frozen installs without a current v2 lock refuse implicit
+replacement of drifted targets; missing targets may be installed under current
+policy. Explicit update and upgrade are the replacement workflow. Frozen v1
+inputs remain supported for the documented compatibility window, which is not
+yet scheduled. The old v1 resolver/merge helpers have no CLI callers.
+
+Disposable command-double tests validate the policy path, not upstream manager
+integrity or the real Mint stress matrix. Do not claim full reproducibility of
+unlocked installs or expand support on this basis.

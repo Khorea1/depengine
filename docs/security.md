@@ -255,9 +255,10 @@ tracked tool still requires the prerequisite.
 `depengine.lock` improves reproducibility; it is not a trust root. Review lock
 changes like source changes and protect the repository that stores them.
 
-`depengine install --frozen-lockfile` never writes `depengine.lock`: a
+`depengine install` never writes `depengine.lock`. In particular, a
 successful frozen install consumes the file it validated and leaves it
-byte-for-byte unchanged. Validation runs before execution and fails closed when
+byte-for-byte unchanged. Unlocked policy installs do not create shared pins.
+Frozen validation runs before execution and fails closed when
 a required pin or a stored method identity is missing or no longer matches, so
 nothing is re-resolved or dropped to fill a gap. It cannot tell you whether an
 upstream registry, package, signing key, or mutable reference is trustworthy.

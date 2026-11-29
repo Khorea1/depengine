@@ -1,16 +1,21 @@
 # Changelog
 
 ## Unreleased
+- `install` no longer creates or modifies project lockfiles. Run `update` to
+  generate a complete v2 lock; existing v1 pins remain readable. Unlocked
+  non-frozen installs delegate mutable selectors when supported and do not
+  promise cross-run pins. Non-frozen installs without v2 refuse implicit
+  drifted-target replacement. Invalid existing locks fail closed; local
+  mutation and recovery barriers remain unchanged.
 - Successful v2 lock updates no longer copy legacy v1 pins. Existing locks
   with those pins remain readable; the v2 projection is authoritative.
   `update --prune` reports removed tool metadata, which is now dropped on
-  every update. Legacy install merges reject v2 inputs. `update --format json`
+  every update. `update --format json`
   now emits the machine output, including `pruned_tools` when requested.
 - `update --profile` now requires a readable v2 lock (exit 2 otherwise,
   including dry-run). Run `depengine update` without `--profile` to migrate or
   regenerate first. Failed profiled updates leave the lock unchanged. All
-  successful updates now write complete v2 projections; non-frozen install
-  retains its lazy v1 compatibility path. Update reports no longer interpret
+  successful updates now write complete v2 projections. Update reports no longer interpret
   delegated versions as pins.
 - Remove the `steamcmd` method. Schema validation accepted it while every
   ordinary install failed closed before mutation because an installed server
