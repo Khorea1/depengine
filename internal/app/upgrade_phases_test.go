@@ -23,6 +23,7 @@ type phaseTestAdapter struct {
 	kind        string
 	available   bool
 	observation *plan.Observation
+	version     string
 }
 
 func (a *phaseTestAdapter) Kind() string {
@@ -41,8 +42,11 @@ func (*phaseTestAdapter) CheckAvailable(context.Context, run.Runner, *config.Too
 func (*phaseTestAdapter) CheckHostCompatibility(*config.Tool, *config.MethodCandidate, *plan.ResolvedInstallPlan, *platform.Facts, string) error {
 	return nil
 }
-func (*phaseTestAdapter) ResolvePlan(_ context.Context, _ run.Runner, _ *config.Tool, _ *config.MethodCandidate, intent *plan.ResolvedInstallPlan) (*plan.ResolvedInstallPlan, error) {
+func (a *phaseTestAdapter) ResolvePlan(_ context.Context, _ run.Runner, _ *config.Tool, _ *config.MethodCandidate, intent *plan.ResolvedInstallPlan) (*plan.ResolvedInstallPlan, error) {
 	resolved := intent.Clone()
+	if a.version != "" {
+		resolved.Identity.Version = a.version
+	}
 	return &resolved, nil
 }
 func (a *phaseTestAdapter) Observe(context.Context, run.Runner, *config.Tool, *config.MethodCandidate) (plan.Observation, error) {
@@ -251,6 +255,36 @@ func TestCollectOutdatedToolsUsesV2ReconciliationInsteadOfRecordedVersion(t *tes
 	}
 	if len(outdated) != 1 || outdated[0].resolved == nil || outdated[0].pinnedVer != "1.0.0" {
 		t.Fatalf("outdated = %+v, want the drifted locked target despite absent recorded version and equal version string", outdated)
+	}
+}
+
+func TestCollectOutdatedToolsRefusesDelegatedUpgradeTarget(t *testing.T) {
+	method := &config.MethodCandidate{Kind: "go", Config: map[string]any{"pkg": "example.test/demo"}}
+	tool := &config.Tool{Name: "demo", Methods: []*config.MethodCandidate{method}}
+	desired := plan.New("demo", "go", true)
+	desired.Identity.Package = "example.test/demo"
+	desired.LockDelegated = true
+	document, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{desired})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lk, err := lock.NewUniversal(document, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation := plan.Observation{
+		Presence:    plan.PresencePresent,
+		Identity:    plan.ObservedIdentity{Package: "example.test/old"},
+		KnownFields: []plan.IdentityField{plan.FieldPackage},
+	}
+	ex := exec.New()
+	exec.WithAdapters(&phaseTestAdapter{available: true, observation: &observation})(ex)
+	exec.WithDefaultMethodOrder([]string{"go"})(ex)
+	exec.WithLockDocument(document)(ex)
+	st := &state.State{Tools: map[string]state.ToolState{"demo": {Method: "go", MethodKind: "go"}}}
+	outdated, failures := collectOutdatedTools(context.Background(), st, &config.Schema{Tools: map[string]*config.Tool{"demo": tool}}, lk, "", ex, "")
+	if len(outdated) != 0 || len(failures) != 1 || !strings.Contains(failures[0].Error, "does not pin an upgrade target") {
+		t.Fatalf("outdated = %+v, failures = %+v", outdated, failures)
 	}
 }
 

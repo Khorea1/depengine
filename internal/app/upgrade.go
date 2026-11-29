@@ -299,6 +299,9 @@ func collectOutdatedTools(ctx context.Context, st *state.State, s *config.Schema
 			if err == nil {
 				var decision plan.ReconciliationDecision
 				decision, err = plan.TransitionForVerification(verification)
+				if err == nil && decision.Transition == plan.TransitionUpgrade && resolved != nil && resolved.LockDelegated {
+					err = fmt.Errorf("delegated lock does not pin an upgrade target")
+				}
 				if err == nil && decision.Transition == plan.TransitionInstall {
 					err = fmt.Errorf("locked target is absent; run install before upgrade")
 				}
@@ -359,7 +362,7 @@ func reportUpgradeUpToDate(jsonOut bool) error {
 	if jsonOut {
 		fmt.Println(`{"upgraded":0,"skipped":0,"failed":0,"would_upgrade":0,"results":[]}`)
 	} else {
-		fmt.Fprintln(os.Stderr, "All installed tools are up to date.")
+		fmt.Fprintln(os.Stderr, "No upgrades to locked targets.")
 	}
 	return nil
 }

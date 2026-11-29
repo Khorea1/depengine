@@ -601,7 +601,7 @@ Examples:
 
 ## `depengine update [flags]`
 
-Resolve mutable references and write v2 when every tool has an immutable identity; keep v1 for native-only schemas
+Resolve references and write the lock; delegated methods do not pin versions
 
 Aliases: `lock`.
 

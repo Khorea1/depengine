@@ -53,6 +53,7 @@ import (
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/platform"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -550,6 +551,15 @@ func Merge(existing, fresh *Lock) *Lock {
 // field inside a candidate; selectors outside legacy lock coverage remain
 // documented as unsupported.
 func ValidateFrozen(s *config.Schema, l *Lock) error {
+	return ValidateFrozenForHost(s, l, nil)
+}
+
+// ValidateFrozenForHost is ValidateFrozen with host facts. A v2 projection
+// intentionally omits tools whose every method is excluded on this host,
+// because install never consumes an entry for them; validating such a lock
+// without facts would demand an entry that cannot exist. A nil facts value
+// keeps the strict whole-schema requirement.
+func ValidateFrozenForHost(s *config.Schema, l *Lock, facts *platform.Facts) error {
 	if s == nil {
 		return fmt.Errorf("lock: frozen validation requires schema")
 	}
@@ -565,10 +575,10 @@ func ValidateFrozen(s *config.Schema, l *Lock) error {
 		}
 		return validateFrozenV1(s, l)
 	}
-	return validateFrozenV2(s, l)
+	return validateFrozenV2(s, l, facts)
 }
 
-func validateFrozenV2(s *config.Schema, l *Lock) error {
+func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts) error {
 	doc, err := l.ProjectionDocument()
 	if err != nil {
 		return err
@@ -594,6 +604,11 @@ func validateFrozenV2(s *config.Schema, l *Lock) error {
 
 	for _, name := range names {
 		tool := s.Tools[name]
+		// A tool that no declared method can install on this host is outside
+		// the install closure, so the projection legitimately omits it.
+		if facts != nil && tool != nil && !config.ToolAppliesToHost(tool, facts) {
+			continue
+		}
 		currentDigest := currentDigests[name]
 		storedDigest := l.RecipeDigest[name]
 		switch {

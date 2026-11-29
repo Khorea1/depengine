@@ -309,9 +309,13 @@ type RemovalMetadata struct {
 // ResolvedInstallPlan is the canonical, adapter-neutral projection of one
 // selected installation candidate.
 type ResolvedInstallPlan struct {
-	Version         int               `json:"plan_version"`
-	Tool            ToolIdentity      `json:"tool"`
-	Candidate       CandidateIdentity `json:"candidate"`
+	Version   int               `json:"plan_version"`
+	Tool      ToolIdentity      `json:"tool"`
+	Candidate CandidateIdentity `json:"candidate"`
+	// LockDelegated marks a plan whose selected method cannot expose immutable
+	// identity. Its lock entry records the declaration instead of a pin. The
+	// flag is execution metadata, never part of a resolved plan document.
+	LockDelegated   bool              `json:"-"`
 	Identity        ResolvedIdentity  `json:"identity,omitempty"`
 	Artifacts       []Artifact        `json:"artifacts,omitempty"`
 	Prerequisites   []Prerequisite    `json:"prerequisites,omitempty"`

@@ -754,6 +754,7 @@ func mergeMethodConfigs(lower, upper *MethodCandidate, pc *provenanceCollector) 
 	if result.Config == nil {
 		result.Config = map[string]any{}
 	}
+	dropStaleArtifactSelectors(result.Config, lower.Config, upper.Config)
 	for key, upperVal := range upper.Config {
 		lowerVal, inLower := result.Config[key]
 		if inLower && MethodConfigFieldStrategy[key] == MergeMapMerge {
@@ -772,6 +773,43 @@ func mergeMethodConfigs(lower, upper *MethodCandidate, pc *provenanceCollector) 
 	}
 
 	return result
+}
+
+// artifactSelectorKeys describe the concrete payload selected by a method's
+// url. They only make sense together with the url that produced them.
+var artifactSelectorKeys = []string{
+	"version",
+	"version_source",
+	"checksum",
+	"checksum_url",
+	"checksum_file_format",
+	"signature_url",
+	"signing_key",
+}
+
+// dropStaleArtifactSelectors removes inherited artifact selectors when a
+// higher layer replaces a method's url with a different one. Merging such a
+// method field-by-field would otherwise combine the new payload location with
+// the previous payload's version selector and integrity metadata — a
+// combination that is valid in neither layer (for example, a pinned concrete
+// url inheriting a templated version_source, or a template inheriting a
+// concrete checksum). Selectors the higher layer declares explicitly are kept;
+// they are applied by the caller after this pruning.
+func dropStaleArtifactSelectors(merged, lower, upper map[string]any) {
+	upperURL, declaresURL := upper["url"]
+	if !declaresURL {
+		return
+	}
+	lowerURL, inheritedURL := lower["url"]
+	if !inheritedURL || reflect.DeepEqual(lowerURL, upperURL) {
+		return
+	}
+	for _, key := range artifactSelectorKeys {
+		if _, redeclared := upper[key]; redeclared {
+			continue
+		}
+		delete(merged, key)
+	}
 }
 
 func cloneSecretReference(in *SecretReference) *SecretReference {

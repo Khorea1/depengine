@@ -133,6 +133,40 @@ func resolveDownloadPlan(ctx context.Context, rn run.Runner, mc *config.MethodCa
 	return &resolved, nil
 }
 
+// MaterializeIntegrity replaces a deferred ":auto" checksum with the concrete
+// digest published by the artifact's sidecar. Lock projection needs a concrete
+// identity, and a deferred checksum is exactly a mutable reference that only
+// resolution can pin; install would otherwise re-verify as TOFU forever.
+//
+// Only metadata is fetched. A plan that already carries a concrete checksum,
+// including one supplied by a frozen lock, is left untouched.
+func (a *HTTPAdapter) MaterializeIntegrity(ctx context.Context, rn run.Runner, mc *config.MethodCandidate, resolved *plan.ResolvedInstallPlan) error {
+	if mc == nil || resolved == nil {
+		return nil
+	}
+	for i := range resolved.Artifacts {
+		artifact := &resolved.Artifacts[i]
+		if !strings.HasSuffix(artifact.Checksum, ":auto") {
+			continue
+		}
+		cc := extractChecksumConfig(artifact.Checksum, mc.Config)
+		if cc == nil {
+			return fmt.Errorf("checksum: invalid checksum format %q", artifact.Checksum)
+		}
+		hash, err := resolvePublishedChecksum(ctx, rn, artifact.URL, cc, mc.Config)
+		if err != nil {
+			return err
+		}
+		artifact.Checksum = cc.algorithm + ":" + hash
+		// Preserve the concrete checksum as typed transient resolution metadata
+		// so legacy lock persistence can capture it without mutating Config.
+		if mc.ResolvedChecksum == "" {
+			mc.ResolvedChecksum = artifact.Checksum
+		}
+	}
+	return nil
+}
+
 // assetSelectorIsRegex reports whether the candidate selects its GitHub
 // asset with an explicit { regex = "..." } map instead of a filename. The
 // selector text carries no format signal: only the resolved concrete URL
@@ -682,16 +716,30 @@ func (a *HTTPAdapter) verifyChecksum(ctx context.Context, rn run.Runner, filePat
 // resolveAutoChecksum handles :auto checksum resolution by trying to fetch
 // a companion checksum file and extracting the expected hash.
 func (a *HTTPAdapter) resolveAutoChecksum(ctx context.Context, rn run.Runner, filePath, downloadURL string, cc *checksumConfig, mc *config.MethodCandidate) error {
-	config := mc.Config
 	log.Default.Warn("checksum fetched from server (TOFU)", "algorithm", cc.algorithm, "hint", "use checksum_url for a separate source, set a literal checksum in schema.toml, or pin the hash in depengine.lock")
 
+	hash, err := resolvePublishedChecksum(ctx, rn, downloadURL, cc, mc.Config)
+	if err != nil {
+		return err
+	}
+	if mc.ResolvedChecksum == "" {
+		mc.ResolvedChecksum = cc.algorithm + ":" + hash
+	}
+	return VerifyChecksum(filePath, cc.algorithm+":"+hash)
+}
+
+// resolvePublishedChecksum fetches the digest published for downloadURL from a
+// configured or inferred checksum sidecar. It downloads metadata only: the
+// artifact payload is never fetched here, so resolution stays separate from
+// installation.
+func resolvePublishedChecksum(ctx context.Context, rn run.Runner, downloadURL string, cc *checksumConfig, config map[string]any) (string, error) {
 	parsedURL, err := url.Parse(downloadURL)
 	if err != nil {
-		return fmt.Errorf("%s:auto: invalid download URL %q: %w", cc.algorithm, downloadURL, err)
+		return "", fmt.Errorf("%s:auto: invalid download URL %q: %w", cc.algorithm, downloadURL, err)
 	}
 	wantName := path.Base(parsedURL.Path)
 	if wantName == "" || wantName == "." || wantName == "/" {
-		return fmt.Errorf("%s:auto: cannot determine filename from URL %q", cc.algorithm, downloadURL)
+		return "", fmt.Errorf("%s:auto: cannot determine filename from URL %q", cc.algorithm, downloadURL)
 	}
 
 	var checksumURLs []string
@@ -714,24 +762,19 @@ func (a *HTTPAdapter) resolveAutoChecksum(ctx context.Context, rn run.Runner, fi
 
 	var lastErr error
 	for _, checksumURL := range checksumURLs {
-		resolvedHash, err := a.fetchChecksumFromURL(ctx, rn, checksumURL, wantName, cc, config)
+		resolvedHash, err := fetchChecksumFromURL(ctx, rn, checksumURL, wantName, cc, config)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		// Preserve the concrete checksum as typed transient resolution metadata
-		// so lock persistence can capture it without mutating schema Config.
-		if mc.ResolvedChecksum == "" {
-			mc.ResolvedChecksum = cc.algorithm + ":" + resolvedHash
-		}
-		return VerifyChecksum(filePath, cc.algorithm+":"+resolvedHash)
+		return resolvedHash, nil
 	}
-	return fmt.Errorf("%s:auto: could not resolve checksum: %w", cc.algorithm, lastErr)
+	return "", fmt.Errorf("%s:auto: could not resolve checksum: %w", cc.algorithm, lastErr)
 }
 
 // fetchChecksumFromURL downloads a checksum file from the given URL and
 // extracts the hash for the wanted filename.
-func (a *HTTPAdapter) fetchChecksumFromURL(ctx context.Context, rn run.Runner, checksumURL, wantName string, cc *checksumConfig, config map[string]any) (string, error) {
+func fetchChecksumFromURL(ctx context.Context, rn run.Runner, checksumURL, wantName string, cc *checksumConfig, config map[string]any) (string, error) {
 	tmpDir, err := os.MkdirTemp("", "depengine-checksum-*")
 	if err != nil {
 		return "", fmt.Errorf("temp dir: %w", err)

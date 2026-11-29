@@ -9,16 +9,24 @@ import (
 	"time"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/lock"
-	"github.com/Khorea1/depengine/internal/native"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 )
 
 // resolveUniversalLockDocument uses the executor's read-only plan resolution
-// path. It never invokes an installer and only returns an immutable projection
-// with exact coverage of expectedTools; unsupported identities or incomplete
-// retained coverage fail closed.
+// path. It never invokes an installer and only returns a persistable projection
+// with exact coverage of expectedTools; unresolvable identities or incomplete
+// retained coverage fail closed. Entries are immutable pins where the selected
+// method exposes concrete identity, and delegated declarations where the method
+// keeps ownership of version selection.
+//
+// A tool whose every declared method is excluded by its own target conditions
+// (when/capability) is omitted from the projection and from coverage: install
+// skips it by the same rules, so no consumer can look up an entry for it. That
+// is the only omission this function performs; a host that merely lacks an
+// adapter or an applicable package remains a hard failure.
 //
 // previousDocument is the already-decoded projection of previous. Callers that
 // hold a readable v2 lock decode it once and pass it here, so the same document
@@ -35,6 +43,9 @@ func resolveUniversalLockDocument(ctx context.Context, schema *config.Schema, cl
 	sort.Strings(names)
 	resolvedPlans := make([]plan.ResolvedInstallPlan, 0, len(names))
 	resolvedNames := make(map[string]struct{}, len(names))
+	// inapplicable tools are excluded from the projection: install skips them
+	// by the same when/capability rules, so no entry can ever be consumed.
+	inapplicable := make(map[string]struct{})
 	expectedNames := make(map[string]struct{}, len(expectedTools))
 	for _, name := range expectedTools {
 		expectedNames[name] = struct{}{}
@@ -46,10 +57,20 @@ func resolveUniversalLockDocument(ctx context.Context, schema *config.Schema, cl
 		}
 		selected, err := resolver.ResolveLockCandidate(ctx, tool, clan)
 		if err != nil {
+			if errors.Is(err, exec.ErrToolNotApplicable) {
+				inapplicable[name] = struct{}{}
+				logger.Info("lock: tool does not apply to this target; omitted from projection", "tool", name, "reason", err)
+				continue
+			}
 			return plan.LockDocument{}, fmt.Errorf("universal lock: %w: no resolvable install candidate for tool %q: %w", plan.ErrLockUnavailable, name, err)
 		}
 		resolved := selected.Plan.Clone()
 		carryForwardArtifactIntegrity(&resolved, previous, previousDocument)
+		// A checksum already carried forward from an identical artifact is
+		// authoritative; only a still-deferred one needs published metadata.
+		if err := resolver.MaterializeIntegrity(ctx, selected.Method, &resolved); err != nil {
+			return plan.LockDocument{}, fmt.Errorf("universal lock: materialize artifact integrity for tool %q: %w", name, err)
+		}
 		resolvedPlans = append(resolvedPlans, resolved)
 		resolvedNames[name] = struct{}{}
 	}
@@ -61,13 +82,17 @@ func resolveUniversalLockDocument(ctx context.Context, schema *config.Schema, cl
 			if _, replaced := resolvedNames[entry.Tool.Name]; replaced {
 				continue
 			}
-			if err := entry.RequireImmutable(); err != nil {
+			if _, skip := inapplicable[entry.Tool.Name]; skip {
+				continue
+			}
+			if err := entry.RequirePersistable(); err != nil {
 				return plan.LockDocument{}, fmt.Errorf("universal lock: retained tool %q: %w", entry.Tool.Name, err)
 			}
 			resolvedPlans = append(resolvedPlans, plan.ResolvedInstallPlan{
-				Version:   plan.CurrentVersion,
-				Tool:      entry.Tool,
-				Candidate: entry.Candidate,
+				Version:       plan.CurrentVersion,
+				Tool:          entry.Tool,
+				Candidate:     entry.Candidate,
+				LockDelegated: entry.Stability == plan.LockDelegated,
 				Identity: plan.ResolvedIdentity{
 					Package: entry.Identity.Package, RequestedVersion: entry.RequestedIntent,
 					Version: entry.Identity.Version, Revision: entry.Identity.Revision,
@@ -85,7 +110,17 @@ func resolveUniversalLockDocument(ctx context.Context, schema *config.Schema, cl
 	if err != nil {
 		return plan.LockDocument{}, fmt.Errorf("universal lock: %w", err)
 	}
-	if err := document.VerifyCoverage(expectedTools); err != nil {
+	coverage := expectedTools
+	if len(inapplicable) > 0 {
+		coverage = make([]string, 0, len(expectedTools)-len(inapplicable))
+		for _, name := range expectedTools {
+			if _, skip := inapplicable[name]; skip {
+				continue
+			}
+			coverage = append(coverage, name)
+		}
+	}
+	if err := document.VerifyCoverage(coverage); err != nil {
 		return plan.LockDocument{}, fmt.Errorf("universal lock: incomplete install-closure coverage: %w", err)
 	}
 	return document, nil
@@ -196,59 +231,6 @@ func canPersistProjection(previous *lock.Lock, profile string) bool {
 		return true
 	}
 	return profile == ""
-}
-
-// legacyNativeLockFallback reports whether a failed universal projection may
-// fall back to the legacy v1 lock. The fallback is intentionally narrow:
-//
-//   - the previous lock must not already be v2, because downgrading a v2 lock
-//     would discard immutable entries the v2 consumer requires; and
-//   - every unpinnable tool must be a native method, because native package
-//     names are the one identity class this project deliberately does not
-//     pretend to pin. Any other unpinnable method remains a hard failure.
-//
-// The returned names are sorted for stable diagnostics.
-func legacyNativeLockFallback(previous *lock.Lock, err error) ([]string, bool) {
-	if previous != nil && previous.Version == lock.CurrentVersion {
-		return nil, false
-	}
-	var unavailable *plan.LockUnavailableToolsError
-	if !errors.As(err, &unavailable) || len(unavailable.Tools) == 0 {
-		return nil, false
-	}
-	names := make([]string, 0, len(unavailable.Tools))
-	for _, tool := range unavailable.Tools {
-		if !isNativeLockMethod(tool.Method) {
-			return nil, false
-		}
-		names = append(names, tool.Tool)
-	}
-	sort.Strings(names)
-	return names, true
-}
-
-// isNativeLockMethod reports whether a selected method is backed by the native
-// adapter family. Dedicated adapters with their own version-pinning contracts
-// are excluded even when a native manager shares their name.
-func isNativeLockMethod(method string) bool {
-	if method == "native" {
-		return true
-	}
-	switch method {
-	case "winget", "scoop", "choco", "cask", "mas", "aur":
-		return false
-	}
-	for _, name := range native.ManagerNames() {
-		if name == method {
-			return true
-		}
-	}
-	for _, name := range native.ManagerBinaryNames() {
-		if name == method {
-			return true
-		}
-	}
-	return false
 }
 
 func lockedArtifacts(entries []plan.LockedArtifact) []plan.Artifact {

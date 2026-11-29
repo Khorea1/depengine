@@ -313,3 +313,33 @@ func parseCondition(raw any) *Condition {
 	}
 	return cond
 }
+
+// ToolAppliesToHost reports whether at least one declared method of the tool is
+// eligible on this host by its own conditions. It answers declaration-level
+// applicability only: adapter availability and selector resolvability describe
+// whether the host is ready, not whether the tool is meant for it.
+func ToolAppliesToHost(tool *Tool, facts *platform.Facts) bool {
+	if tool == nil {
+		return false
+	}
+	for _, method := range tool.Methods {
+		if method == nil {
+			continue
+		}
+		if method.When != nil && !method.When.Match(facts) {
+			continue
+		}
+		if len(method.Distributions) == 0 {
+			return true
+		}
+		specialized, err := SpecializeDistribution(method, facts)
+		if err != nil {
+			// An invalid declaration is not evidence that the tool applies.
+			continue
+		}
+		if specialized != nil {
+			return true
+		}
+	}
+	return false
+}

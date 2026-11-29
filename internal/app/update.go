@@ -37,7 +37,7 @@ func newUpdateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "update",
 		Aliases: []string{"lock"},
-		Short:   ifPT("Resolver referências mutáveis e gravar v2 quando toda ferramenta tem identidade imutável; manter v1 para schemas só nativos", "Resolve mutable references and write v2 when every tool has an immutable identity; keep v1 for native-only schemas"),
+		Short:   ifPT("Resolver referências e gravar o lock; métodos delegados não fixam versões", "Resolve references and write the lock; delegated methods do not pin versions"),
 		Example: `  depengine update                    # resolve mutable references; write depengine.lock
   depengine update --dry-run -v       # show the pins without writing
   depengine update --profile desktop  # re-resolve only tagged tools; keep other pins
@@ -167,7 +167,6 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 	}
 	var newLock *lock.Lock
 	legacy := !canPersistProjection(oldLock, *updateProfile)
-	var nativeFallback []string
 	var universalDocument *plan.LockDocument
 	if !legacy {
 		projectionSchema := fullSchema
@@ -189,35 +188,28 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 		}
 		document, resolveErr := resolveUniversalLockDocument(ctx, &projectionSchema, clan, facts, *updateSchema, lg, oldLock, previousDocument, projectionCoverage, methodsHash)
 		if resolveErr != nil {
-			if names, ok := legacyNativeLockFallback(oldLock, resolveErr); ok {
-				legacy = true
-				nativeFallback = names
-			} else {
-				done("FAIL")
-				lg.Error("resolve universal lock", "error", resolveErr)
-				return exitWithCode(2)
+			done("FAIL")
+			lg.Error("resolve universal lock", "error", resolveErr)
+			return exitWithCode(2)
+		}
+		universalDocument = &document
+		legacyTools := make(map[string]lock.ToolPin)
+		if oldLock != nil {
+			for key, pin := range oldLock.Tools {
+				legacyTools[key] = pin
 			}
 		}
-		if !legacy {
-			universalDocument = &document
-			legacyTools := make(map[string]lock.ToolPin)
-			if oldLock != nil {
-				for key, pin := range oldLock.Tools {
-					legacyTools[key] = pin
-				}
-			}
-			newLock, err = lock.NewUniversal(document, methodsHash, sourceHash, legacyTools)
-			if err == nil {
-				err = newLock.SetRecipeDigests(recipeDigests)
-			}
-			if err != nil {
-				done("FAIL")
-				lg.Error(
-					"build universal lock", "error", err, "hint",
-					"depengine update needs an immutable identity for every selected tool; native package names alone are not version pins, so no partial v2 lock was written",
-				)
-				return exitWithCode(2)
-			}
+		newLock, err = lock.NewUniversal(document, methodsHash, sourceHash, legacyTools)
+		if err == nil {
+			err = newLock.SetRecipeDigests(recipeDigests)
+		}
+		if err != nil {
+			done("FAIL")
+			lg.Error(
+				"build universal lock", "error", err, "hint",
+				"depengine update needs a concrete identity or a delegated install method for every selected tool; no partial v2 lock was written",
+			)
+			return exitWithCode(2)
 		}
 	}
 	if legacy {
@@ -268,7 +260,12 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 			return fmt.Errorf("decode update projection: universal projection is unavailable")
 		}
 		projection = universalDocument
-		pinned = len(projection.Entries)
+		pinned = 0
+		for _, entry := range projection.Entries {
+			if entry.Stability == plan.LockImmutable {
+				pinned++
+			}
+		}
 	}
 	if *updateDryRun {
 		done(c.cyan("dry-run"))
@@ -292,13 +289,6 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 			verb = "would prune"
 		}
 		fmt.Fprintf(os.Stderr, "  %s obsolete lock metadata for: %s\n", verb, strings.Join(prunedTools, ", "))
-	}
-	if len(nativeFallback) > 0 {
-		lg.Warn(
-			"universal lock unavailable for native-only tools; using legacy v1 lock",
-			"tools", strings.Join(nativeFallback, ", "),
-			"hint", "native package names are not version pins; add an immutable method or a manager that exposes one to migrate this schema to v2",
-		)
 	}
 
 	// Warn about installed tools whose versions no longer match the pins
@@ -343,7 +333,7 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 		printNextStep(c, quiet, false, hint)
 	}
 	if *updateJSON {
-		report := buildUpdateMachineReport(lockPath, newLock, projection, *updateDryRun, nativeFallback, prunedTools)
+		report := buildUpdateMachineReport(lockPath, newLock, projection, *updateDryRun, prunedTools)
 		if err := writeMachineOutput(os.Stdout, "update", report); err != nil {
 			return exitWithCode(3)
 		}
@@ -422,20 +412,21 @@ type updateMachinePin struct {
 // buildUpdateMachineReport projects either lock representation into the same
 // machine payload. Universal locks expose their projection entries; legacy v1
 // locks expose sorted pin keys.
-func buildUpdateMachineReport(lockPath string, newLock *lock.Lock, projection *plan.LockDocument, dryRun bool, nativeFallback, prunedTools []string) updateMachineReport {
+func buildUpdateMachineReport(lockPath string, newLock *lock.Lock, projection *plan.LockDocument, dryRun bool, prunedTools []string) updateMachineReport {
 	report := updateMachineReport{
-		LockPath:       lockPath,
-		LockVersion:    newLock.Version,
-		DryRun:         dryRun,
-		Tools:          []updateMachinePin{},
-		NativeFallback: nativeFallback,
-		PrunedTools:    prunedTools,
+		LockPath:    lockPath,
+		LockVersion: newLock.Version,
+		DryRun:      dryRun,
+		Tools:       []updateMachinePin{},
+		PrunedTools: prunedTools,
 	}
 	if projection != nil {
 		for _, entry := range projection.Entries {
 			report.Tools = append(report.Tools, updateMachinePin{Tool: entry.Tool.Name, Pin: updateProjectionValue(entry)})
+			if entry.Stability == plan.LockImmutable {
+				report.Pinned++
+			}
 		}
-		report.Pinned = len(report.Tools)
 	} else {
 		keys := make([]string, 0, len(newLock.Tools))
 		for key := range newLock.Tools {
@@ -451,20 +442,24 @@ func buildUpdateMachineReport(lockPath string, newLock *lock.Lock, projection *p
 }
 
 // updateNextStepHint returns the command that applies a freshly written lock.
-// A v2 projection can be consumed reproducibly with --frozen-lockfile; a v1
-// legacy lock only supports a plain install. Pure.
 func updateNextStepHint(dryRun bool, written *lock.Lock) string {
 	if dryRun {
 		return ""
 	}
 	if written != nil && written.Version == lock.CurrentVersion {
-		return "run 'depengine install --frozen-lockfile' to apply the pinned versions reproducibly"
+		return "run 'depengine install --frozen-lockfile' to apply the lock; delegated entries do not pin versions"
 	}
 	return "run 'depengine install' to apply the pinned versions"
 }
 
 func updateProjectionValue(entry plan.LockProjection) string {
 	identity := entry.Identity
+	if entry.Stability == plan.LockDelegated {
+		if identity.Package != "" {
+			return identity.Package + " (delegated; version unpinned)"
+		}
+		return "delegated; version unpinned"
+	}
 	if identity.Digest != "" {
 		return identity.Digest
 	}

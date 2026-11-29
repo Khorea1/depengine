@@ -184,9 +184,8 @@ func TestChecksumSidecarDoesNotReceiveArtifactBearer(t *testing.T) {
 	defer server.Close()
 
 	ctx := exec.WithHTTPArtifactBearer(context.Background(), credential)
-	adapter := NewHTTPAdapter()
 	runner := &run.FakeRunner{}
-	_, err := adapter.fetchChecksumFromURL(ctx, runner, server.URL+"/checksum", "artifact", &checksumConfig{algorithm: "sha256", format: "raw"}, map[string]any{})
+	_, err := fetchChecksumFromURL(ctx, runner, server.URL+"/checksum", "artifact", &checksumConfig{algorithm: "sha256", format: "raw"}, map[string]any{})
 	if err != nil {
 		t.Fatalf("fetch checksum sidecar: %v", err)
 	}
@@ -207,7 +206,6 @@ func TestChecksumSidecarUsesOnlyItsOwnBearerForExplicitURL(t *testing.T) {
 
 	ctx := exec.WithHTTPBearer(context.Background(), exec.HTTPBearerArtifact, artifactCredential)
 	ctx = exec.WithHTTPBearer(ctx, exec.HTTPBearerChecksum, checksumCredential)
-	adapter := NewHTTPAdapter()
 	runner := &run.FakeRunner{}
 	checks := []struct {
 		url        string
@@ -219,7 +217,7 @@ func TestChecksumSidecarUsesOnlyItsOwnBearerForExplicitURL(t *testing.T) {
 	}
 	for _, check := range checks {
 		cc := &checksumConfig{algorithm: "sha256", format: "raw", url: check.configured}
-		if _, err := adapter.fetchChecksumFromURL(ctx, runner, check.url, "artifact", cc, map[string]any{}); err != nil {
+		if _, err := fetchChecksumFromURL(ctx, runner, check.url, "artifact", cc, map[string]any{}); err != nil {
 			t.Fatalf("fetch checksum %s: %v", check.url, err)
 		}
 		path := strings.TrimPrefix(check.url, server.URL)
@@ -249,10 +247,9 @@ func TestSignatureSidecarUsesOnlyItsOwnBearer(t *testing.T) {
 
 	ctx := exec.WithHTTPBearer(context.Background(), exec.HTTPBearerArtifact, artifactCredential)
 	ctx = exec.WithHTTPBearer(ctx, exec.HTTPBearerSignature, signatureCredential)
-	adapter := NewHTTPAdapter()
 	runner := &run.FakeRunner{LookPaths: map[string]bool{"gpg": true}}
 	config := map[string]any{"signature_url": server.URL + "/signature"}
-	_, err := adapter.fetchChecksumFromURL(ctx, runner, server.URL+"/checksum", "artifact", &checksumConfig{algorithm: "sha256", format: "raw"}, config)
+	_, err := fetchChecksumFromURL(ctx, runner, server.URL+"/checksum", "artifact", &checksumConfig{algorithm: "sha256", format: "raw"}, config)
 	if err == nil {
 		t.Fatal("signature verification without signing_key must fail closed")
 	}

@@ -22,7 +22,14 @@ func TestUpdateMutationLockProcessHelper(t *testing.T) {
 		return
 	}
 	path := os.Getenv("DEPENGINE_UPDATE_MUTATION_SCHEMA")
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	// The blocked child must prove it waits on the held lock, so its deadline
+	// stays short. The released child runs a full update, and a loaded Windows
+	// runner can exceed half a second before it even reaches the lock.
+	timeout := 500 * time.Millisecond
+	if mode == "released" {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	noManifest, frozen, dryRun, verbose, quiet := true, false, false, false, true
 	manifest, lockOverride, profile := "", "", ""

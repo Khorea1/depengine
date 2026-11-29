@@ -9,7 +9,10 @@ what each kind of method can and cannot promise.
 - A method accepts only the fields its adapter can carry through planning and
   execution.
 - A lock pins only what its format and the method can represent. A native
-  package name or a presence-only check is not a version pin.
+  package name or a presence-only check is not a version pin. Methods that
+  cannot expose a concrete identity are recorded as *delegated* entries: they
+  keep complete lock coverage and replay the declared method, but they do not
+  constrain the version and upgrade/status treat them as presence-only.
 - Checksums cover the downloaded artifact. An archive checksum does not prove
   the bytes of each extracted file.
 - depengine records what it installed, but it does not arbitrate conflicting
@@ -122,9 +125,11 @@ physical installations across projects; those require separate global
 ownership/transaction rules.
 When producing a v2 lock, `depengine update` resolves selected install candidates
 through the executor's read-only `AdapterV2` plan resolution, then projects
-credential-free immutable identities into an adapter-neutral `LockDocument`.
-Generation requires complete supported coverage. A profiled update over v1
-remains on the bounded v1 path.
+credential-free identities into an adapter-neutral `LockDocument`. A selected
+method whose contract cannot expose immutable identity is projected as a
+`delegated` entry instead: it records the method, package, requested intent, and
+declaration identity without a concrete version. Generation requires complete
+supported coverage. A profiled update over v1 remains on the bounded v1 path.
 The document is persisted alongside method-specific pins retained as
 compatibility/migration payload. In a v2 lock, `LockDocument` is the sole
 operational resolved-identity authority for install, status, and upgrade;
@@ -159,12 +164,12 @@ is reported as a terminal failure rather than presumed up to date.
 
 Lock v1 is compatibility-only. New capabilities must not extend its selector
 model. A whole-schema update migrates a readable v1 lock only when it can prove
-complete v2 install-closure coverage. When the only tools that lack an immutable
-identity are native methods, the update refreshes and keeps the v1 lock and
-warns which tools blocked v2; it never writes a partial v2 projection. Any
-other unpinnable method, or an existing v2 lock that would have to be
-downgraded, remains a hard failure. A profiled update may preserve v1 when it
-cannot prove a complete projection.
+complete v2 install-closure coverage. Methods that cannot expose immutable
+identity are delegated entries rather than a reason to keep v1, so there is no
+native-only fallback: a whole-schema update writes v2 with delegated entries and
+an existing v2 lock is never downgraded. A plan that yields neither a pin nor a
+delegation remains a hard failure. A profiled update over v1 or a missing lock
+still preserves v1 because a partial resolution cannot prove complete coverage.
 
 The legacy writer/preservation path can be removed once every profiled update
 either produces a complete v2 projection or fails and requires a whole-schema
@@ -178,20 +183,21 @@ do not migrate. A whole-schema `depengine update` is an explicit resolution
 operation; any future format-only migration must be representation-only.
 
 Generation is all-or-nothing. A whole-schema `update` writes v2 only when every
-non-virtual tool has an immutable resolved identity. If a non-native manager
-cannot expose a stable version, revision, digest, checksummed artifact, or
-required Git-backed source revision, `update` fails with `immutable lock
-identity unavailable` and writes no partial v2 projection. If the only
-unpinnable tools are native methods, `update` falls back to the legacy v1
-format, reports which tools blocked v2, and leaves the v2 projection absent; it
-never downgrades an existing v2 lock. Plain native package names and
-package-presence checks do not provide an immutable version. Native packages
-are v2-lockable only when a manager-specific resolver can return a concrete
-identity that its install path can replay. This closes silent mutable
-re-resolution without pretending unsupported managers are reproducible, while
-keeping `update` usable for native-only schemas. Lock v1 remains readable with
-its method-specific behavior; a whole-schema update migrates it only when
-complete v2 coverage can be proven.
+non-virtual tool yields either an immutable resolved identity or a delegated
+declaration. A method that promises immutable identity but cannot supply a
+stable version, revision, digest, checksummed artifact, or required Git-backed
+source revision still fails the whole update with `immutable lock identity
+unavailable` and writes no partial v2 projection. Delegation is derived from the
+method contract, not from the method's name: adapters whose contract cannot
+represent a concrete identity (for example `native`, `aur`, `pacstall`, `snap`,
+`rustup`, and `cask`) record the declared method, package, and requested intent.
+Reinstall re-executes that method. Status and upgrade do not treat an implicitly
+resolved version as a pin; explicit version requests remain subject to adapter
+observation capabilities. Plain native package names and presence checks do not
+provide an immutable version. Delegation keeps `update` usable for native-only
+schemas without claiming reproducibility. Lock v1 remains readable with its
+method-specific behavior; a whole-schema update migrates it when complete v2
+coverage can be proven.
 
 ### Catalog recipe content identity (lock v2)
 
@@ -254,7 +260,7 @@ Legacy lock v1 covers each selector class as follows:
 | Exact ecosystem version (`version = "1.2.3"` on npm, pip, cargo, go, ...) | No | `version` is never written to the lock, and the dependency graph behind it is not locked either. |
 | HTTP Go release metadata (`version_source = "go-json"`) | Yes in lock v2 | Resolves latest, a moving major.minor patch line, or an exact published Go version to a concrete download URL and SHA-256 from the declared JSON metadata. Immutable lock projection stores the selected artifact hash and version; frozen installs do not re-query Go metadata. Lock v1 remains compatibility-only. |
 | Plain npm, pnpm, or Yarn Classic registry package without `version` | Yes, package version only | The selected manager resolves the registry's `latest` dist-tag to a concrete version. The lock also hashes the requested package and declared registry; frozen installs reject drift and install `pkg@version` without re-querying `latest`. Dependencies and an undeclared registry selected by local manager configuration are not pinned. An explicit `version = "latest"`, package alias, URL, path, or already-versioned package spec is outside this coverage. |
-| Native package install (apt, dnf, pacman, brew, ...) | No | Native methods carry no version field for the lock to record. |
+| Native package install (apt, dnf, pacman, brew, ...) | No | Native methods carry no version field for the lock to record; lock v2 records a delegated entry instead of a pin. |
 | Git `branch` or `tag` | Yes | Lock v1 stores the requested selector plus its concrete 40/64-hex commit. Annotated tags use the peeled commit; install reuses the locked commit without `ls-remote`, and frozen mode rejects a missing pin or selector drift. |
 | `cargo` git source (`branch` or `tag`) | Yes | The requested branch/tag remains in schema intent, while lock v1 stores the concrete commit resolved through Git. Install uses `cargo install --git ... --rev <commit>`; frozen mode rejects a missing pin or selector drift. |
 | `cargo` git source (`rev`) | No extra pin | `rev` is already an explicit immutable selector in schema; lock v1 adds no second copy. |
@@ -281,9 +287,9 @@ no full inventory or cache. Container probes cover Fedora RPM 6.0.2/SQLite and
 openSUSE Leap 15.6 RPM 4.14.3/NDB. Empty output, query diagnostics, malformed or
 unavailable databases, and process errors remain unknown/broken; other RPM
 versions and providers require conformance evidence before support is widened.
-Neither protocol resolves package version or adds native package identity to
-lock v2; the existing all-or-nothing immutable-lock boundary remains unchanged.
-If dpkg or RPM state cannot be proven, destructive lifecycle operations fail
+Neither protocol resolves package version. Native entries in lock v2 remain
+delegated: they record the declared package and method, not a version pin. If
+dpkg or RPM state cannot be proven, destructive lifecycle operations fail
 closed rather than treating the package as absent. Other package managers retain
 their own observation contracts until independently evidenced.
 
@@ -349,9 +355,16 @@ After changing resolver details that keep the same kind/label, run
 `depengine update`; the universal lock projection
 ([ADR-001](design/adr-001-universal-lock-projection.md)) closes this
 requested-identity gap: `update` resolves the selected install candidate,
-projects its immutable identity into a v2 `LockDocument`, and persists it
-alongside the legacy pins, while `install` and `upgrade` replay the pinned
-plan and reject requested-intent or resolved-identity drift.
+projects its resolved identity into a v2 `LockDocument` (pinned when the method
+exposes concrete identity, delegated otherwise), and persists it
+alongside the legacy pins. Install and upgrade check the selected method and
+requested intent; immutable entries also enforce their resolved identity.
+Delegated entries do not pin a version, including under `--frozen-lockfile`.
+
+Older depengine versions do not recognize the `delegated` stability value in a
+v2 projection. Frozen operations reject such a lock; non-frozen older commands
+may treat it as unreadable and continue without it or regenerate it. Do not use
+an older binary with a lock containing delegated entries.
 
 ## Scope and environments
 

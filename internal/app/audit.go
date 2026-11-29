@@ -252,7 +252,7 @@ func auditLock(report *auditReport, project *loadedProject, override ...string) 
 			return nil
 		}
 	}
-	if err := lock.ValidateFrozen(project.Schema, lk); err != nil {
+	if err := lock.ValidateFrozenForHost(project.Schema, lk, project.Facts); err != nil {
 		report.add("lock", "error", "E_LOCK_STALE", "",
 			fmt.Sprintf("lockfile does not match the schema: %v", err),
 			"run 'depengine update' and review the new pins")

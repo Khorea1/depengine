@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/lock"
+	"github.com/Khorea1/depengine/internal/plan"
 )
 
 func TestValidateToolSelectorsRejectNoMatches(t *testing.T) {
@@ -151,6 +153,37 @@ func TestUpdateNextStepHint(t *testing.T) {
 	}
 	if hint := updateNextStepHint(true, &lock.Lock{Version: lock.CurrentVersion}); hint != "" {
 		t.Fatalf("dry-run hint = %q, want none", hint)
+	}
+}
+
+func TestUpdateReportDistinguishesDelegatedEntries(t *testing.T) {
+	document := &plan.LockDocument{Entries: []plan.LockProjection{
+		{Tool: plan.ToolIdentity{Name: "pinned"}, Stability: plan.LockImmutable, Identity: plan.LockIdentity{Version: "1"}},
+		{Tool: plan.ToolIdentity{Name: "delegated"}, Stability: plan.LockDelegated, Identity: plan.LockIdentity{Package: "pkg", Version: "2"}},
+	}}
+	report := buildUpdateMachineReport("depengine.lock", &lock.Lock{Version: lock.CurrentVersion}, document, false, nil)
+	if report.Pinned != 1 || len(report.Tools) != 2 || !strings.Contains(report.Tools[1].Pin, "unpinned") {
+		t.Fatalf("report = %+v", report)
+	}
+	if hint := updateNextStepHint(false, &lock.Lock{Version: lock.CurrentVersion}); !strings.Contains(hint, "do not pin") {
+		t.Fatalf("hint = %q", hint)
+	}
+}
+
+func TestUpdateMachineReportPreservesNativeFallbackField(t *testing.T) {
+	data, err := json.Marshal(updateMachineReport{NativeFallback: []string{"zsh"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"native_fallback":["zsh"]`) {
+		t.Fatalf("report missing native_fallback: %s", data)
+	}
+	data, err = json.Marshal(updateMachineReport{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"native_fallback"`) {
+		t.Fatalf("empty fallback must remain omitted: %s", data)
 	}
 }
 
