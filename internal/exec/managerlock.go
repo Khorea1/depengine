@@ -3,6 +3,7 @@ package exec
 import (
 	"sync"
 
+	"github.com/Khorea1/depengine/internal/methodkind"
 	"github.com/Khorea1/depengine/internal/native"
 )
 
@@ -43,25 +44,25 @@ func managerDatabaseKey(clan, managerName string) string {
 	return managerName
 }
 
-// exclusiveManagerKey returns the serialization key for a method kind. Native
-// installs key on the resolved package database so hosts that know several
-// managers still serialize per actual database; AUR helpers and the dedicated
-// deb method write those same databases, so they share the slot instead of
-// racing a native install for the same lock.
+// exclusiveManagerKey returns the serialization key for a method kind. Every
+// kind that names a native package database keys on that database, so `native`,
+// `aur`, `deb`, `pacstall`, and explicit manager kinds such as `apt`, `pacman`,
+// or `winget` share one slot per physical database instead of racing.
 func exclusiveManagerKey(kind, clan, nativeManagerName string) (string, bool) {
+	// Alias kinds share their base kind's database: `paru` and `yay` are AUR
+	// helpers, so they write pacman. Native manager names are left alone because
+	// their database depends on the name, not on the host's `native` manager.
+	if contract, ok := methodkind.Lookup(kind); ok && !native.IsNativeManagerName(kind) {
+		kind = contract.Kind
+	}
+	if database := native.PackageDatabase(kind, clan); database != "" {
+		return "db:" + database, true
+	}
 	if !managerLockedKinds[kind] {
 		return "", false
 	}
-	switch kind {
-	case "native":
-		if nativeManagerName != "" {
-			return "db:" + managerDatabaseKey(clan, nativeManagerName), true
-		}
-		return "native", true
-	case "aur":
-		return "db:pacman", true
-	case "deb":
-		return "db:dpkg", true
+	if kind == "native" && nativeManagerName != "" {
+		return "db:" + managerDatabaseKey(clan, nativeManagerName), true
 	}
 	return kind, true
 }
