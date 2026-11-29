@@ -252,9 +252,6 @@ func (ex *Executor) batchNativeInstall(ctx context.Context, rc *runContext, cand
 	}
 
 	timeout := ex.methodTimeout * time.Duration(max(1, len(pkgs)))
-	if ex.batchTimeout > 0 {
-		timeout = ex.batchTimeout
-	}
 	timeoutCause := errMethodTimeout
 	if ex.toolTimeout > 0 && timeout >= ex.toolTimeout {
 		timeout = ex.toolTimeout

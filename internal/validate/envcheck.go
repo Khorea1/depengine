@@ -22,16 +22,6 @@ type EnvCheckResult struct {
 	Checks []EnvCheck `json:"checks"`
 }
 
-// AddWarning appends a check; all env checks are warnings.
-func (r *EnvCheckResult) AddWarning(name, kind, message string) {
-	r.Checks = append(r.Checks, EnvCheck{
-		Name:    name,
-		Kind:    kind,
-		Found:   false,
-		Message: message,
-	})
-}
-
 // supplementalEnvToolBinaries contains non-native tools that are not owned by
 // the native package-manager registry. Native executables are derived from
 // native.ManagerExecutableNames at check time.
