@@ -195,9 +195,10 @@ compared could still resolve to different bytes, so a compatible shared use is
 never assumed.
 
 The comparison is by declared kind plus package, except for kinds that mutate
-the same physical package database: `aur` (pacman), `deb` (dpkg) and the host's
-`native` manager are compared as one namespace, because a removal through
-either path uninstalls the same package. Other kinds — language managers,
+the same physical package database: `aur` (pacman), `deb` (dpkg), the host's
+`native` manager and explicit manager kinds such as `pacman`, `apt` or `winget`
+are compared as one namespace, because a removal through any of those paths
+uninstalls the same package. Other kinds — language managers,
 Flatpak, Snap and so on — keep their own namespaces; a different database stays
 unknown overlap, not proven disjointness.
 

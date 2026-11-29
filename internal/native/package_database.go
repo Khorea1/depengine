@@ -1,15 +1,44 @@
 package native
 
-// Declared method kinds whose mutation can land in a native package database.
-// The cross-root registry compares them by database instead of by label, so a
-// tool installed as `aur` is not treated as disjoint from the same pacman
-// package installed as `native`.
-var databaseBackedKinds = []string{"aur", "deb", "native"}
+import "sort"
 
-// packageDatabase names the physical package database a declared kind mutates
-// on a host of the given clan. The empty string means the kind does not write a
-// native database, or the host's database cannot be named, and callers must not
-// infer sharing from the kind name alone.
+// managerDatabase names the physical package database a manager mutates.
+// Managers that share one database must be compared as one namespace: apt,
+// dpkg and Termux's pkg all write dpkg, and yum/dnf/zypper share rpm. The clan
+// disambiguates binary names that mean different databases on different hosts
+// (FreeBSD's pkg versus Termux's dpkg-backed pkg).
+func managerDatabase(name, clan string) string {
+	switch name {
+	case "apt", "apt-get", "dpkg":
+		return "dpkg"
+	case "pacman":
+		return "pacman"
+	case "dnf", "dnf5", "yum", "zypper", "rpm":
+		return "rpm"
+	case "emerge", "portage":
+		return "portage"
+	case "brew":
+		return "homebrew"
+	case "port":
+		return "macports"
+	case "pkg":
+		if IsDpkgClan(clan) {
+			return "dpkg"
+		}
+		return "freebsd-pkg"
+	case "apk":
+		return "apk"
+	case "xbps", "xbps-install":
+		return "xbps"
+	case "winget":
+		return "winget"
+	}
+	return ""
+}
+
+// packageDatabase names the physical database a declared method kind mutates on
+// a host of the given clan. The empty string means the kind does not write a
+// named native database; callers must not infer sharing from the kind name.
 func packageDatabase(kind, clan string) string {
 	switch kind {
 	case "aur":
@@ -25,11 +54,32 @@ func packageDatabase(kind, clan string) string {
 		case IsRpmClan(clan):
 			return "rpm"
 		}
-		if manager, ok := Lookup(clan); ok && manager.Name == "pacman" {
-			return "pacman"
+		if manager, ok := Lookup(clan); ok {
+			return managerDatabase(manager.Name, clan)
 		}
+		return ""
+	}
+	if IsNativeManagerName(kind) {
+		return managerDatabase(kind, clan)
 	}
 	return ""
+}
+
+// databaseKindNames returns every declared kind that can name a native package
+// database, sorted for deterministic diagnostics: the native method, the
+// dedicated aur/deb methods, and every explicit manager kind or alias.
+func databaseKindNames() []string {
+	seen := map[string]bool{"native": true, "aur": true, "deb": true}
+	kinds := []string{"aur", "deb", "native"}
+	for name := range nativeManagerNames {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		kinds = append(kinds, name)
+	}
+	sort.Strings(kinds)
+	return kinds
 }
 
 // PackageDatabaseKinds returns the declared kinds that mutate the same
@@ -43,7 +93,7 @@ func PackageDatabaseKinds(kind, clan string) []string {
 		return []string{kind}
 	}
 	kinds := []string{kind}
-	for _, candidate := range databaseBackedKinds {
+	for _, candidate := range databaseKindNames() {
 		if candidate == kind {
 			continue
 		}

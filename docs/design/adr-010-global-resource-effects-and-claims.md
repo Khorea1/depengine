@@ -631,8 +631,9 @@ transition conservatism. The Phase 1/2 exit gates are unchanged.
 
 The best-effort registry now compares declared kinds that mutate the same
 physical database instead of requiring identical labels. `internal/native`
-maps `aur` to pacman, `deb` to dpkg and `native` to its manager's database
-(dpkg for apt/dpkg/Termux `pkg`, rpm for dnf/zypper, pacman for Arch), then
+maps `aur` to pacman, `deb` to dpkg and `native` (or an explicit manager kind
+such as `pacman`, `apt` or `winget`) to that manager's database (dpkg for
+apt/dpkg/Termux `pkg`, rpm for dnf/zypper, pacman for Arch, and so on), then
 `PackageDatabaseKinds` returns the declared siblings for one host. The state
 registry exposes `ConflictingHostRootKinds` and
 `ConflictingHostRootVersionKinds`, and both the executor gate (`install`,
