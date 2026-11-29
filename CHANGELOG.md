@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Cross-root coordination now compares declared methods that write the same
+  package database. A record created by `aur` (pacman) or `deb` (dpkg) is
+  visible to a `native` operation for the same package, and the reverse, so a
+  removal or replacement can no longer slip through because the method labels
+  differed. A kind whose database cannot be named keeps its own namespace, and
+  a different database remains unknown overlap rather than proof of isolation.
 - Serialize methods that mutate the same package database in one process. The
   `aur` method now shares the pacman slot with `native` as its comment already
   claimed, and the dedicated `deb` method shares the dpkg slot with a

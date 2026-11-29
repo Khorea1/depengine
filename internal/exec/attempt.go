@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/native"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/run"
 	"github.com/Khorea1/depengine/internal/secret"
@@ -426,7 +427,7 @@ func (ex *Executor) refuseCrossStateMutation(ac *candidateAttempt, result *ToolR
 	if ac.method == nil || ac.resolved == nil {
 		return false
 	}
-	detail, err := crossStateMutationConflict(ac.tool.Name, ac.method.Kind, crossStatePackage(ac.resolved, ac.method), crossStateVersion(ac.resolved, ac.method))
+	detail, err := crossStateMutationConflict(ac.tool.Name, ac.method.Kind, ac.run.clan, crossStatePackage(ac.resolved, ac.method), crossStateVersion(ac.resolved, ac.method))
 	if err != nil {
 		ex.logWarn(ac.toolCtx, "cross-state ownership could not be verified", "tool", ac.tool.Name, "error", err)
 		return false
@@ -464,8 +465,8 @@ func crossStateVersion(resolved *plan.ResolvedInstallPlan, method *config.Method
 // state root tracks. Equal concrete versions are compatible; anything that
 // cannot be proven equal fails closed. Shared by the serial path and native
 // batch planning so the batch shortcut cannot bypass the guard.
-func crossStateMutationConflict(toolName, kind, pkg, version string) (string, error) {
-	conflict, err := state.ConflictingHostRootVersion(kind, pkg, version)
+func crossStateMutationConflict(toolName, kind, clan, pkg, version string) (string, error) {
+	conflict, err := state.ConflictingHostRootVersionKinds(native.PackageDatabaseKinds(kind, clan), pkg, version)
 	if err != nil {
 		return "", err
 	}

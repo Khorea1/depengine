@@ -13,6 +13,7 @@ import (
 	"github.com/Khorea1/depengine/internal/ecosystem"
 	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/log"
+	"github.com/Khorea1/depengine/internal/native"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/run"
@@ -816,7 +817,7 @@ func (s *removeSession) crossProjectRemovalBlocker(toolName string, tracked stat
 // best-effort: when it cannot be read, the warning says coordination was
 // unavailable rather than claiming the two roots are disjoint.
 func (s *removeSession) crossStateRemovalBlocker(toolName string, tracked state.ToolState) string {
-	detail, err := crossStateRemovalConflict(toolName, tracked)
+	detail, err := crossStateRemovalConflict(toolName, tracked, s.clan)
 	if err != nil {
 		log.Default.Warn("cross-state ownership could not be verified; the host registry is unavailable", "tool", toolName, "error", err)
 		return ""
@@ -826,7 +827,7 @@ func (s *removeSession) crossStateRemovalBlocker(toolName string, tracked state.
 
 // crossStateRemovalConflict is shared by remove and undo: both are destructive
 // paths that must stop while another live state root still tracks the resource.
-func crossStateRemovalConflict(toolName string, tracked state.ToolState) (string, error) {
+func crossStateRemovalConflict(toolName string, tracked state.ToolState, clan string) (string, error) {
 	kind := tracked.MethodKind
 	if kind == "" {
 		kind = tracked.Method
@@ -835,7 +836,10 @@ func crossStateRemovalConflict(toolName string, tracked state.ToolState) (string
 	if strings.TrimSpace(kind) == "" || strings.TrimSpace(pkg) == "" {
 		return "", nil
 	}
-	otherState, otherSchema, found, err := state.ConflictingHostRoot(kind, pkg)
+	// AUR helpers and the deb method write a native package database, so a
+	// record of either must be visible to a removal that names the database's
+	// native method, and the other way around.
+	otherState, otherSchema, found, err := state.ConflictingHostRootKinds(native.PackageDatabaseKinds(kind, clan), pkg)
 	if err != nil {
 		return "", err
 	}

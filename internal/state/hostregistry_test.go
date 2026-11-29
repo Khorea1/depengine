@@ -228,3 +228,44 @@ func TestLoadHostRegistryFallsBackToLegacyTempFile(t *testing.T) {
 		t.Fatal("legacy temp registry was not read after the durable file disappeared")
 	}
 }
+
+// The registry compares the declared kinds a caller gives it, so a set that
+// names the same physical database (native and aur both write pacman) must
+// match a record written by the sibling method.
+func TestConflictingHostRootKindsMatchesDatabaseSiblings(t *testing.T) {
+	tmp := t.TempDir()
+	rootA := filepath.Join(tmp, "state-a")
+	rootB := filepath.Join(tmp, "state-b")
+
+	useRoots(t, tmp, rootB)
+	saveRoot(t, map[string]ToolState{
+		"alias": {Method: "aur", MethodKind: "aur", Version: "1.0.0", Config: map[string]any{"pkg": "shared"}},
+	})
+
+	useRoots(t, tmp, rootA)
+	saveRoot(t, map[string]ToolState{
+		"primary": {Method: "native", MethodKind: "native", Config: map[string]any{"pkg": "shared"}},
+	})
+
+	if _, _, found, err := ConflictingHostRoot("native", "shared"); err != nil || found {
+		t.Fatalf("single-kind query must not invent equivalence: found=%v err=%v", found, err)
+	}
+	otherState, _, found, err := ConflictingHostRootKinds([]string{"native", "aur"}, "shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found {
+		t.Fatal("database sibling record was not treated as the same resource")
+	}
+	if want := CanonicalSchemaPath(filepath.Join(rootB, "depengine", "state.json")); otherState != want {
+		t.Fatalf("other root = %q, want %q", otherState, want)
+	}
+
+	conflict, err := ConflictingHostRootVersionKinds([]string{"native", "aur"}, "shared", "2.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conflict == nil || conflict.Incomparable || conflict.OtherVersion != "1.0.0" {
+		t.Fatalf("version conflict = %+v, want the concrete 1.0.0 record against 2.0.0", conflict)
+	}
+}

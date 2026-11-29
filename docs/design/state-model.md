@@ -194,6 +194,13 @@ unproven conflict and refuses. Unknown is not equal: a version that cannot be
 compared could still resolve to different bytes, so a compatible shared use is
 never assumed.
 
+The comparison is by declared kind plus package, except for kinds that mutate
+the same physical package database: `aur` (pacman), `deb` (dpkg) and the host's
+`native` manager are compared as one namespace, because a removal through
+either path uninstalls the same package. Other kinds — language managers,
+Flatpak, Snap and so on — keep their own namespaces; a different database stays
+unknown overlap, not proven disjointness.
+
 Under the shared lock and registry assumptions, the live-roots case was tested by the
 [030 real npm probe](../research/2026-11-23-cross-state-refusal-030.md) (32/32
 checks, removal path) and by the

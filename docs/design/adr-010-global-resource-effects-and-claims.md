@@ -53,7 +53,13 @@ re-litigate them, and so the still-gated parts are explicit.
 3. **Cross-kind overlap stays `unknown`.** No new equivalence vocabulary will
    be invented from names, paths or manager labels. Adapters may only add keys
    backed by real observations; until then, comparisons remain unknown, and an
-   unknown conflict refuses automated mutation.
+   unknown conflict refuses automated mutation. The one accepted exception is
+   a **declared package database**: `aur` writes pacman's database, `deb`
+   writes dpkg's, and the host's `native` kind writes whichever database its
+   manager owns, so the best-effort registry compares those declared kinds as
+   one namespace (delivery 049). The mapping is derived from manager
+   knowledge, not from the kind string; a kind whose database cannot be named
+   keeps its own namespace and never becomes equal by label.
 4. **Cross-root coordination is implemented as a best-effort registry, not a
    durable ledger** (delivery 030). Independent `XDG_STATE_HOME` roots publish
    at `$XDG_CONFIG_HOME/depengine/host-roots.json` under the host mutation lock;
@@ -620,3 +626,25 @@ scripts, external manager interference and transactional revalidation remain
 outside this checkpoint. Contract tests cover native/explicit alias collisions,
 distinct manager databases, missing or ambiguous identity, and destructive
 transition conservatism. The Phase 1/2 exit gates are unchanged.
+
+### Checkpoint: declared package-database kind families (2026-11-28)
+
+The best-effort registry now compares declared kinds that mutate the same
+physical database instead of requiring identical labels. `internal/native`
+maps `aur` to pacman, `deb` to dpkg and `native` to its manager's database
+(dpkg for apt/dpkg/Termux `pkg`, rpm for dnf/zypper, pacman for Arch), then
+`PackageDatabaseKinds` returns the declared siblings for one host. The state
+registry exposes `ConflictingHostRootKinds` and
+`ConflictingHostRootVersionKinds`, and both the executor gate (`install`,
+`upgrade`, native batch, `why`) and the destructive app paths (`remove`,
+`undo`) pass that set. The single-kind entry points remain as wrappers.
+
+This closes the case where state root A records an `aur` install and root B
+removes the same pacman package through `native`: before, the declared kinds
+differed and the registry treated them as unrelated. It is still not physical
+ownership: membership comes from the host's manager, the registry stays
+per-user and per `XDG_CONFIG_HOME`, language managers and sandboxed backends
+keep their own namespaces, and a different database is unknown overlap rather
+than proven disjointness. Tests cover the mapping table, both conflict
+directions (`aur`↔`native`, `deb`↔`native`), the negative case (`deb` on a
+pacman host), and the removal gate.

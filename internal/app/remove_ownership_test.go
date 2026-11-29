@@ -163,3 +163,53 @@ func TestUndoRefusesCrossStateRemoval(t *testing.T) {
 		t.Fatalf("refused undo mutated state: %+v", st.Tools)
 	}
 }
+
+// AUR helpers install into pacman's database. A record written by the aur
+// method must therefore block a native pacman removal of the same package,
+// even though the declared kinds differ.
+func TestCrossStateRemovalSeesTheSamePackageDatabase(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state-b"))
+	if err := state.Save(&state.State{Version: state.CurrentVersion, Tools: map[string]state.ToolState{
+		"alias": {Method: "aur", MethodKind: "aur", Config: map[string]any{"pkg": "shared"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	other, err := state.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.RecordHostRoot(other); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state-a"))
+	if err := state.Save(&state.State{Version: state.CurrentVersion, Tools: map[string]state.ToolState{
+		"primary": {Method: "native", MethodKind: "native", Config: map[string]any{"pkg": "shared"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := state.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := &removeSession{
+		ctx:            context.Background(),
+		state:          st,
+		dryRun:         true,
+		clan:           "arch",
+		removedThisRun: map[string]bool{},
+	}
+	if sess.removeSingleTool("primary") {
+		t.Fatal("native pacman removal succeeded while an AUR record tracks the package")
+	}
+	detail := sess.crossStateRemovalBlocker("primary", st.Tools["primary"])
+	if detail == "" {
+		t.Fatal("blocker did not report the AUR record")
+	}
+	if !strings.Contains(detail, "state-b") {
+		t.Fatalf("blocker does not name the other state root: %s", detail)
+	}
+}
