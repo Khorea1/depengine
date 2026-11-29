@@ -1,6 +1,10 @@
 package exec
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/Khorea1/depengine/internal/native"
+)
 
 // managerLockedKinds are method kinds whose mutation contends on a single
 // package-manager database or lock file. Two installs for the same manager must
@@ -10,6 +14,7 @@ import "sync"
 var managerLockedKinds = map[string]bool{
 	"native":   true,
 	"aur":      true,
+	"deb":      true,
 	"flatpak":  true,
 	"snap":     true,
 	"cask":     true,
@@ -24,19 +29,40 @@ var managerLockedKinds = map[string]bool{
 	"steamcmd": true,
 }
 
+// managerDatabaseKey names the physical package database a native manager
+// mutates. Managers that share one database must share one serialization slot:
+// apt, dpkg and Termux's pkg all drive dpkg, and yum/dnf share rpm.
+func managerDatabaseKey(clan, managerName string) string {
+	switch {
+	case native.IsDpkgClan(clan):
+		return "dpkg"
+	case native.IsRpmClan(clan):
+		return "rpm"
+	case managerName == "pacman":
+		return "pacman"
+	}
+	return managerName
+}
+
 // exclusiveManagerKey returns the serialization key for a method kind. Native
-// installs key on the resolved manager name so hosts that know several managers
-// still serialize per actual manager; AUR helpers share one key because they
-// all drive pacman.
-func exclusiveManagerKey(kind, nativeManagerName string) (string, bool) {
+// installs key on the resolved package database so hosts that know several
+// managers still serialize per actual database; AUR helpers and the dedicated
+// deb method write those same databases, so they share the slot instead of
+// racing a native install for the same lock.
+func exclusiveManagerKey(kind, clan, nativeManagerName string) (string, bool) {
 	if !managerLockedKinds[kind] {
 		return "", false
 	}
-	if kind == "native" {
+	switch kind {
+	case "native":
 		if nativeManagerName != "" {
-			return "native:" + nativeManagerName, true
+			return "db:" + managerDatabaseKey(clan, nativeManagerName), true
 		}
 		return "native", true
+	case "aur":
+		return "db:pacman", true
+	case "deb":
+		return "db:dpkg", true
 	}
 	return kind, true
 }
@@ -45,8 +71,8 @@ func exclusiveManagerKey(kind, nativeManagerName string) (string, bool) {
 // returns the unlock function. Package managers with no shared lock (downloads,
 // builds, language package managers that support concurrent installs) get a
 // no-op unlock so they keep running in parallel.
-func (ex *Executor) lockExclusiveManager(kind, nativeManagerName string) func() {
-	key, ok := exclusiveManagerKey(kind, nativeManagerName)
+func (ex *Executor) lockExclusiveManager(kind, clan, nativeManagerName string) func() {
+	key, ok := exclusiveManagerKey(kind, clan, nativeManagerName)
 	if !ok {
 		return func() {}
 	}

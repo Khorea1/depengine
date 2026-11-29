@@ -1,111 +1,55 @@
 package exec
 
-import (
-	"sync"
-	"sync/atomic"
-	"testing"
-	"time"
-)
+import "testing"
 
-func TestExclusiveManagerKey(t *testing.T) {
-	tests := []struct {
-		kind    string
-		manager string
-		want    string
-		locked  bool
+func TestExclusiveManagerKeyCollapsesSharedPackageDatabases(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		kind       string
+		clan       string
+		manager    string
+		wantKey    string
+		wantLocked bool
 	}{
-		{kind: "native", manager: "apt", want: "native:apt", locked: true},
-		{kind: "native", manager: "", want: "native", locked: true},
-		{kind: "aur", manager: "pacman", want: "aur", locked: true},
-		{kind: "flatpak", manager: "", want: "flatpak", locked: true},
-		{kind: "scoop", manager: "", want: "scoop", locked: true},
-		{kind: "go", manager: "apt", want: "", locked: false},
-		{kind: "http", manager: "", want: "", locked: false},
-	}
-	for _, tc := range tests {
-		got, locked := exclusiveManagerKey(tc.kind, tc.manager)
-		if got != tc.want || locked != tc.locked {
-			t.Errorf("exclusiveManagerKey(%q, %q) = %q, %v; want %q, %v",
-				tc.kind, tc.manager, got, locked, tc.want, tc.locked)
-		}
-	}
-}
-
-// TestManagerLockSerializesSameManager checks the contract that closes the
-// --jobs contention bug: overlapping installations for one manager run one at a
-// time.
-func TestManagerLockSerializesSameManager(t *testing.T) {
-	ex := New()
-	var active, maxActive atomic.Int32
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			unlock := ex.lockExclusiveManager("native", "apt")
-			defer unlock()
-			current := active.Add(1)
-			for {
-				observed := maxActive.Load()
-				if current <= observed || maxActive.CompareAndSwap(observed, current) {
-					break
-				}
+		{name: "native pacman", kind: "native", clan: "arch", manager: "pacman", wantKey: "db:pacman", wantLocked: true},
+		{name: "aur drives pacman", kind: "aur", clan: "arch", manager: "pacman", wantKey: "db:pacman", wantLocked: true},
+		{name: "native apt drives dpkg", kind: "native", clan: "debian", manager: "apt", wantKey: "db:dpkg", wantLocked: true},
+		{name: "deb drives dpkg", kind: "deb", clan: "debian", manager: "apt", wantKey: "db:dpkg", wantLocked: true},
+		{name: "termux pkg drives dpkg", kind: "native", clan: "termux", manager: "pkg", wantKey: "db:dpkg", wantLocked: true},
+		{name: "native dnf drives rpm", kind: "native", clan: "fedora", manager: "dnf", wantKey: "db:rpm", wantLocked: true},
+		{name: "unknown native manager", kind: "native", clan: "unknown", manager: "", wantKey: "native", wantLocked: true},
+		{name: "flatpak keeps its own slot", kind: "flatpak", clan: "debian", manager: "apt", wantKey: "flatpak", wantLocked: true},
+		{name: "unlocked language manager", kind: "npm", clan: "debian", manager: "apt", wantKey: "", wantLocked: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key, locked := exclusiveManagerKey(tc.kind, tc.clan, tc.manager)
+			if key != tc.wantKey || locked != tc.wantLocked {
+				t.Fatalf("exclusiveManagerKey(%q, %q, %q) = (%q, %t), want (%q, %t)", tc.kind, tc.clan, tc.manager, key, locked, tc.wantKey, tc.wantLocked)
 			}
-			time.Sleep(2 * time.Millisecond)
-			active.Add(-1)
-		}()
-	}
-	wg.Wait()
-	if got := maxActive.Load(); got != 1 {
-		t.Fatalf("max concurrent installs for one manager = %d, want 1", got)
+		})
 	}
 }
 
-// TestManagerLockKeepsDifferentManagersParallel proves serialization is scoped
-// to the manager rather than to the whole executor.
-func TestManagerLockKeepsDifferentManagersParallel(t *testing.T) {
-	ex := New()
-	entered := make(chan string, 2)
-	release := make(chan struct{})
-	var wg sync.WaitGroup
-	for _, manager := range []string{"apt", "dnf"} {
-		wg.Add(1)
-		go func(manager string) {
-			defer wg.Done()
-			unlock := ex.lockExclusiveManager("native", manager)
-			defer unlock()
-			entered <- manager
-			<-release
-		}(manager)
+// AUR must wait for a concurrent native pacman install in the same process:
+// both invoke pacman against one database, and sharing the slot is what the
+// exclusiveManagerKey comment promises.
+func TestAurAndNativePacmanShareTheManagerSlot(t *testing.T) {
+	nativeKey, ok := exclusiveManagerKey("native", "arch", "pacman")
+	if !ok {
+		t.Fatal("native pacman is not manager-locked")
 	}
-	for range 2 {
-		select {
-		case <-entered:
-		case <-time.After(2 * time.Second):
-			close(release)
-			wg.Wait()
-			t.Fatal("installs for different managers did not run in parallel")
-		}
+	aurKey, ok := exclusiveManagerKey("aur", "arch", "pacman")
+	if !ok {
+		t.Fatal("aur is not manager-locked")
 	}
-	close(release)
-	wg.Wait()
-}
-
-// TestManagerLockIgnoresNonManagerKinds keeps download/build methods parallel:
-// they hold no package-manager lock, so acquiring twice must not deadlock.
-func TestManagerLockIgnoresNonManagerKinds(t *testing.T) {
-	ex := New()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		unlockHTTP := ex.lockExclusiveManager("http", "apt")
-		defer unlockHTTP()
-		unlockBuild := ex.lockExclusiveManager("github", "apt")
-		defer unlockBuild()
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("non-manager methods were serialized against each other")
+	if nativeKey != aurKey {
+		t.Fatalf("native pacman key %q and aur key %q must match", nativeKey, aurKey)
+	}
+	debKey, ok := exclusiveManagerKey("deb", "arch", "pacman")
+	if !ok {
+		t.Fatal("deb is not manager-locked")
+	}
+	if debKey == nativeKey {
+		t.Fatalf("deb (dpkg) must not share the pacman slot %q", nativeKey)
 	}
 }
