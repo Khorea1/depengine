@@ -118,9 +118,13 @@ checkpoint is only the unclassified effect inventory, **not** Phase 1 exit.
 - [ ] Formalize project identity for rename/copy and dual installs.
 - [ ] Make `PlanInstallationClaim`/successor accept effect envelopes, detected
   legacy-unassigned resources and full existing ledger integrity checks.
-- [ ] Build reusable validated indexes by canonical resource, with stable
+- [x] Build reusable validated indexes by canonical resource, with stable
   diagnostic ordering and no allocations proportional to *all* schemas on
-  each query when avoidable.
+  each query when avoidable. `LoadClaimLedger`/`ClaimLedger.Plan` validate the
+  whole ledger once, order diagnostics canonically (GRA-22 locally) and avoid
+  per-query work proportional to unrelated schemas. See the ADR-010 index
+  checkpoint. Envelope ingestion is still open in the item above; a damaged
+  ledger remains a hard error.
 
 Exit: acceptance matrix GRA-01..GRA-11 and GRA-22 passes in hermetic tests.
 
