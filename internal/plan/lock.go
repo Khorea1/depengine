@@ -21,12 +21,17 @@ import (
 // unknown versions until an explicit migration is implemented.
 const CurrentLockVersion = formatversion.CurrentLockProjectionVersion
 
-// LockStability describes whether a resolved plan contains enough concrete
-// identity to prevent mutable intent from being re-resolved on reinstall.
+// LockStability describes how a lock entry constrains a reinstall. Immutable
+// entries carry concrete identity that resolution must reproduce. Delegated
+// entries record the selected method, package, requested intent, and
+// declaration identity but leave version selection to that method, so they
+// provide complete coverage without pretending to be a version pin.
+// Unavailable is diagnostic only and must never be persisted.
 type LockStability string
 
 const (
 	LockImmutable   LockStability = "immutable"
+	LockDelegated   LockStability = "delegated"
 	LockUnavailable LockStability = "unavailable"
 )
 
@@ -480,7 +485,12 @@ func ProjectLock(p ResolvedInstallPlan) (LockProjection, error) {
 		projection.Identity.Sources = append(projection.Identity.Sources, locked)
 	}
 
-	if reason := lockUnavailabilityReason(p, projection.Identity); reason != "" {
+	if p.LockDelegated {
+		projection.Stability = LockDelegated
+		projection.Identity.Version = ""
+		projection.Identity.Revision = ""
+		projection.Identity.Digest = ""
+	} else if reason := lockUnavailabilityReason(p, projection.Identity); reason != "" {
 		projection.Stability = LockUnavailable
 		projection.Reason = reason
 	} else {
@@ -492,33 +502,52 @@ func ProjectLock(p ResolvedInstallPlan) (LockProjection, error) {
 	return projection, nil
 }
 
-// RequireImmutable rejects diagnostic/unpinnable projections. Install/update
-// paths that promise reproducibility should call this before persisting or
-// consuming a lock entry.
+// RequireImmutable rejects projections that are not concrete version pins.
+// Install/update paths that promise reproducibility should call this before
+// consuming an entry as if it pinned identity.
 func (p LockProjection) RequireImmutable() error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	if p.Stability != LockImmutable {
+	if p.Stability == LockImmutable {
+		return nil
+	}
+	if p.Stability == LockDelegated {
+		return fmt.Errorf("%w: %s/%s is delegated to its install method", ErrLockUnavailable, p.Tool.Name, p.Candidate.Method)
+	}
+	return fmt.Errorf("%w: %s", ErrLockUnavailable, p.Reason)
+}
+
+// RequirePersistable rejects diagnostic projections that must never be written
+// to a lock document. Persisted entries are either immutable pins or delegated
+// declarations.
+func (p LockProjection) RequirePersistable() error {
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	if p.Stability == LockUnavailable {
 		return fmt.Errorf("%w: %s", ErrLockUnavailable, p.Reason)
 	}
 	return nil
 }
 
 // VerifyResolvedPlanAgainstLock projects an already-resolved plan and proves
-// that it reproduces the supplied immutable lock identity. It never performs
-// resolution itself. A mismatch requires an explicit lock update; mutable
-// intent must not silently replace the pinned revision/digest/version.
+// that it honors the supplied lock entry. Immutable entries must reproduce
+// their concrete identity; delegated entries only prove that the plan still
+// selects the same candidate and requested intent, because the install method
+// owns version selection. It never performs resolution itself. A mismatch
+// requires an explicit lock update; mutable intent must not silently replace
+// the pinned revision/digest/version.
 func VerifyResolvedPlanAgainstLock(expected LockProjection, resolved ResolvedInstallPlan) error {
-	if err := expected.RequireImmutable(); err != nil {
+	if err := expected.RequirePersistable(); err != nil {
 		return fmt.Errorf("expected lock: %w", err)
+	}
+	if expected.Stability == LockDelegated {
+		resolved.LockDelegated = true
 	}
 	actual, err := ProjectLock(resolved)
 	if err != nil {
 		return err
-	}
-	if err := actual.RequireImmutable(); err != nil {
-		return fmt.Errorf("resolved plan: %w", err)
 	}
 	if expected.Tool != actual.Tool {
 		return fmt.Errorf("%w: tool identity changed", ErrLockMismatch)
@@ -531,6 +560,15 @@ func VerifyResolvedPlanAgainstLock(expected LockProjection, resolved ResolvedIns
 	}
 	if expected.RequestedIntent != nil && !versionIntentEqual(expected.RequestedIntent, actual.RequestedIntent) {
 		return fmt.Errorf("%w: requested version intent changed", ErrLockMismatch)
+	}
+	if expected.Stability == LockDelegated {
+		if field := lockIdentityMismatchField(expected.Identity, actual.Identity); field != "" {
+			return fmt.Errorf("%w: %s identity changed", ErrLockMismatch, field)
+		}
+		return nil
+	}
+	if err := actual.RequireImmutable(); err != nil {
+		return fmt.Errorf("resolved plan: %w", err)
 	}
 	if field := lockIdentityMismatchField(expected.Identity, actual.Identity); field != "" {
 		return fmt.Errorf("%w: %s identity changed", ErrLockMismatch, field)
@@ -640,9 +678,9 @@ func (p LockProjection) Validate() error {
 		return errors.New("lock candidate method is required and must not contain surrounding whitespace or NUL")
 	}
 	switch p.Stability {
-	case LockImmutable:
+	case LockImmutable, LockDelegated:
 		if p.Reason != "" {
-			return errors.New("immutable lock projection cannot contain an unavailability reason")
+			return fmt.Errorf("%s lock projection cannot contain an unavailability reason", p.Stability)
 		}
 	case LockUnavailable:
 		if strings.TrimSpace(p.Reason) == "" {
@@ -650,6 +688,9 @@ func (p LockProjection) Validate() error {
 		}
 	default:
 		return fmt.Errorf("invalid lock stability %q", p.Stability)
+	}
+	if p.Stability == LockDelegated && (p.Identity.Version != "" || p.Identity.Revision != "" || p.Identity.Digest != "") {
+		return errors.New("delegated lock projection cannot contain a pinned version, revision, or digest")
 	}
 	if err := p.Identity.validate(); err != nil {
 		return err
@@ -816,7 +857,7 @@ func canonicalSCPReference(raw string) string {
 
 // LockDocument is the universal adapter-neutral lock model. Entries are sorted
 // by tool name so serialization is deterministic and each tool has exactly one
-// selected immutable candidate.
+// selected candidate, either immutable or delegated.
 type LockDocument struct {
 	Version int              `json:"version"`
 	Entries []LockProjection `json:"entries"`
@@ -857,9 +898,11 @@ func EncodeLockDocument(document LockDocument) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-// BuildLockDocument projects resolved plans into one deterministic immutable
-// lock document. It is deliberately all-or-nothing: if any selected plan cannot
-// be pinned, no partial document is returned.
+// BuildLockDocument projects resolved plans into one deterministic lock
+// document. Entries are either immutable pins or delegated declarations whose
+// install method keeps ownership of version selection. It is deliberately
+// all-or-nothing: a plan that yields neither a pin nor a delegation produces no
+// partial document.
 func BuildLockDocument(plans []ResolvedInstallPlan) (LockDocument, error) {
 	entries := make([]LockProjection, 0, len(plans))
 	unavailable := make([]LockUnavailableTool, 0)
@@ -874,7 +917,7 @@ func BuildLockDocument(plans []ResolvedInstallPlan) (LockDocument, error) {
 		if err != nil {
 			return LockDocument{}, err
 		}
-		if err := entry.RequireImmutable(); err != nil {
+		if err := entry.RequirePersistable(); err != nil {
 			reason := entry.Reason
 			if reason == "" {
 				reason = err.Error()
@@ -911,13 +954,16 @@ func BuildLockDocument(plans []ResolvedInstallPlan) (LockDocument, error) {
 	return doc, nil
 }
 
-// Validate enforces the persisted universal-lock invariants.
-// EntryForPlan returns the immutable lock entry that a resolver may consume for
+// EntryForPlan returns the persisted lock entry that a resolver may consume for
 // an unresolved/static plan intent. It validates the document, selected
 // candidate, requested version semantics, and every identity dimension already
 // known by the plan. Concrete fields that are still empty are intentionally not
 // compared: those are the values the resolver is expected to consume from the
 // returned lock entry rather than re-resolve from a mutable source.
+//
+// A delegated entry is returned like any other. Callers that need a concrete
+// version pin must check Stability (or call RequireImmutable) before treating
+// the entry as one.
 //
 // The returned entry is a deep copy. Callers may adapt it for resolver-local
 // use without mutating the persisted lock document.
@@ -965,7 +1011,7 @@ func (d LockDocument) EntryForPlan(intent ResolvedInstallPlan) (LockProjection, 
 	return cloneLockProjection(expected), nil
 }
 
-// EntryForTool returns the immutable lock entry for a uniquely named tool.
+// EntryForTool returns the persisted lock entry for a uniquely named tool.
 // The document is validated before lookup, and the returned entry is a deep
 // copy so callers cannot mutate persisted lock identity through shared slices.
 func (d LockDocument) EntryForTool(name string) (LockProjection, bool) {
@@ -1100,7 +1146,7 @@ func (d LockDocument) VerifyCoverage(toolNames []string) error {
 }
 
 // VerifyResolvedPlansAgainstLock verifies an exact resolved plan set against a
-// persisted immutable lock document. Tool membership is part of the contract:
+// persisted lock document. Tool membership is part of the contract:
 // missing, extra, or duplicate plans are mismatches rather than opportunities
 // to resolve new mutable identity implicitly.
 func VerifyResolvedPlansAgainstLock(doc LockDocument, plans []ResolvedInstallPlan) error {
@@ -1136,7 +1182,7 @@ func (d LockDocument) Validate() error {
 		if err := entry.Validate(); err != nil {
 			return fmt.Errorf("entry %d: %w", i, err)
 		}
-		if err := entry.RequireImmutable(); err != nil {
+		if err := entry.RequirePersistable(); err != nil {
 			return fmt.Errorf("entry %d: %w", i, err)
 		}
 		name := entry.Tool.Name
@@ -1152,18 +1198,32 @@ func (d LockDocument) Validate() error {
 	return nil
 }
 
-// PinnedPlanFor materializes the immutable identity recorded in the lock into
-// a static plan intent. It performs no resolution or host I/O. Operational
-// semantics (operations, prerequisites, hooks, preparation, ownership) remain
-// those of the current intent; only reproducibility identity comes from the
-// validated lock entry. Source secret references are preserved from the
-// in-memory intent and are never loaded from the persisted lock.
+// PinnedPlanFor materializes the identity recorded in the lock into a static
+// plan intent. Immutable entries contribute their concrete identity; delegated
+// entries contribute only their declaration, so the selected method keeps
+// ownership of version selection. It performs no resolution or host I/O.
+// Operational semantics (operations, prerequisites, hooks, preparation,
+// ownership) remain those of the current intent. Source secret references are
+// preserved from the in-memory intent and are never loaded from the persisted
+// lock.
 func (d LockDocument) PinnedPlanFor(intent ResolvedInstallPlan) (ResolvedInstallPlan, error) {
 	entry, err := d.EntryForPlan(intent)
 	if err != nil {
 		return ResolvedInstallPlan{}, err
 	}
 	out := cloneResolvedInstallPlan(intent)
+	if entry.Stability == LockDelegated {
+		// Reinstall must re-execute the declared method; copying the entry's
+		// informational identity would pretend the lock pins a version.
+		out.LockDelegated = true
+		if err := out.Validate(); err != nil {
+			return ResolvedInstallPlan{}, fmt.Errorf("delegated plan: %w", err)
+		}
+		if err := VerifyResolvedPlanAgainstLock(entry, out); err != nil {
+			return ResolvedInstallPlan{}, fmt.Errorf("delegated plan: %w", err)
+		}
+		return out, nil
+	}
 	out.Identity.Package = entry.Identity.Package
 	out.Identity.Version = entry.Identity.Version
 	out.Identity.Revision = entry.Identity.Revision

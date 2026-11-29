@@ -159,6 +159,14 @@ func TestSnapChannelReplacementRequiresImmutableTarget(t *testing.T) {
 	if err := locked.BeginReplacement("demo", "snap", candidate, candidate, previous, projection, "", nil); err == nil || !strings.Contains(err.Error(), "not immutable") {
 		t.Fatalf("mutable target replacement = %v, want fail-closed error", err)
 	}
+	desired.LockDelegated = true
+	delegated, err := plan.ProjectLock(*desired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := locked.BeginReplacement("demo", "snap", candidate, candidate, previous, delegated, "", nil); err == nil || !strings.Contains(err.Error(), "not immutable") {
+		t.Fatalf("delegated target replacement = %v, want fail-closed error", err)
+	}
 	if len(locked.State().ReplacementTransactions) != 0 {
 		t.Fatal("invalid replacement WAL was persisted")
 	}

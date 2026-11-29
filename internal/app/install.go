@@ -126,6 +126,9 @@ type installPlan struct {
 	lockDocument *plan.LockDocument
 	lockPath     string
 	bundle       string
+	// facts are the detected host facts, set once the project is loaded. They
+	// let frozen validation agree with resolution about which tools apply.
+	facts *platform.Facts
 }
 
 // collectInstallPlan resolves flags into an installPlan plus the logger.
@@ -268,7 +271,7 @@ func newInstallExecutor(p installPlan, s *config.Schema, clan string, facts *pla
 // legacy resolution. Missing or v1 locks retain the compatibility resolver
 // and persistence path; update is the promotion point to v2.
 func resolveInstallLock(ctx context.Context, p installPlan, s *config.Schema, lg *slog.Logger, rn run.Runner) (*lock.Lock, error) {
-	lk, err := loadLockfile(p.schema, s, p.frozen, lg, p.lockPath)
+	lk, err := loadLockfile(p.schema, s, p.frozen, p.facts, lg, p.lockPath)
 	if err != nil {
 		return nil, err
 	}
@@ -475,6 +478,7 @@ func runInstall(cmd *cobra.Command, installSchema, installManifest *string, inst
 	project.presentWarnings("")
 	p.schema = project.SchemaPath
 	s, clan, facts, manifestCount := project.Schema, project.Clan, project.Facts, project.ManifestCount
+	p.facts = facts
 
 	// Reject selectors before any run header or execution: a typo used to
 	// fall through to an empty plan and exit 0.

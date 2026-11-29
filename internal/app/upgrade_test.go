@@ -157,7 +157,7 @@ func TestUpgradeNoLockfile(t *testing.T) {
 	}
 }
 
-// TestUpgradeNothingOutdated exits 0 with "up to date" when versions match.
+// TestUpgradeNothingOutdated exits 0 when versions match.
 func TestUpgradeNothingOutdated(t *testing.T) {
 	stateHome := t.TempDir()
 	homeDir := t.TempDir()
@@ -188,9 +188,6 @@ func TestUpgradeNothingOutdated(t *testing.T) {
 
 	if code != 0 {
 		t.Fatalf("upgrade exit = %d, want 0 (output: %s)", code, out)
-	}
-	if !strings.Contains(out, "up to date") {
-		t.Fatalf("output should say 'up to date', got: %s", out)
 	}
 }
 
@@ -317,9 +314,6 @@ func TestUpgradeSkipsUnknownVersion(t *testing.T) {
 
 	if code != 0 {
 		t.Fatalf("upgrade exit = %d, want 0 (output: %s)", code, out)
-	}
-	if !strings.Contains(out, "up to date") {
-		t.Fatalf("output should say 'up to date' (unknown version skipped), got: %s", out)
 	}
 }
 

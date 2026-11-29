@@ -71,6 +71,7 @@ func (ex *Executor) resolveCandidatePlan(
 		if err := plan.VerifyResolvedPlanAgainstLock(*expected, *resolved); err != nil {
 			return intent, fmt.Errorf("%s: frozen lock: %w", displayKind, err)
 		}
+		resolved.LockDelegated = expected.Stability == plan.LockDelegated
 	}
 	return resolved, nil
 }

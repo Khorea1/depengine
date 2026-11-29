@@ -2,12 +2,46 @@ package exec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/methodkind"
 	"github.com/Khorea1/depengine/internal/plan"
+	"github.com/Khorea1/depengine/internal/run"
 	"github.com/Khorea1/depengine/internal/source"
 )
+
+// ErrToolNotApplicable reports that every method declared for a tool was
+// excluded by its own target conditions (when/capability), so the tool does not
+// apply to this host by declaration. It is distinct from a host that is merely
+// not ready to install the tool (missing adapter, unresolvable selector): those
+// remain hard failures. Callers use this to omit the tool from a lock
+// projection instead of aborting the whole resolution.
+var ErrToolNotApplicable = errors.New("no method applies to this target")
+
+// IntegrityMaterializer is implemented by adapters whose plan resolution can
+// leave a deferred artifact checksum that only published metadata can resolve.
+// Lock projection requires the concrete value, so lock generation asks the
+// selected adapter to materialize it.
+type IntegrityMaterializer interface {
+	MaterializeIntegrity(context.Context, run.Runner, *config.MethodCandidate, *plan.ResolvedInstallPlan) error
+}
+
+// MaterializeIntegrity lets the lock generator fill a deferred checksum on an
+// already-resolved plan. It is a no-op for adapters that always resolve
+// concrete integrity and for plans that already carry one, so a checksum
+// carried forward from a previous projection is never re-fetched.
+func (ex *Executor) MaterializeIntegrity(ctx context.Context, method *config.MethodCandidate, resolved *plan.ResolvedInstallPlan) error {
+	if method == nil || resolved == nil {
+		return nil
+	}
+	materializer, ok := ex.LookupAdapter(method.Kind).(IntegrityMaterializer)
+	if !ok {
+		return nil
+	}
+	return materializer.MaterializeIntegrity(ctx, ex.rn, method, resolved)
+}
 
 // ResolvedCandidate identifies the exact configured method selected for a
 // canonical resolved plan. Method is the effective candidate pointer
@@ -95,9 +129,21 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 	ctx = omitToolSecretEnvironment(ctx, tool)
 	manager := source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime)
 	var lastErr error
+	// applicable records whether any selected method matched the target by
+	// declaration. A tool whose every method is skipped by when/capability
+	// cannot be installed here at all, which is different from a host that
+	// could install it once its environment is ready.
+	applicable := false
 	for _, method := range ex.SelectedMethods(tool, clan) {
 		selection := ex.resolveCandidateForSelection(ctx, tool, method, clan)
 		if selection.err != nil {
+			if selection.status == "skip_when" || selection.status == "skip_capability" {
+				if lastErr == nil {
+					lastErr = selection.err
+				}
+				continue
+			}
+			applicable = true
 			// Terminal failures abort the lock resolution: falling through
 			// to the next method would hide a broken manifest (ambiguous
 			// distributions, asset mismatch, invalid selector) behind a
@@ -111,6 +157,7 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 			}
 			continue
 		}
+		applicable = true
 		method = selection.method
 		resolved := selection.resolved
 		configuredSources, err := sourcesForResolvedPlan(method.Sources, resolved)
@@ -156,10 +203,23 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 		if resolved == nil {
 			continue
 		}
+		resolved.LockDelegated = !methodPinsImmutableIdentity(method.Kind)
 		return ResolvedCandidate{Method: method, Plan: resolved.Clone()}, nil
+	}
+	if !applicable && lastErr != nil {
+		return ResolvedCandidate{}, fmt.Errorf("%w: tool %q: %w", ErrToolNotApplicable, tool.Name, lastErr)
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("no applicable method candidate")
 	}
 	return ResolvedCandidate{}, fmt.Errorf("resolve lock candidate for %q: %w", tool.Name, lastErr)
+}
+
+// methodPinsImmutableIdentity reports whether the method contract promises a
+// concrete identity that a lock entry can pin. Methods without that capability
+// are delegated: their entry records the declaration and the method keeps
+// ownership of version selection.
+func methodPinsImmutableIdentity(kind string) bool {
+	contract, ok := methodkind.Lookup(kind)
+	return ok && contract.Supports(methodkind.CapabilityImmutableLock)
 }

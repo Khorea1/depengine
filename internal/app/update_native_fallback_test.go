@@ -2,62 +2,15 @@ package app
 
 import (
 	"bytes"
-	"errors"
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/lock"
-	deplog "github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/plan"
 )
-
-func TestLegacyNativeLockFallbackOnlyAcceptsNativeUnpinnableTools(t *testing.T) {
-	nativeErr := &plan.LockUnavailableToolsError{Tools: []plan.LockUnavailableTool{
-		{Tool: "zsh", Method: "native", Reason: "manager did not expose a stable resolved identity"},
-	}}
-
-	tests := []struct {
-		name     string
-		previous *lock.Lock
-		err      error
-		want     []string
-		ok       bool
-	}{
-		{name: "missing previous lock", err: nativeErr, want: []string{"zsh"}, ok: true},
-		{name: "v1 previous lock", previous: &lock.Lock{Version: 1}, err: nativeErr, want: []string{"zsh"}, ok: true},
-		{name: "v2 previous lock is never downgraded", previous: &lock.Lock{Version: lock.CurrentVersion}, err: nativeErr},
-		{name: "non-native method stays hard failure", err: &plan.LockUnavailableToolsError{Tools: []plan.LockUnavailableTool{
-			{Tool: "demo", Method: "http", Reason: "no checksum"},
-		}}},
-		{name: "mixed native and non-native stays hard failure", err: &plan.LockUnavailableToolsError{Tools: []plan.LockUnavailableTool{
-			{Tool: "zsh", Method: "native", Reason: "no identity"},
-			{Tool: "demo", Method: "http", Reason: "no checksum"},
-		}}},
-		{name: "manager alias is native", err: &plan.LockUnavailableToolsError{Tools: []plan.LockUnavailableTool{
-			{Tool: "zsh", Method: "apt", Reason: "no identity"},
-			{Tool: "zsh-extra", Method: "port", Reason: "no identity"},
-		}}, want: []string{"zsh", "zsh-extra"}, ok: true},
-		{name: "winget has its own pinning contract", err: &plan.LockUnavailableToolsError{Tools: []plan.LockUnavailableTool{
-			{Tool: "demo", Method: "winget", Reason: "no version"},
-		}}},
-		{name: "untyped error", err: errors.New("boom")},
-		{name: "empty unavailable set", err: &plan.LockUnavailableToolsError{}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, ok := legacyNativeLockFallback(tt.previous, tt.err)
-			if ok != tt.ok {
-				t.Fatalf("legacyNativeLockFallback() ok = %v, want %v", ok, tt.ok)
-			}
-			if strings.Join(got, ",") != strings.Join(tt.want, ",") {
-				t.Fatalf("legacyNativeLockFallback() names = %#v, want %#v", got, tt.want)
-			}
-		})
-	}
-}
 
 func writeExecutableFixture(t testing.TB, path, content string) {
 	t.Helper()
@@ -69,12 +22,21 @@ func writeExecutableFixture(t testing.TB, path, content string) {
 	}
 }
 
-func TestRunUpdateFallsBackToV1ForNativeOnlySchema(t *testing.T) {
+// A native-only schema cannot expose concrete versions. Its v2 entry must be
+// delegated: complete coverage without pretending the package name is a pin,
+// and reinstall re-executes the declared method.
+func TestRunUpdateWritesDelegatedEntryForNativeOnlySchema(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake native manager fixture is a POSIX shell script")
 	}
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	t.Setenv("FAKE_PACMAN_INSTALLED", filepath.Join(dir, "installed"))
+	mutationLog := filepath.Join(dir, "mutations")
+	t.Setenv("FAKE_PACMAN_LOG", mutationLog)
 
 	binDir := filepath.Join(dir, "bin")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
@@ -84,11 +46,19 @@ func TestRunUpdateFallsBackToV1ForNativeOnlySchema(t *testing.T) {
 	writeExecutableFixture(t, pacman, `#!/bin/sh
 case "$1" in
   -Si) exit 0 ;;
-  -Qi) printf 'Name            : zsh
-Version         : 5.9
-' ; exit 0 ;;
-  *) exit 0 ;;
+  -Qi) test -f "$FAKE_PACMAN_INSTALLED" ;;
+  -S)
+    [ "$*" = "-S --noconfirm --needed zsh" ] || exit 91
+    printf '%s\n' "$*" >> "$FAKE_PACMAN_LOG"
+    : > "$FAKE_PACMAN_INSTALLED"
+    ;;
+  *) exit 92 ;;
 esac
+`)
+	writeExecutableFixture(t, filepath.Join(binDir, "sudo"), `#!/bin/sh
+case "$1" in -v) exit 0 ;; -n) shift ;; esac
+[ "$1" = pacman ] || exit 91
+exec "$@"
 `)
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
@@ -109,16 +79,8 @@ method_only = ["native"]
 pkg = "zsh"
 `)
 
-	var logs bytes.Buffer
-	previousLogger := deplog.Default
-	deplog.Default = deplog.New(&logs, deplog.LevelDebug)
-	defer func() { deplog.Default = previousLogger }()
-
 	if err := runTestUpdateResult(t, schemaPath, ""); err != nil {
-		t.Fatalf("runUpdate native fallback: %v", err)
-	}
-	if text := logs.String(); !strings.Contains(text, "using legacy v1 lock") || !strings.Contains(text, "zsh") {
-		t.Fatalf("update logs = %q, want native fallback warning naming zsh", text)
+		t.Fatalf("runUpdate native-only schema: %v", err)
 	}
 
 	got, err := lock.Load(lock.DefaultPath(schemaPath))
@@ -128,10 +90,80 @@ pkg = "zsh"
 	if got == nil {
 		t.Fatal("runUpdate did not write a lock")
 	}
-	if got.Version != 1 {
-		t.Fatalf("lock version = %d, want 1", got.Version)
+	if got.Version != lock.CurrentVersion {
+		t.Fatalf("lock version = %d, want %d", got.Version, lock.CurrentVersion)
 	}
-	if got.UniversalProjection != "" {
-		t.Fatalf("universal projection = %q, want none", got.UniversalProjection)
+	document, err := got.ProjectionDocument()
+	if err != nil {
+		t.Fatalf("ProjectionDocument() error: %v", err)
+	}
+	entry, ok := document.EntryForTool("zsh")
+	if !ok {
+		t.Fatal("projection does not contain zsh")
+	}
+	if entry.Stability != plan.LockDelegated {
+		t.Fatalf("stability = %q, want delegated", entry.Stability)
+	}
+	if entry.Identity.Package != "zsh" {
+		t.Fatalf("package = %q, want zsh", entry.Identity.Package)
+	}
+	if entry.Identity.Version != "" || entry.Identity.Revision != "" || entry.Identity.Digest != "" {
+		t.Fatalf("delegated entry carries concrete identity: %+v", entry.Identity)
+	}
+	if err := entry.RequireImmutable(); err == nil {
+		t.Fatal("RequireImmutable() accepted a delegated entry")
+	}
+
+	intent := plan.New("zsh", "native", true)
+	intent.Identity.Package = "zsh"
+	pinned, err := document.PinnedPlanFor(intent)
+	if err != nil {
+		t.Fatalf("PinnedPlanFor() error: %v", err)
+	}
+	if !pinned.LockDelegated {
+		t.Fatal("PinnedPlanFor() did not preserve the delegated declaration")
+	}
+	before, err := os.ReadFile(lock.DefaultPath(schemaPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runFrozenInstallDryRun(t, schemaPath, ""); err != nil {
+		t.Fatalf("frozen delegated install: %v", err)
+	}
+	runFrozenInstall := func() error {
+		cmd := newInstallCmd()
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		for _, pair := range [][2]string{{"schema", schemaPath}, {"no-manifest", "true"}, {"no-catalog", "true"}, {"frozen-lockfile", "true"}} {
+			if err := cmd.Flags().Set(pair[0], pair[1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return cmd.ExecuteContext(context.Background())
+	}
+	if err := os.WriteFile(schemaPath, []byte("schema_version = 1\n[tools.zsh]\nmethod_only = [\"native\"]\n[tools.zsh.native]\npkg = \"other\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runFrozenInstall(); err == nil {
+		t.Fatal("real frozen install accepted a changed delegated package")
+	}
+	if _, err := os.Stat(mutationLog); !os.IsNotExist(err) {
+		t.Fatalf("changed package ran an install: %v", err)
+	}
+	if err := os.WriteFile(schemaPath, []byte("schema_version = 1\n[tools.zsh]\nmethod_only = [\"native\"]\n[tools.zsh.native]\npkg = \"zsh\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runFrozenInstall(); err != nil {
+		t.Fatalf("real frozen delegated install: %v", err)
+	}
+	mutations, err := os.ReadFile(mutationLog) //nolint:gosec // path is inside t.TempDir
+	if err != nil || string(mutations) != "-S --noconfirm --needed zsh\n" {
+		t.Fatalf("install mutations = %q, error = %v", mutations, err)
+	}
+	after, err := os.ReadFile(lock.DefaultPath(schemaPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("frozen dry run changed the lock")
 	}
 }

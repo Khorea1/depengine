@@ -25,12 +25,12 @@ All formats are still pre-freeze. Readers accept only these versions:
 | lockfile | `version = 1` and `2` |
 | installed state | `version = 4` |
 
-A whole-schema `depengine update` writes lock v2 only when every non-virtual
-tool in the install closure has an immutable resolved identity. If only native
-methods are unpinnable, the update keeps or refreshes the legacy v1 lock and
-warns which tools blocked v2. Any other unpinnable tool fails closed and leaves
-an existing lock unchanged. An existing v2 lock is never downgraded, and a
-profiled update without an existing v2 lock keeps the v1 path.
+A whole-schema `depengine update` writes lock v2 when every non-virtual tool in
+the install closure has either an immutable resolved identity or a delegated
+entry. Delegated entries do not pin versions. If a selected tool has neither,
+the update fails closed and leaves an existing lock unchanged. An existing v2
+lock is never downgraded, and a profiled update without an existing v2 lock
+keeps the v1 path.
 
 ADR-008 (accepted 2026-10-25) adds a catalog layer that supplies recipes by
 name. The lookup backend, CLI flags, and lock v2 recipe digests are implemented.
@@ -86,9 +86,11 @@ resolved identities, so an unknown lock version must be rejected before entries
 are consumed.
 
 Reading a lock never rewrites it. `depengine update` is the only operation
-that promotes a version `1` lock to version `2`, and only a whole-schema run
-with complete immutable coverage does so; native-only schemas may remain on v1.
-An install that rewrites the lock keeps the version it read.
+that promotes a version `1` lock to version `2`; a whole-schema run must cover
+every tool with either an immutable pin or a delegated entry. Delegated entries
+do not pin versions. An install that rewrites the lock keeps the version it read.
+Older v2 readers reject delegated entries; frozen operations fail closed, while
+older non-frozen commands may ignore or regenerate the unreadable lock.
 
 A future lock migration must convert representation without re-resolving
 mutable dependencies. Re-resolution is an update, not a format migration.

@@ -38,6 +38,11 @@ func (ex *Executor) verifyResolvedCandidate(ctx context.Context, tool *config.To
 	displayKind := displayMethodKind(method)
 	observation := ex.observeResolvedCandidate(ctx, tool, method, adapter, resolved, displayKind)
 	desired := projectVerificationIdentity(method, resolved.Identity)
+	if resolved.LockDelegated && resolved.Identity.RequestedVersion == nil {
+		desired.Version = ""
+		desired.Revision = ""
+		desired.Digest = ""
+	}
 	verification := plan.Reconcile(desired, observation)
 	if err := verification.Validate(); err != nil {
 		return plan.VerificationResult{}, plan.Observation{}, fmt.Errorf("%s: invalid verification result: %w", displayKind, err)

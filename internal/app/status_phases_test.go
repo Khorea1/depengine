@@ -156,6 +156,34 @@ func TestReconcileStatusToolsUsesV2ProjectionInsteadOfLegacyPin(t *testing.T) {
 	}
 }
 
+func TestReconcileStatusDelegatedEntryChecksPresenceNotVersion(t *testing.T) {
+	observation := plan.Observation{Presence: plan.PresencePresent, Identity: plan.ObservedIdentity{Package: "example.test/demo", Version: "v9.0.0"}, KnownFields: []plan.IdentityField{plan.FieldPackage, plan.FieldVersion}}
+	tool := &config.Tool{Name: "demo", Methods: []*config.MethodCandidate{{Kind: "go", Config: map[string]any{"pkg": "example.test/demo"}}}}
+	desired, err := exec.CandidatePlanIntent(tool, tool.Methods[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	desired.LockDelegated = true
+	document, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{*desired})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lk, err := lock.NewUniversal(document, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := exec.New()
+	exec.WithAdapters(&phaseTestAdapter{available: true, observation: &observation, version: "v1.0.0"})(ex)
+	exec.WithRunner(&run.FakeRunner{})(ex)
+	exec.WithLockDocument(document)(ex)
+	installed := map[string]state.ToolState{"demo": {Method: "go", MethodKind: "go", Config: map[string]any{"pkg": "example.test/demo"}, DefinitionHash: state.DefinitionHash(tool), DesiredStateHash: state.DesiredStateHash(tool)}}
+	rows := []toolStatus{{Name: "demo", Status: "installed"}}
+	got := reconcileStatusTools(context.Background(), rows, installed, &config.Schema{Tools: map[string]*config.Tool{"demo": tool}}, lk, ex, "unknown")
+	if got[0].Status != "installed" || got[0].Verification == nil || got[0].Verification.State != plan.StateSatisfied {
+		t.Fatalf("status = %+v, want presence satisfied without a version pin", got[0])
+	}
+}
+
 func TestResolveStatusSchemaPath_FlagOverride(t *testing.T) {
 	st := &state.State{SchemaPath: "state.toml"}
 	flag := "flag.toml"

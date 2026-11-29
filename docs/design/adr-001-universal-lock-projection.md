@@ -1,6 +1,7 @@
 # ADR-001: Lockfile as immutable-resolution projection of the resolved plan
 
-- Status: accepted and implemented (2026-09)
+- Status: accepted and implemented (2026-09); amended 2026-11 with delegated
+  entries for methods that cannot expose immutable identity
 - Origin: implementation working notes, condensed into this ADR
 
 ## Context
@@ -23,8 +24,13 @@ The lockfile is the immutable-resolution projection of `ResolvedInstallPlan`:
 - Lock generation is pure: `ProjectLock`/`BuildLockDocument` project over
   already-resolved plans without execution, network access, or mutation.
   Document bytes are invariant to input-plan order.
-- Managers without stable resolution project explicitly as `unavailable`;
-  universal document generation fails instead of emitting partial pins.
+- Managers whose contract cannot expose a stable concrete identity project as
+  `delegated`: the entry records the method, package, requested intent, and
+  declaration identity, and leaves version selection to that method. Delegation
+  is derived from the method capability contract (`CapabilityImmutableLock`),
+  never from a hard-coded method name. A plan that yields neither a pin nor a
+  delegation is `unavailable` and fails document generation instead of emitting
+  partial pins.
 - The projection never stores credentials: URL userinfo and sensitive query
   parameters are stripped, manual serialization is defensively redacted, and
   credential-bearing persisted identity is rejected on read.
@@ -34,17 +40,20 @@ The lockfile is the immutable-resolution projection of `ResolvedInstallPlan`:
 - Persisted lock v2 embeds the validated projection. To generate a v2
   document, `update` resolves selected candidates through the executor's
   read-only `AdapterV2` plan-resolution path. It writes only when every selected
-  plan is immutable and the document covers every non-virtual tool in the
-  current whole-schema install closure. Coverage is checked against that closure
-  rather than inferred from the previous lock version.
+  plan is either immutable or delegated and the document covers every
+  non-virtual tool in the current whole-schema install closure. Coverage is
+  checked against that closure rather than inferred from the previous lock
+  version.
   - A `--profile` run over a v1 lock refreshes that profile's v1 pins instead of
     persisting a partial projection.
-  - A profiled run over v2 may retain immutable entries for omitted tools still
-    in the closure and drops entries for removed tools. It fails without
-    rewriting the lock if a newly added out-of-profile tool has no retained
-    entry.
+  - A profiled run over v2 may retain entries for omitted tools still in the
+    closure and drops entries for removed tools. It fails without rewriting the
+    lock if a newly added out-of-profile tool has no retained entry.
   - `install`, `status`, and `upgrade` use the v2 `LockDocument` as the
     resolved-identity authority. Compatibility pins do not override it.
+    Delegated entries replay their declared method. Status and upgrade do not
+    treat an implicitly resolved version as a lock pin; explicit version
+    requests remain subject to each adapter's observation capabilities.
 - `MethodsHash` and `SourceHash` retain requested method/source identity for
   frozen-intent validation and update drift detection. They do not resolve or
   supply the v2 concrete target; that identity comes from `LockDocument`.
@@ -72,13 +81,19 @@ The lockfile is the immutable-resolution projection of `ResolvedInstallPlan`:
   The separate writer/preservation gate is reached when profiled updates can
   either produce a complete v2 projection or fail and require a whole-schema
   update. Do not extend v1 selector coverage.
+- Readers predating delegated entries reject their stability value even though
+  the outer lock version remains v2. Frozen reads fail closed; older non-frozen
+  commands may ignore or regenerate an unreadable lock. Use a reader that
+  supports delegation rather than downgrading against such a lock.
 
 ## Operational boundary
 
-Adapters that do not expose a concrete identity remain usable without a frozen
-v2 lock, but they cannot produce one: update fails closed instead of persisting
-an incomplete projection. Exact package pins still do not lock transitive
-registry dependency graphs. Git-backed Brew/Scoop sources with explicit URLs
-require a concrete local HEAD revision; frozen replay verifies that revision
-before package installation. Signing-key trust is not inferred or serialized
-unless an adapter supplies an operational trust identity.
+Adapters that do not expose a concrete identity remain usable and produce a
+complete v2 projection through delegated entries; they still cannot claim a
+version pin. Update fails closed only when a plan produces neither an immutable
+pin nor a valid delegation, so an incomplete projection is never persisted.
+Exact package pins still do not lock transitive registry dependency graphs.
+Git-backed Brew/Scoop sources with explicit URLs require a concrete local HEAD
+revision; frozen replay verifies that revision before package installation.
+Signing-key trust is not inferred or serialized unless an adapter supplies an
+operational trust identity.

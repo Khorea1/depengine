@@ -7,12 +7,13 @@ import (
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/lock"
+	"github.com/Khorea1/depengine/internal/platform"
 )
 
 // loadLockfile reads, frozen-validates, and applies legacy v1 pins. V2 locks
 // are decoded by universal-lock consumers and never mutate the schema through
 // their compatibility ToolPin payload.
-func loadLockfile(schemaPath string, s *config.Schema, frozen bool, lg *slog.Logger, override ...string) (*lock.Lock, error) {
+func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platform.Facts, lg *slog.Logger, override ...string) (*lock.Lock, error) {
 	lockPath := lock.Path(schemaPath, override...)
 	lk, err := lock.Load(lockPath)
 	if err != nil {
@@ -34,7 +35,7 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, lg *slog.Log
 		}
 	}
 	if frozen {
-		if err := lock.ValidateFrozen(s, lk); err != nil {
+		if err := lock.ValidateFrozenForHost(s, lk, facts); err != nil {
 			lg.Error("--frozen-lockfile requires an up-to-date supported lock", "error", err)
 			return nil, exitWithCode(2)
 		}

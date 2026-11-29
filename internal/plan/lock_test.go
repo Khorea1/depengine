@@ -1637,3 +1637,125 @@ func TestLockPreservesLocalSignatureIntegrity(t *testing.T) {
 		t.Fatalf("EntryForPlan() signing_key error = %v, want ErrLockMismatch", err)
 	}
 }
+
+func TestDelegatedLockEntryCoversWithoutPinning(t *testing.T) {
+	delegated := plan.New("zsh", "native", true)
+	delegated.Identity.Package = "zsh"
+	delegated.LockDelegated = true
+
+	pinned := plan.New("curl", "http", true)
+	pinned.Identity.Version = "8.0.0"
+	pinned.Artifacts = []plan.Artifact{{
+		URL:      "https://example.test/curl.tar.gz",
+		Checksum: "sha256:" + strings.Repeat("a", 64),
+	}}
+
+	doc, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{delegated, pinned})
+	if err != nil {
+		t.Fatalf("BuildLockDocument() error: %v", err)
+	}
+	if err := doc.VerifyCoverage([]string{"curl", "zsh"}); err != nil {
+		t.Fatalf("VerifyCoverage() error: %v", err)
+	}
+
+	entry, ok := doc.EntryForTool("zsh")
+	if !ok {
+		t.Fatal("delegated tool missing from projection")
+	}
+	if entry.Stability != plan.LockDelegated {
+		t.Fatalf("Stability = %q, want delegated", entry.Stability)
+	}
+	if entry.Reason != "" {
+		t.Fatalf("Reason = %q, want empty", entry.Reason)
+	}
+	if entry.Identity.Package != "zsh" {
+		t.Fatalf("Package = %q, want zsh", entry.Identity.Package)
+	}
+	if entry.Identity.Version != "" || entry.Identity.Revision != "" || entry.Identity.Digest != "" {
+		t.Fatalf("delegated entry carries concrete identity: %+v", entry.Identity)
+	}
+	if err := entry.RequireImmutable(); !errors.Is(err, plan.ErrLockUnavailable) {
+		t.Fatalf("RequireImmutable() = %v, want ErrLockUnavailable", err)
+	}
+	if err := entry.RequirePersistable(); err != nil {
+		t.Fatalf("RequirePersistable() = %v, want nil", err)
+	}
+	for _, field := range []string{"version", "revision", "digest"} {
+		invalid := entry
+		switch field {
+		case "version":
+			invalid.Identity.Version = "1"
+		case "revision":
+			invalid.Identity.Revision = "revision"
+		case "digest":
+			invalid.Identity.Digest = "sha256:" + strings.Repeat("a", 64)
+		}
+		if err := invalid.Validate(); err == nil {
+			t.Fatalf("delegated entry accepted %s pin", field)
+		}
+	}
+
+	encoded, err := plan.EncodeLockDocument(doc)
+	if err != nil {
+		t.Fatalf("EncodeLockDocument() error: %v", err)
+	}
+	decoded, err := plan.DecodeLockDocument(encoded)
+	if err != nil {
+		t.Fatalf("DecodeLockDocument() error: %v", err)
+	}
+	if got, ok := decoded.EntryForTool("zsh"); !ok || got.Stability != plan.LockDelegated {
+		t.Fatalf("decoded delegated entry = %#v, %t", got, ok)
+	}
+
+	intent := plan.New("zsh", "native", true)
+	intent.Identity.Package = "zsh"
+	pinnedPlan, err := doc.PinnedPlanFor(intent)
+	if err != nil {
+		t.Fatalf("PinnedPlanFor() error: %v", err)
+	}
+	if !pinnedPlan.LockDelegated {
+		t.Fatal("PinnedPlanFor() dropped the delegated declaration")
+	}
+	if pinnedPlan.Identity.Version != "" || pinnedPlan.Identity.Digest != "" {
+		t.Fatalf("PinnedPlanFor() injected concrete identity: %+v", pinnedPlan.Identity)
+	}
+
+	// The method keeps ownership of version selection: a resolution that picks
+	// a concrete version still honors the delegated entry.
+	resolved := intent.Clone()
+	resolved.Identity.Version = "5.9"
+	if err := plan.VerifyResolvedPlanAgainstLock(entry, resolved); err != nil {
+		t.Fatalf("VerifyResolvedPlanAgainstLock() rejected a delegated resolution: %v", err)
+	}
+
+	// The declaration itself is still enforced.
+	changed := intent.Clone()
+	changed.Identity.RequestedVersion = &plan.VersionIntent{Mode: plan.VersionExact, Value: "5.9"}
+	if err := plan.VerifyResolvedPlanAgainstLock(entry, changed); !errors.Is(err, plan.ErrLockMismatch) {
+		t.Fatalf("VerifyResolvedPlanAgainstLock() intent change = %v, want ErrLockMismatch", err)
+	}
+	changed = intent.Clone()
+	changed.Identity.Package = "other"
+	if err := plan.VerifyResolvedPlanAgainstLock(entry, changed); !errors.Is(err, plan.ErrLockMismatch) {
+		t.Fatalf("VerifyResolvedPlanAgainstLock() package change = %v, want ErrLockMismatch", err)
+	}
+	if _, err := doc.PinnedPlanFor(changed); !errors.Is(err, plan.ErrLockMismatch) {
+		t.Fatalf("PinnedPlanFor() package change = %v, want ErrLockMismatch", err)
+	}
+}
+
+func TestLockDocumentRejectsDiagnosticUnavailableEntry(t *testing.T) {
+	doc := plan.LockDocument{
+		Version: plan.CurrentLockVersion,
+		Entries: []plan.LockProjection{{
+			Version:   plan.CurrentLockVersion,
+			Tool:      plan.ToolIdentity{Name: "tool"},
+			Candidate: plan.CandidateIdentity{Method: "native"},
+			Stability: plan.LockUnavailable,
+			Reason:    "manager did not expose a stable resolved identity",
+		}},
+	}
+	if err := doc.Validate(); !errors.Is(err, plan.ErrLockUnavailable) {
+		t.Fatalf("Validate() = %v, want ErrLockUnavailable", err)
+	}
+}

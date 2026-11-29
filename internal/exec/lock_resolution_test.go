@@ -155,3 +155,40 @@ func TestResolveLockCandidateProjectsSourceRevisionAndDoesNotMutateRunner(t *tes
 		t.Fatalf("InstallResolved calls = %d, want 0", adapter.installCall)
 	}
 }
+
+// A tool whose every declared method is excluded by its own conditions does not
+// apply to the host at all. Callers omit it from a lock projection instead of
+// aborting, which mirrors how install skips the same tool.
+func TestResolveLockCandidateReportsToolNotApplicable(t *testing.T) {
+	aurOnly := lockCandidate("aur", "aur", "arc")
+	aurOnly.When = &config.Condition{DistroID: []string{"definitely-not-this-distro"}}
+	foreignOS := lockCandidate("cargo", "foreign-os", "arc")
+	foreignOS.When = &config.Condition{OS: []string{"plan9"}}
+
+	ex := newLockCandidateExecutor(&run.FakeRunner{})
+	tool := &config.Tool{Name: "arc", Methods: []*config.MethodCandidate{aurOnly, foreignOS}}
+
+	_, err := ex.ResolveLockCandidate(context.Background(), tool, "")
+	if !errors.Is(err, ErrToolNotApplicable) {
+		t.Fatalf("ResolveLockCandidate() error = %v, want ErrToolNotApplicable", err)
+	}
+}
+
+// An unavailable adapter is a host that is not ready, not a target that cannot
+// install the tool, so it must stay a hard failure.
+func TestResolveLockCandidateKeepsUnavailableAdapterAsFailure(t *testing.T) {
+	excluded := lockCandidate("aur", "aur", "arc")
+	excluded.When = &config.Condition{DistroID: []string{"definitely-not-this-distro"}}
+	missingAdapter := lockCandidate("missing", "missing", "arc")
+
+	ex := newLockCandidateExecutor(&run.FakeRunner{})
+	tool := &config.Tool{Name: "arc", Methods: []*config.MethodCandidate{excluded, missingAdapter}}
+
+	_, err := ex.ResolveLockCandidate(context.Background(), tool, "")
+	if err == nil {
+		t.Fatal("ResolveLockCandidate() succeeded, want an error")
+	}
+	if errors.Is(err, ErrToolNotApplicable) {
+		t.Fatalf("ResolveLockCandidate() error = %v, must not be ErrToolNotApplicable", err)
+	}
+}

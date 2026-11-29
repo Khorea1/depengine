@@ -71,6 +71,12 @@ func (a *GitHubAdapter) RequiresElevation(tool *config.Tool, mc *config.MethodCa
 	return a.http.RequiresElevation(tool, mc)
 }
 
+// MaterializeIntegrity shares the HTTP adapter's sidecar resolution: a GitHub
+// asset selected with a deferred checksum is published the same way.
+func (a *GitHubAdapter) MaterializeIntegrity(ctx context.Context, rn run.Runner, mc *config.MethodCandidate, resolved *plan.ResolvedInstallPlan) error {
+	return a.http.MaterializeIntegrity(ctx, rn, mc, resolved)
+}
+
 // Available mirrors HTTPAdapter: Go's net/http is always available.
 func (a *GitHubAdapter) Available(ctx context.Context, rn run.Runner) bool {
 	return a.http.Available(ctx, rn)
