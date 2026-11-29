@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Remove the unused v1 lock resolver and merge implementation. Existing v1
+  locks remain readable and applicable; the declarative selection policy is
+  unchanged.
 - `install` no longer creates or modifies project lockfiles. Run `update` to
   generate a complete v2 lock; existing v1 pins remain readable. Unlocked
   non-frozen installs delegate mutable selectors when supported and do not

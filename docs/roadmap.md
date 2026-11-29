@@ -641,8 +641,9 @@ Work on the current execution model comes before adding more installer types.
   pre-effect recovery fences; shared immutable pins require explicit `update`.
   Non-frozen installs without v2 refuse implicit replacement. No partial v2
   projection is published.
-- [ ] Remove unused legacy resolver/merge helpers and validate the changed
-  policy install lifecycle on real disposable hosts.
+- [x] Remove unused legacy resolver/merge helpers and transient merge policy.
+  Preserve legacy replay and validation tests with explicit old-lock fixtures.
+- [ ] Validate the changed policy install lifecycle on real disposable hosts.
 - [ ] Retire the v1 reader/application path only after designating an
   incompatible release and completing a documented deprecation window. A
   successful format-v1 freeze review alone is not sufficient. See

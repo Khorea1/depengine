@@ -73,13 +73,6 @@ type Lock struct {
 	// UniversalProjection is the adapter-neutral plan.LockDocument encoded as JSON.
 	// It is present in v2 lockfiles; v1 remains readable for migration.
 	UniversalProjection string `toml:"universal_projection,omitempty"`
-
-	// clearGitRevision/clearContainerDigest are transient merge policy populated
-	// by ResolveLegacyV1 when a previously lockable mutable selector has been removed.
-	// They are never persisted.
-	clearGitRevision     map[string]struct{} `toml:"-" json:"-"`
-	clearContainerDigest map[string]struct{} `toml:"-" json:"-"`
-	clearPackageVersion  map[string]struct{} `toml:"-" json:"-"`
 }
 
 // ToolPin captures resolved values for legacy lock v1 compatibility. If a v2
@@ -444,101 +437,6 @@ func SnapshotIntentMetadata(s *config.Schema) (map[string]string, map[string]str
 		}
 	}
 	return methods, sources, nil
-}
-
-// MergeLegacyV1 folds the pins of an existing lock (typically the lock already on
-// disk) into fresh (typically a lock just produced by ResolveLegacyV1) and returns
-// the result that callers save.
-//
-// Tool pins merge field by field. For a pin key present in both locks, a
-// non-empty field in fresh wins and an empty field in fresh keeps the value
-// from existing. This matters for composite pins: ResolveLegacyV1 may rediscover
-// only one field of an existing identity (lock.ApplyLegacyV1 concretizes release and
-// checksum selectors before execution, and `:auto` checksums are skipped
-// until materialized), so replacing a pin wholesale would silently drop the
-// half it did not re-resolve. Pin keys only present in existing are carried
-// over wholesale — they cover pins ResolveLegacyV1 deliberately skips and tools
-// the fresh resolution did not cover (e.g. filtered out by --profile). Pin
-// keys only present in fresh are kept as resolved.
-//
-// Ownership and nil behavior: when fresh is non-nil, MergeLegacyV1 mutates fresh's
-// Tools map and returns fresh; existing is never modified, and its pin values
-// are copied rather than aliased. When fresh is nil, existing is returned
-// unchanged (nil when both are nil).
-//
-// MethodsHash and SourceHash are intentionally not merged — fresh's maps pass
-// through untouched (or existing's, in the fresh-nil case above). The caller
-// must preserve existing method/source identity rather than bless drift.
-//
-// Only v1 inputs are accepted. The v2 projection is generated exclusively by
-// update; mixing a legacy pin map into a v2 envelope is a caller error.
-func MergeLegacyV1(existing, fresh *Lock) (*Lock, error) {
-	for _, l := range []*Lock{existing, fresh} {
-		if l != nil && (l.Version != 1 || l.UniversalProjection != "") {
-			return nil, fmt.Errorf("lock: legacy merge requires v1 inputs")
-		}
-	}
-	if fresh == nil {
-		return existing, nil
-	}
-	if existing == nil {
-		return fresh, nil
-	}
-	if fresh.Tools == nil {
-		fresh.Tools = make(map[string]ToolPin, len(existing.Tools))
-	}
-	for key, oldPin := range existing.Tools {
-		newPin, ok := fresh.Tools[key]
-		_, clearRevision := fresh.clearGitRevision[key]
-		_, clearContainer := fresh.clearContainerDigest[key]
-		_, clearPackage := fresh.clearPackageVersion[key]
-		if !ok && !clearRevision && !clearContainer && !clearPackage {
-			fresh.Tools[key] = oldPin
-			continue
-		}
-		if newPin.Latest == "" {
-			newPin.Latest = oldPin.Latest
-		}
-		if newPin.Checksum == "" {
-			newPin.Checksum = oldPin.Checksum
-		}
-		if !clearRevision {
-			if newPin.Revision == "" {
-				newPin.Revision = oldPin.Revision
-			}
-			if newPin.Selector == "" {
-				newPin.Selector = oldPin.Selector
-			}
-		}
-		if !clearContainer {
-			if newPin.ContainerTag == "" {
-				newPin.ContainerTag = oldPin.ContainerTag
-			}
-			if newPin.ContainerDigest == "" {
-				newPin.ContainerDigest = oldPin.ContainerDigest
-			}
-		}
-		if !clearPackage {
-			if newPin.PackageVersion == "" {
-				newPin.PackageVersion = oldPin.PackageVersion
-			}
-			if newPin.PackageSelector == "" {
-				newPin.PackageSelector = oldPin.PackageSelector
-			}
-		}
-		if toolPinEmpty(newPin) {
-			delete(fresh.Tools, key)
-		} else {
-			fresh.Tools[key] = newPin
-		}
-	}
-
-	// Install never changes existing recipe identity. A full update supplies
-	// a fresh digest map through the v2 projection.
-	if len(existing.RecipeDigest) > 0 && len(fresh.RecipeDigest) == 0 {
-		fresh.RecipeDigest = cloneStringMap(existing.RecipeDigest)
-	}
-	return fresh, nil
 }
 
 // ValidateFrozen dispatches frozen validation by lock envelope version.

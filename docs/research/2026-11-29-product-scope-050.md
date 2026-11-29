@@ -135,3 +135,18 @@ yet scheduled. The old v1 resolver/merge helpers have no CLI callers.
 Disposable command-double tests validate the policy path, not upstream manager
 integrity or the real Mint stress matrix. Do not claim full reproducibility of
 unlocked installs or expand support on this basis.
+
+
+## Fourth delivery: remove obsolete v1 resolution and merge
+
+The unused eager resolver, merge helper and associated transient fields have
+been removed. V1 is a read/application compatibility boundary; tests use
+explicit historical pins and verify the existing hash encodings. The v2
+resolver and policy executor remain unchanged. The declarative engine
+(including native package overrides, method preferences, conditions and safe
+fallback) remains the product boundary: mise/Aqua is a preferred delegate
+for portable tools and runtimes, not a replacement for native-manager policy.
+
+The reader retirement still requires a designated incompatible release and
+a documented deprecation window. Real disposable-host validation remains
+open.

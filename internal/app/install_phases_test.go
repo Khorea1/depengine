@@ -217,10 +217,11 @@ func TestResolveInstallLockFrozenAcceptsSelectedSubsetLock(t *testing.T) {
 		},
 	}}
 	selected := &config.Schema{Tools: filterTools(full.Tools, "selected", "", "")}
-	lk, err := lock.ResolveLegacyV1(context.Background(), selected, nil)
+	methods, sources, err := lock.SnapshotIntentMetadata(selected)
 	if err != nil {
 		t.Fatal(err)
 	}
+	lk := &lock.Lock{Version: 1, MethodsHash: methods, SourceHash: sources}
 	if err := lock.Save(lock.DefaultPath(schemaPath), lk); err != nil {
 		t.Fatal(err)
 	}

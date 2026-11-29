@@ -234,20 +234,3 @@ func TestSnapshotRecipeDigests(t *testing.T) {
 		t.Fatal("SnapshotRecipeDigests accepted a malformed digest")
 	}
 }
-
-func TestMergeLegacyV1PreservesRecipeDigest(t *testing.T) {
-	digest := "sha256:" + strings.Repeat("a", 64)
-	existing := &Lock{Version: 1, Tools: map[string]ToolPin{}}
-	if err := existing.SetRecipeDigests(map[string]string{"tool": digest}); err != nil {
-		t.Fatal(err)
-	}
-	fresh := &Lock{Version: 1, Tools: map[string]ToolPin{}}
-
-	merged := mustMergeLegacyV1(t, existing, fresh)
-	if merged.Version != 1 {
-		t.Fatalf("merged version = %d, want 1", merged.Version)
-	}
-	if merged.RecipeDigest["tool"] != digest {
-		t.Fatalf("merged recipe digest = %q, want %q", merged.RecipeDigest["tool"], digest)
-	}
-}
