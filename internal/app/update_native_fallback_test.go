@@ -35,7 +35,8 @@ func TestRunUpdateWritesDelegatedEntryForNativeOnlySchema(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	t.Setenv("FAKE_PACMAN_INSTALLED", filepath.Join(dir, "installed"))
-	t.Setenv("FAKE_PACMAN_LOG", filepath.Join(dir, "mutations"))
+	mutationLog := filepath.Join(dir, "mutations")
+	t.Setenv("FAKE_PACMAN_LOG", mutationLog)
 
 	binDir := filepath.Join(dir, "bin")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
@@ -145,7 +146,7 @@ pkg = "zsh"
 	if err := runFrozenInstall(); err == nil {
 		t.Fatal("real frozen install accepted a changed delegated package")
 	}
-	if _, err := os.Stat(os.Getenv("FAKE_PACMAN_LOG")); !os.IsNotExist(err) {
+	if _, err := os.Stat(mutationLog); !os.IsNotExist(err) {
 		t.Fatalf("changed package ran an install: %v", err)
 	}
 	if err := os.WriteFile(schemaPath, []byte("schema_version = 1\n[tools.zsh]\nmethod_only = [\"native\"]\n[tools.zsh.native]\npkg = \"zsh\"\n"), 0o600); err != nil {
@@ -154,7 +155,7 @@ pkg = "zsh"
 	if err := runFrozenInstall(); err != nil {
 		t.Fatalf("real frozen delegated install: %v", err)
 	}
-	mutations, err := os.ReadFile(os.Getenv("FAKE_PACMAN_LOG"))
+	mutations, err := os.ReadFile(mutationLog) //nolint:gosec // path is inside t.TempDir
 	if err != nil || string(mutations) != "-S --noconfirm --needed zsh\n" {
 		t.Fatalf("install mutations = %q, error = %v", mutations, err)
 	}
