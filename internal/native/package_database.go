@@ -41,8 +41,9 @@ func managerDatabase(name, clan string) string {
 // named native database; callers must not infer sharing from the kind name.
 func packageDatabase(kind, clan string) string {
 	switch kind {
-	case "aur":
-		// AUR helpers install into pacman's database wherever they run.
+	case "aur", "paru", "yay":
+		// AUR helpers, including the named aliases, install into pacman's
+		// database wherever they run.
 		return "pacman"
 	case "deb":
 		// The dedicated method installs the archive through dpkg.
@@ -72,8 +73,8 @@ func packageDatabase(kind, clan string) string {
 // database, sorted for deterministic diagnostics: the native method, the
 // dedicated aur/deb methods, and every explicit manager kind or alias.
 func databaseKindNames() []string {
-	seen := map[string]bool{"native": true, "aur": true, "deb": true, "pacstall": true}
-	kinds := []string{"aur", "deb", "native", "pacstall"}
+	seen := map[string]bool{"native": true, "aur": true, "paru": true, "yay": true, "deb": true, "pacstall": true}
+	kinds := []string{"aur", "paru", "yay", "deb", "native", "pacstall"}
 	for name := range nativeManagerNames {
 		if seen[name] {
 			continue

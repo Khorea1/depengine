@@ -205,6 +205,22 @@ func TestArtifactSpecializedContractsDoNotExposeOverriddenPlacementFields(t *tes
 	}
 }
 
+// An alias that resolves to a different physical database would bypass both
+// cross-root conflict detection and manager serialization, so every alias must
+// name the same database as its base kind on every host clan.
+func TestContractAliasesShareTheirBasePackageDatabase(t *testing.T) {
+	for _, contract := range methodkind.Contracts {
+		for _, alias := range contract.Aliases {
+			for _, clan := range []string{"arch", "debian", "fedora", "windows", "macos", "freebsd", "unknown"} {
+				want := native.PackageDatabase(contract.Kind, clan)
+				if got := native.PackageDatabase(alias, clan); got != want {
+					t.Errorf("PackageDatabase(%q, %q) = %q, want %q (alias of %q)", alias, clan, got, want, contract.Kind)
+				}
+			}
+		}
+	}
+}
+
 func TestEveryContractFieldDeclaresSemanticEffects(t *testing.T) {
 	for _, contract := range methodkind.Contracts {
 		for name, field := range contract.Fields {
