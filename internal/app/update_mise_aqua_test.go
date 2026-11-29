@@ -132,3 +132,94 @@ asdf = { pkg = "owner/demo", backend = "aqua", version = "1.2.3" }
 		t.Fatalf("expected one install and one remove: %s", trace)
 	}
 }
+
+// An explicit mise backend must not be selected merely because asdf is on
+// PATH. Both unlocked install and lock generation must retain the native
+// fallback, including its package override, without touching asdf.
+func TestMiseAquaUnavailableFallsBackToNative(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX command doubles")
+	}
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"} {
+		t.Setenv(key, filepath.Join(home, key))
+	}
+	bin := filepath.Join(home, "bin")
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Deliberately exclude the host PATH, even when the host has mise.
+	t.Setenv("PATH", bin)
+	installed := filepath.Join(home, "installed")
+	calls := filepath.Join(home, "calls")
+	t.Setenv("TEST_INSTALLED", installed)
+	t.Setenv("TEST_CALLS", calls)
+	writeExecutableFixture(t, filepath.Join(bin, "asdf"), `#!/bin/sh
+printf 'asdf %s\n' "$*" >> "$TEST_CALLS"
+exit 97
+`)
+	writeExecutableFixture(t, filepath.Join(bin, "pacman"), `#!/bin/sh
+case "$1" in
+  -Si) [ "$2" = git-delta ] ;;
+  -Qi) [ "$2" = git-delta ] && [ -f "$TEST_INSTALLED" ] ;;
+  -S)
+    [ "$*" = '-S --noconfirm --needed git-delta' ] || exit 98
+    printf 'install %s\n' "$*" >> "$TEST_CALLS"
+    : > "$TEST_INSTALLED" ;;
+  *) exit 99 ;;
+esac
+`)
+	writeExecutableFixture(t, filepath.Join(bin, "sudo"), `#!/bin/sh
+case "$1" in -v) exit 0 ;; -n) shift ;; esac
+[ "$1" = pacman ] || exit 91
+exec "$@"
+`)
+	detector := filepath.Join(bin, "detect")
+	writeExecutableFixture(t, detector, `#!/bin/sh
+printf '%s\n' '{"target_arch":"x86_64","distro_id":"arch","distro_name":"Arch Linux","distro_version":"2026.09","distro_id_like":"","target_family":"unix","detection_method":"os-release","confidence":"high","is_wsl":false,"is_container":false,"is_android":false}'
+`)
+	t.Setenv("DEPENGINE_DETECT_SCRIPT", detector)
+	schemaPath := writeUpdateTestSchema(t, t.TempDir(), `schema_version = 1
+[tools.delta]
+method_only = ["asdf", "native"]
+asdf = { pkg = "dandavison/delta", backend = "aqua", version = "0.18.2" }
+native = { pkg = "delta", pkg_overrides = { pacman = "git-delta" } }
+`)
+	cmd := newInstallCmd()
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	cmd.SetArgs([]string{"--schema", schemaPath, "--no-catalog", "--no-manifest", "--quiet"})
+	if err := cmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("unlocked fallback install: %v", err)
+	}
+	lockPath := lock.DefaultPath(schemaPath)
+	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
+		t.Fatalf("unlocked install wrote a lock: %v", err)
+	}
+	runTestUpdate(t, schemaPath, "")
+	lk, err := lock.Load(lockPath)
+	if err != nil || lk == nil {
+		t.Fatalf("load fallback lock: %v", err)
+	}
+	document, err := lk.ProjectionDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := document.EntryForTool("delta")
+	if !ok || entry.Candidate.Method != "native" || entry.Identity.Package != "git-delta" || entry.Stability != plan.LockDelegated {
+		t.Fatalf("native fallback lock = %+v", entry)
+	}
+	if err := installFrozen(t, schemaPath); err != nil {
+		t.Fatalf("frozen native fallback: %v", err)
+	}
+	trace, err := os.ReadFile(calls) // #nosec G304 -- test-owned trace.
+	if err != nil || string(trace) != "install -S --noconfirm --needed git-delta\n" {
+		t.Fatalf("fallback calls = %q, %v", trace, err)
+	}
+	st, err := state.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tracked := st.Tools["delta"]; tracked.MethodKind != "native" {
+		t.Fatalf("tracked fallback = %+v", tracked)
+	}
+}

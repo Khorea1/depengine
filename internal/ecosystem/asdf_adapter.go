@@ -101,12 +101,8 @@ func isSupportedMiseBackend(backend string) bool {
 }
 
 func isMiseBackendPackage(pkg string) bool {
-	for _, backend := range []string{"aqua", "cargo", "github", "go", "npm", "pipx"} {
-		if strings.HasPrefix(pkg, backend+":") {
-			return true
-		}
-	}
-	return false
+	backend, _, found := strings.Cut(pkg, ":")
+	return found && isSupportedMiseBackend(backend)
 }
 
 func installAsdf(ctx context.Context, rn run.Runner, pkg, version string) error {
@@ -295,7 +291,7 @@ func asdfOrMiseInstalledVersions(ctx context.Context, rn run.Runner, pkg, desire
 	return asdfBackendObservation{}, found, nil
 }
 
-func (a *AsdfAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool *config.Tool, mc *config.MethodCandidate, intent *plan.ResolvedInstallPlan) (*plan.ResolvedInstallPlan, error) {
+func (a *AsdfAdapter) ResolvePlan(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate, intent *plan.ResolvedInstallPlan) (*plan.ResolvedInstallPlan, error) {
 	if intent == nil {
 		return nil, errors.New("asdf: nil plan intent")
 	}
@@ -318,6 +314,12 @@ func (a *AsdfAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool *config.
 			return nil, fmt.Errorf("asdf: resolved source %q conflicts with mise backend %q", resolved.Identity.Source, backend)
 		}
 		resolved.Identity.Source = backend
+	}
+	// Available is adapter-wide: asdf alone is sufficient for a plain plugin,
+	// but not for a mise backend. Reject the reached candidate before source
+	// preparation, hooks or installation can start, allowing safe fallback.
+	if isMiseBackendPackage(misePackage(resolved.Identity.Source, resolved.Identity.Package)) && !run.LookPath(ctx, rn, "mise") {
+		return nil, errors.New("asdf: mise is required for the configured backend")
 	}
 	return &resolved, nil
 }

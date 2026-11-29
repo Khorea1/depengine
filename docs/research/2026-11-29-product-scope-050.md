@@ -150,3 +150,64 @@ for portable tools and runtimes, not a replacement for native-manager policy.
 The reader retirement still requires a designated incompatible release and
 a documented deprecation window. Real disposable-host validation remains
 open.
+
+## Fifth delivery: qualify the delegated distribution path
+
+An explicit mise backend requires the mise executable, even when asdf is
+available for ordinary plugins. Reject an unavailable backend during plan
+resolution, before effects, so policy can reach a native alternative. A CLI
+regression covers unlocked install, v2 update and frozen replay through pacman
+with a package override, without invoking asdf or publishing a lock during
+install. Aqua scaffolding accepts `aqua:owner/repo/tool` as well as the existing
+`aqua:owner/repo` form, preserving the canonical subtool identifier.
+
+Do not replace the three remaining direct distribution recipes by inference:
+
+- kubectl: the [Aqua registry entry](https://github.com/aquaproj/aqua-registry/tree/main/pkgs/kubernetes/kubernetes/kubectl)
+  describes the raw release binary and upstream verification. This is the first
+  candidate for a parity trial; the current recipe pins literal SHA-256 values.
+- Go: the [mise Go core backend](https://mise.jdx.dev/lang/go.html) supports
+  publisher checksum verification. It is distinct from the `go:` backend for
+  installing Go CLI tools, and plain asdf declarations may select asdf first.
+- Neovim: the [Aqua registry entry](https://github.com/aquaproj/aqua-registry/tree/main/pkgs/neovim/neovim)
+  includes release archives, but the current direct recipe also implements an
+  AppImage and desktop integration contract. Checksum coverage varies by version.
+
+Mise verification depends on registry metadata, manager version and settings.
+The existing versioned delegation is not a pin of the registry or artifact
+bytes (see [mise lock](https://mise.jdx.dev/cli/lock.html)). A parity trial must
+not be presented as proving that stronger contract. Preserve the shipped recipes
+until the owner accepts the changed reproducibility and activation boundaries.
+
+### Disposable kubectl pilot (pending real execution)
+
+Use an isolated Linux amd64 host with no existing tool installation or project
+state, a recorded mise version, default verification enabled, and an explicit
+schema outside any mise configuration tree:
+
+```toml
+schema_version = 1
+[tools.kubectl]
+method_only = ["asdf"]
+asdf = { pkg = "kubernetes/kubernetes/kubectl", backend = "aqua", version = "1.37.2" }
+```
+
+1. Run `depengine update --schema schema.toml --no-manifest`. Inspect the
+   selected package, source and version in the v2 lock; save a copy of the lock.
+2. Run `depengine install --schema schema.toml --no-manifest --no-catalog --frozen-lockfile`
+   twice. Check the tracked state and `mise ls aqua:kubernetes/kubernetes/kubectl --installed --json`.
+3. Locate the binary with `mise which kubectl --tool aqua:kubernetes/kubernetes/kubectl@1.37.2`.
+   Compare its SHA-256 with the Linux amd64 literal in `recipes/kubectl.toml`,
+   run the binary directly with `version --client`, and record verification
+   diagnostics and the effective registry identity. A mismatch or an
+   unavailable release is a failed trial, not a reason to disable verification.
+4. Run `depengine remove kubectl --schema schema.toml`. Verify the installed
+   version is absent, state is released, the project lock is unchanged and no
+   global activation configuration was written. Do not use a probe that may
+   automatically install a missing version.
+5. Repeat for other supported direct-recipe platforms before proposing a
+   catalog migration. Test the pre-effect failure and indeterminate-effect
+   barriers; never permit fallback after an uncertain mutation.
+
+The command-double tests do not establish upstream integrity or platform parity.
+No direct distribution backend or recipe is removed in this delivery.

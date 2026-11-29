@@ -74,6 +74,10 @@ func TestCatalogNewRejectsBadIdentifiersAndUnsafeVersion(t *testing.T) {
 		{"CON", "aqua:owner/repo", "v1.2.3"},
 		{"tool", "github:owner/repo", "v1.2.3"},
 		{"tool", "aqua:owner/../repo", "v1.2.3"},
+		{"tool", "aqua:owner/repo/..", "v1.2.3"},
+		{"tool", "aqua:owner/repo//tool", "v1.2.3"},
+		{"tool", "aqua:owner/repo/tool/extra", "v1.2.3"},
+		{"tool", "aqua:owner/repo/tool@latest", "v1.2.3"},
 		{"tool", "aqua:owner/repo;touch /tmp/pwned", "v1.2.3"},
 		{"tool", "aqua:owner/repo", "latest"},
 		{"tool", "aqua:owner/repo", "stable"},
@@ -150,5 +154,31 @@ func TestCatalogNewDoesNotOverwriteSymlink(t *testing.T) {
 	got, _ := os.ReadFile(victim) //nolint:gosec // G304: victim is created inside this test's t.TempDir().
 	if string(got) != "untouched" {
 		t.Fatalf("symlink target modified: %q", got)
+	}
+}
+
+func TestCatalogNewAquaSubtool(t *testing.T) {
+	const source = "aqua:kubernetes/kubernetes/kubectl"
+	const version = "1.37.2"
+	out, stderr, err := executeCatalogNew(t, "kubectl", "--from", source, "--version", version)
+	if err != nil || stderr != "" {
+		t.Fatalf("scaffold: %v, %s", err, stderr)
+	}
+	parsed, err := config.ParseRecipeBytes("kubectl.toml", []byte(out), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	method := parsed.Tools["kubectl"].Methods[0]
+	if method.Kind != "asdf" || method.Config["pkg"] != "kubernetes/kubernetes/kubectl" || method.Config["backend"] != "aqua" || method.Config["version"] != version {
+		t.Fatalf("scaffold changed subtool identity: %+v", method)
+	}
+	preview, err := inspectImportRecipe("kubectl.toml", "kubectl", parsed.Tools["kubectl"], []byte(out))
+	if err != nil || len(preview.Candidates) != 1 || !strings.Contains(strings.Join(preview.Candidates[0].Origins, " "), source) {
+		t.Fatalf("subtool origin not auditable: %+v, %v", preview, err)
+	}
+	runner := &run.FakeRunner{Stdout: version + "\n"}
+	got, err := aquaLatestVersion(context.Background(), runner, source)
+	if err != nil || got != version || len(runner.Calls) != 1 || runner.Calls[0].Name != "mise" || strings.Join(runner.Calls[0].Args, " ") != "latest "+source {
+		t.Fatalf("subtool lookup = %q, %v; calls = %+v", got, err, runner.Calls)
 	}
 }

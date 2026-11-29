@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Reject explicit mise backend candidates during resolution when mise is absent,
+  even if asdf is installed, preserving safe fallback to other methods.
+- Accept canonical Aqua subtool IDs (`aqua:owner/repo/tool`) in `catalog new`.
 - Remove the unused v1 lock resolver and merge implementation. Existing v1
   locks remain readable and applicable; the declarative selection policy is
   unchanged.

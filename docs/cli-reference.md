@@ -151,7 +151,7 @@ Examples:
 
 | Flag | Scope | Default | Description |
 |---|---|---|---|
-| `--from <string>` | local | `` | Aqua registry package: aqua:owner/repo |
+| `--from <string>` | local | `` | Aqua registry package: aqua:owner/repo[/tool] |
 | `-h, --help` | local | `false` | help for new |
 | `--latest` | local | `false` | query mise latest and record the resulting concrete version |
 | `--output <string>` | local | `` | new <name>.toml path; never overwrite an existing file |

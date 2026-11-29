@@ -17,7 +17,8 @@ import (
 // A narrow identifier grammar is intentional: this is an Aqua registry package
 // reference, not a URL, shell fragment, or a general mise backend spec. Broader
 // registry syntax needs a separately reviewed contract, not interpolation.
-var aquaPackageID = regexp.MustCompile(`^aqua:([A-Za-z0-9][A-Za-z0-9._-]*)/([A-Za-z0-9][A-Za-z0-9._-]*)$`)
+// Aqua can name a specific binary in a multi-tool repository (e.g. kubectl).
+var aquaPackageID = regexp.MustCompile(`^aqua:([A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*){1,2})$`)
 var aquaConcreteVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}$`)
 
 func newCatalogNewCmd() *cobra.Command {
@@ -68,7 +69,7 @@ func newCatalogNewCmd() *cobra.Command {
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&source, "from", "", "Aqua registry package: aqua:owner/repo")
+	cmd.Flags().StringVar(&source, "from", "", "Aqua registry package: aqua:owner/repo[/tool]")
 	cmd.Flags().StringVar(&version, "version", "", "exact publisher version to record in the recipe")
 	cmd.Flags().BoolVar(&latest, "latest", false, "query mise latest and record the resulting concrete version")
 	cmd.Flags().StringVar(&output, "output", "", "new <name>.toml path; never overwrite an existing file")
@@ -121,10 +122,10 @@ version = %q
 // both before subprocess lookup and before writing TOML.
 func parseAquaSource(source string) (string, error) {
 	matches := aquaPackageID.FindStringSubmatch(source)
-	if matches == nil || matches[1] == "." || matches[1] == ".." || matches[2] == "." || matches[2] == ".." {
-		return "", fmt.Errorf("invalid --from %q: expected aqua:owner/repo", source)
+	if matches == nil {
+		return "", fmt.Errorf("invalid --from %q: expected aqua:owner/repo[/tool]", source)
 	}
-	return matches[1] + "/" + matches[2], nil
+	return matches[1], nil
 }
 
 func isConcreteAquaVersion(version string) bool {
