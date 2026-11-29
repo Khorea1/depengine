@@ -67,15 +67,6 @@ func (tc *TestCapture) AssertNotContains(t *testing.T, substr string) {
 	}
 }
 
-// AssertLineCount fails if the number of non-empty log lines != want.
-func (tc *TestCapture) AssertLineCount(t *testing.T, want int) {
-	t.Helper()
-	got := len(tc.Lines())
-	if got != want {
-		t.Fatalf("expected %d log lines, got %d.\nFull output:\n%s", want, got, tc.buf.String())
-	}
-}
-
 // Reset clears the captured output. Useful when reusing a TestCapture
 // across multiple sub-tests.
 func (tc *TestCapture) Reset() {

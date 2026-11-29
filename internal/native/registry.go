@@ -511,20 +511,6 @@ func KnownClans() []string {
 	return out
 }
 
-// AllClans returns every clan name — including clans that may not have a
-// functioning native manager (like "windows" with winget, or purely historical
-// entries) — so that when-clause validation can check against the complete set
-// of possible distro_family values rather than only the subset that has a
-// working adapter today.
-func AllClans() []string {
-	out := make([]string, 0, len(clanToManagerKey))
-	for clan := range clanToManagerKey {
-		out = append(out, clan)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // nativeManagerNames holds globally addressable manager names and curated
 // binary aliases, precomputed so method-kind lookups do not rescan the registry.
 var nativeManagerNames = buildNativeManagerNames()

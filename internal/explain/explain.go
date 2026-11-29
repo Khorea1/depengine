@@ -78,14 +78,6 @@ func (c *Catalog) Lookup(term string) []Entry {
 	return append([]Entry(nil), c.byTerm[strings.ToLower(term)]...)
 }
 
-// Terms returns every known term, sorted.
-func (c *Catalog) Terms() []string {
-	if c == nil {
-		return nil
-	}
-	return append([]string(nil), c.terms...)
-}
-
 // Suggest returns up to three known terms close to an unknown query.
 func (c *Catalog) Suggest(term string) []string {
 	if c == nil {

@@ -46,10 +46,7 @@ func (f *FakeRunner) OpenStdoutPipe(ctx context.Context, name string, args ...st
 	}
 	stdout := append([]byte(nil), result.Stdout...)
 	result.Stdout = nil
-	return &StdoutPipe{
-		Reader: io.NopCloser(bytes.NewReader(stdout)),
-		wait:   func() Result { return result },
-	}, nil
+	return NewStdoutPipe(io.NopCloser(bytes.NewReader(stdout)), func() Result { return result }, nil), nil
 }
 
 // RunWithEnv models per-child execution. FakeRunner does not retain secret

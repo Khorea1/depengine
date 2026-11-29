@@ -130,16 +130,12 @@ func ParseManifest(path string, m map[string]string) (*Schema, error) {
 	return parseDocument(path, m, "packages", "schema_version", false)
 }
 
-// ParseRecipe loads and normalizes a single-recipe catalog file. A recipe uses
-// the manifest grammar (one entry under [packages]) with recipe_version instead
-// of schema_version, and must contain exactly one package. The package name is
-// validated against the file name by Catalog.Lookup.
-func ParseRecipe(path string, m map[string]string) (*Schema, error) {
-	return parseDocument(path, m, "packages", "recipe_version", true)
-}
-
-// ParseRecipeBytes is ParseRecipe over already-read bytes, used by catalog
-// lookup so the file is read once for both parsing and content identity.
+// ParseRecipeBytes loads and normalizes a single-recipe catalog file from
+// already-read bytes, used by catalog lookup so the file is read once for both
+// parsing and content identity. A recipe uses the manifest grammar (one entry
+// under [packages]) with recipe_version instead of schema_version, and must
+// contain exactly one package. The package name is validated against the file
+// name by Catalog.Lookup.
 func ParseRecipeBytes(path string, raw []byte, m map[string]string) (*Schema, error) {
 	return parseDocumentBytes(path, raw, m, "packages", "recipe_version", true)
 }
