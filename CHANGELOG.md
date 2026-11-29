@@ -22,7 +22,9 @@
   apt/dpkg and now takes the same dpkg slot instead of running unlocked.
   Explicit manager kinds (`apt`, `pacman`, `dnf`, `winget`, ...) derive the
   slot from their physical database too; previously only `native` was
-  serialized, so two `apt` candidates could run concurrently.
+  serialized, so two `apt` candidates could run concurrently. AUR helper
+  aliases (`paru`, `yay`) also count as pacman in cross-root checks, so a
+  record written through an alias conflicts with a native pacman record.
 - `undo` now releases only records the snapshot's schema owns. When another
   schema added a tool after the snapshot and the original schema wrote state
   last, the last-writer `SchemaPath` matched and `undo` could remove the other
