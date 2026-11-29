@@ -177,10 +177,9 @@ func TestHTTPAdapterV2ObserveAgreesWithCheck(t *testing.T) {
 	}
 }
 
-// TestHTTPAdapterV2ObserveStaleLauncherIsAbsent covers the entrypoints
-// strategy's negative launcher leg: payload file exists but the launcher is
-// missing, so Check is false and Observe must agree.
-func TestHTTPAdapterV2ObserveStaleLauncherIsAbsent(t *testing.T) {
+// TestHTTPAdapterV2ObserveStaleLauncherIsBroken distinguishes a partially
+// installed archive from an absent payload.
+func TestHTTPAdapterV2ObserveStaleLauncherIsBroken(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX launcher assertion")
 	}
@@ -213,8 +212,8 @@ func TestHTTPAdapterV2ObserveStaleLauncherIsAbsent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Observe() error = %v", err)
 	}
-	if observation.Presence != plan.PresenceAbsent {
-		t.Fatalf("Observe() presence = %q, want absent", observation.Presence)
+	if observation.Presence != plan.PresenceBroken {
+		t.Fatalf("Observe() presence = %q, want broken", observation.Presence)
 	}
 }
 

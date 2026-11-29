@@ -10,6 +10,7 @@ import (
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
+	"github.com/Khorea1/depengine/internal/exectest"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/run"
 )
@@ -18,6 +19,7 @@ func TestScopedArtifactVerificationUsesEffectivePlacement(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX launcher fixture")
 	}
+	exectest.SetHome(t, t.TempDir())
 	for _, kind := range []string{"http", "github"} {
 		for _, scope := range []string{"user", "system"} {
 			for _, archive := range []bool{false, true} {

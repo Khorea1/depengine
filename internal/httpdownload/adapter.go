@@ -307,6 +307,14 @@ func (a *HTTPAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.T
 	if err := a.rejectUntrackedDebLifecycle(mc, nil, ""); err != nil {
 		return plan.Observation{}, err
 	}
+	var placement plan.ScopePlacement
+	if scopeConfigured(mc) {
+		var err error
+		placement, err = ArtifactPlacement(tool, mc, "/usr/local/bin", "")
+		if err != nil {
+			return plan.Observation{}, err
+		}
+	}
 	if len(entrypoints(mc)) > 0 {
 		payload := archiveTarget(tool, mc)
 		info, err := os.Lstat(payload)
@@ -344,10 +352,6 @@ func (a *HTTPAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.T
 		return plan.Observation{Presence: plan.PresenceAbsent}, nil
 	}
 	if len(entrypoints(mc)) == 0 && scopeConfigured(mc) {
-		placement, err := ArtifactPlacement(tool, mc, "/usr/local/bin", "")
-		if err != nil {
-			return plan.Observation{}, err
-		}
 		name, _ := mc.Config["binary"].(string)
 		if name == "" {
 			name = tool.Name
