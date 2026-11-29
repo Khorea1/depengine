@@ -5,8 +5,9 @@ cross-state registry compared the declared method kind, so a package recorded
 as `aur` was invisible to a `native` pacman operation on the same host and the
 reverse; the same held for the dedicated `deb` method against a dpkg-based
 native manager. The registry now compares declared kinds that mutate one
-physical database (`internal/native.PackageDatabaseKinds`), used by install,
-upgrade, native batch, `why`, `remove` and `undo`. A kind whose database cannot
+physical database (`internal/native.PackageDatabaseKinds`), including explicit
+manager kinds such as `pacman`, `apt` and `winget`, used by install, upgrade,
+native batch, `why`, `remove` and `undo`. A kind whose database cannot
 be named keeps its own namespace, and different databases remain unknown
 overlap, never proven isolation. Per-user/per-config-home scope, cross-kind
 language managers and the ADR-010 claim ledger stay open.
