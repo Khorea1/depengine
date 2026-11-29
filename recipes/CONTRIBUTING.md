@@ -6,6 +6,13 @@ community Git repositories; a community registry is not required. Publishers
 maintain their own Git history and review process. depengine does not assign
 publisher identities or certify third-party catalogs.
 
+The [scope decision](../docs/research/2026-11-29-product-scope-050.md) freezes
+expansion of the official catalog. Maintain the existing recipes; new recipes
+and new download matrices require an explicit scope review. Prefer existing
+manager metadata, and review trust, version, observation and removal contracts
+before converting any existing method. Independent catalogs are not restricted
+by this project maintenance decision.
+
 ## Create and maintain
 
 1. Start from an existing recipe of the same method family (for example

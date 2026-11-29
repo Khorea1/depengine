@@ -145,13 +145,10 @@ func TestInstallNextStepHint(t *testing.T) {
 }
 
 func TestUpdateNextStepHint(t *testing.T) {
-	if hint := updateNextStepHint(false, &lock.Lock{Version: lock.CurrentVersion}); !strings.Contains(hint, "--frozen-lockfile") {
+	if hint := updateNextStepHint(false); !strings.Contains(hint, "--frozen-lockfile") {
 		t.Fatalf("v2 hint = %q, want --frozen-lockfile", hint)
 	}
-	if hint := updateNextStepHint(false, &lock.Lock{Version: 1}); strings.Contains(hint, "--frozen-lockfile") {
-		t.Fatalf("v1 hint = %q, must not suggest --frozen-lockfile", hint)
-	}
-	if hint := updateNextStepHint(true, &lock.Lock{Version: lock.CurrentVersion}); hint != "" {
+	if hint := updateNextStepHint(true); hint != "" {
 		t.Fatalf("dry-run hint = %q, want none", hint)
 	}
 }
@@ -161,11 +158,11 @@ func TestUpdateReportDistinguishesDelegatedEntries(t *testing.T) {
 		{Tool: plan.ToolIdentity{Name: "pinned"}, Stability: plan.LockImmutable, Identity: plan.LockIdentity{Version: "1"}},
 		{Tool: plan.ToolIdentity{Name: "delegated"}, Stability: plan.LockDelegated, Identity: plan.LockIdentity{Package: "pkg", Version: "2"}},
 	}}
-	report := buildUpdateMachineReport("depengine.lock", &lock.Lock{Version: lock.CurrentVersion}, document, false, nil)
+	report := buildUpdateMachineReport("depengine.lock", *document, false, nil)
 	if report.Pinned != 1 || len(report.Tools) != 2 || !strings.Contains(report.Tools[1].Pin, "unpinned") {
 		t.Fatalf("report = %+v", report)
 	}
-	if hint := updateNextStepHint(false, &lock.Lock{Version: lock.CurrentVersion}); !strings.Contains(hint, "do not pin") {
+	if hint := updateNextStepHint(false); !strings.Contains(hint, "do not pin") {
 		t.Fatalf("hint = %q", hint)
 	}
 }

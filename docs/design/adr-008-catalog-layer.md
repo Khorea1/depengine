@@ -18,7 +18,8 @@ decision accepts it or marks it deferred in the status table.
   filtering.
 - Catalog entries are declarative only and cannot carry typed credentials.
 - Lock v2 pins a canonical digest of each recipe used.
-- A catalog-sourced tool requires lock v2.
+- A catalog-sourced tool requires a matching recipe digest; v1 supports this
+  compatibility metadata for bootstrap installs (amended below).
 - A per-tool candidate budget warns at 8; it does not block.
 - `why --fields` reports the layer, root, and recipe identity behind a tool.
 

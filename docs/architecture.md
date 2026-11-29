@@ -178,8 +178,8 @@ restricts the candidate list.
 For lock v2, `LockDocument` is the operational resolved-identity authority.
 When producing a v2 document, `depengine update` obtains candidate plans
 through the executor's read-only resolution path and `AdapterV2`, then persists
-them only with complete supported coverage. Profiled updates over v1 remain on
-the legacy path rather than writing partial v2 coverage. `MethodsHash` and `SourceHash` remain
+them only with complete supported coverage. Profiled updates require a readable
+v2 lock; otherwise a whole-schema update is required. `MethodsHash` and `SourceHash` remain
 requested method/source-intent metadata used for frozen validation and update
 drift checks; they are not a second concrete-identity resolver. Legacy v1
 method pins remain readable and are applied only through the bounded v1

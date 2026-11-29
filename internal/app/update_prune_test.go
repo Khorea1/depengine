@@ -39,80 +39,6 @@ func TestPruneRemovedLockEntriesKeepsActiveToolsAcrossProfiles(t *testing.T) {
 	}
 }
 
-func TestUpdatePruneOnlyRemovesObsoleteLockMetadata(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	root := t.TempDir()
-	checksum := "sha256:" + strings.Repeat("a", 64)
-	schemaPath := writeUpdateTestSchema(t, root, "schema_version = 1\n\n"+
-		"[tools.profiled]\ntags = [\"dev\"]\nmethod_only = [\"http\"]\n"+
-		"[tools.profiled.http]\nurl = \"https://example.com/profiled\"\nchecksum = \""+checksum+"\"\n\n"+
-		"[tools.outside]\ntags = [\"other\"]\nmethod_only = [\"http\"]\n"+
-		"[tools.outside.http]\nurl = \"https://example.com/outside\"\nchecksum = \""+checksum+"\"\n\n"+
-		"[tools.dependency]\ndependency_only = true\nmethod_only = [\"http\"]\n"+
-		"[tools.dependency.http]\nurl = \"https://example.com/dependency\"\nchecksum = \""+checksum+"\"\n")
-	lockPath := lock.DefaultPath(schemaPath)
-	prior := &lock.Lock{
-		Version: 1,
-		Tools: map[string]lock.ToolPin{
-			"profiled/http/0": {Checksum: checksum}, "outside/http/0": {Checksum: checksum}, "dependency/http/0": {Checksum: checksum}, "removed/http/0": {Checksum: checksum},
-		},
-		MethodsHash: map[string]string{"profiled": "old", "outside": "old", "dependency": "old", "removed": "old"},
-		SourceHash:  map[string]string{"outside/native/0": "retained", "dependency/native/0": "retained", "removed/native/0": "obsolete"},
-	}
-	if err := lock.Save(lockPath, prior); err != nil {
-		t.Fatal(err)
-	}
-
-	// Default remains backward compatible and deliberately retains old pins.
-	runTestUpdate(t, schemaPath, "dev")
-	before, err := lock.Load(lockPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, found := before.Tools["removed/http/0"]; !found {
-		t.Fatal("default update pruned metadata without opt-in")
-	}
-
-	// Explicit pruning uses the FULL effective schema, never just --profile.
-	cmd := newUpdateCmd()
-	cmd.SilenceUsage, cmd.SilenceErrors = true, true
-	cmd.SetArgs([]string{"--schema", schemaPath, "--no-manifest", "--profile", "dev", "--prune", "--quiet"})
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	got, err := lock.Load(lockPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Version != 1 {
-		t.Fatalf("profiled v1 update promoted lock: v%d", got.Version)
-	}
-	if _, found := got.Tools["removed/http/0"]; found {
-		t.Fatal("obsolete pin retained with --prune")
-	}
-	if _, found := got.MethodsHash["removed"]; found {
-		t.Fatal("obsolete methods hash retained with --prune")
-	}
-	if _, found := got.SourceHash["removed/native/0"]; found {
-		t.Fatal("obsolete source hash retained with --prune")
-	}
-	if _, found := got.Tools["outside/http/0"]; !found {
-		t.Fatal("out-of-profile tool pin was deleted")
-	}
-	if _, found := got.SourceHash["outside/native/0"]; !found {
-		t.Fatal("out-of-profile source hash was deleted")
-	}
-	if _, found := got.Tools["dependency/http/0"]; !found {
-		t.Fatal("declared dependency_only pin was deleted even though the tool remains in the schema")
-	}
-	if _, found := got.MethodsHash["dependency"]; !found {
-		t.Fatal("declared dependency_only methods hash was deleted")
-	}
-	if _, found := got.SourceHash["dependency/native/0"]; !found {
-		t.Fatal("declared dependency_only source hash was deleted")
-	}
-}
-
 func TestUpdatePruneDryRunDoesNotWrite(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
@@ -150,7 +76,9 @@ func TestUpdatePruneUniversalRetainsProjectionAndOutOfProfileMetadata(t *testing
 		"[tools.active]\ntags = [\"dev\"]\nmethod_only = [\"http\"]\n"+
 		"[tools.active.http]\nurl = \"https://example.com/active\"\nchecksum = \""+checksum+"\"\n\n"+
 		"[tools.outside]\ntags = [\"other\"]\nmethod_only = [\"http\"]\n"+
-		"[tools.outside.http]\nurl = \"https://example.com/outside\"\nchecksum = \""+checksum+"\"\n")
+		"[tools.outside.http]\nurl = \"https://example.com/outside\"\nchecksum = \""+checksum+"\"\n\n"+
+		"[tools.dependency]\ndependency_only = true\nmethod_only = [\"http\"]\n\n"+
+		"[tools.dependency.http]\nurl = \"https://example.com/dependency\"\nchecksum = \""+checksum+"\"\n")
 	// Build a real v2 lock first, so this checks an authoritative projection.
 	runTestUpdate(t, schemaPath, "")
 	lockPath := lock.DefaultPath(schemaPath)
@@ -161,7 +89,7 @@ func TestUpdatePruneUniversalRetainsProjectionAndOutOfProfileMetadata(t *testing
 	if old.Version != lock.CurrentVersion {
 		t.Fatalf("version = %d, want %d", old.Version, lock.CurrentVersion)
 	}
-	old.Tools = map[string]lock.ToolPin{"removed/http/0": {Checksum: checksum}, "outside/http/0": {Checksum: checksum}}
+	old.Tools = map[string]lock.ToolPin{"removed/http/0": {Checksum: checksum}, "outside/http/0": {Checksum: checksum}, "dependency/http/0": {Checksum: checksum}}
 	old.MethodsHash["removed"] = "obsolete"
 	if old.SourceHash == nil {
 		old.SourceHash = make(map[string]string)
@@ -173,6 +101,15 @@ func TestUpdatePruneUniversalRetainsProjectionAndOutOfProfileMetadata(t *testing
 	old.RecipeDigest["removed"] = checksum
 	if err := lock.Save(lockPath, old); err != nil {
 		t.Fatal(err)
+	}
+	// A normal update retains obsolete compatibility pins until --prune.
+	runTestUpdate(t, schemaPath, "dev")
+	before, err := lock.Load(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := before.Tools["removed/http/0"]; !exists {
+		t.Fatal("default update pruned compatibility pin")
 	}
 	cmd := newUpdateCmd()
 	cmd.SilenceUsage, cmd.SilenceErrors = true, true
@@ -201,6 +138,12 @@ func TestUpdatePruneUniversalRetainsProjectionAndOutOfProfileMetadata(t *testing
 	}
 	if _, exists := got.Tools["outside/http/0"]; !exists {
 		t.Fatal("out-of-profile compatibility pin lost")
+	}
+	if _, exists := got.Tools["dependency/http/0"]; !exists {
+		t.Fatal("declared dependency_only compatibility pin lost")
+	}
+	if _, exists := got.MethodsHash["dependency"]; !exists {
+		t.Fatal("declared dependency_only method hash lost")
 	}
 	projection, err := got.ProjectionDocument()
 	if err != nil {

@@ -610,7 +610,7 @@ Examples:
 ```sh
   depengine update                    # resolve mutable references; write depengine.lock
   depengine update --dry-run -v       # show the pins without writing
-  depengine update --profile desktop  # re-resolve only tagged tools; keep other pins
+  depengine update --profile desktop  # refresh tagged tools (requires a v2 lock)
   depengine update --prune             # remove metadata for deleted tools
 ```
 
@@ -626,7 +626,7 @@ Examples:
 | `--manifest <string>` | local | `` | path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml) |
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
-| `--profile <string>` | local | `` | only re-resolve tools with any matching tag (comma-separated list); other pins from a readable lock are preserved |
+| `--profile <string>` | local | `` | re-resolve tools with matching tags (comma-separated list); requires a v2 lock |
 | `--prune` | local | `false` | remove obsolete lock metadata for tools absent from the full effective schema |
 | `--quiet` | local | `false` | suppress progress and the Next hint |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |

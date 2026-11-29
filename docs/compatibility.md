@@ -29,14 +29,15 @@ A whole-schema `depengine update` writes lock v2 when every non-virtual tool in
 the install closure has either an immutable resolved identity or a delegated
 entry. Delegated entries do not pin versions. If a selected tool has neither,
 the update fails closed and leaves an existing lock unchanged. An existing v2
-lock is never downgraded, and a profiled update without an existing v2 lock
-keeps the v1 path.
+lock is never downgraded. A profiled update requires a readable v2 lock and
+otherwise fails with exit 2; a whole-schema update is the migration step.
 
 ADR-008 (accepted 2026-10-25) adds a catalog layer that supplies recipes by
 name. The lookup backend, CLI flags, and lock v2 recipe digests are implemented.
 A catalog-sourced tool pins a canonical digest of its recipe. Frozen validation
-fails closed when that digest is missing or changed, and a catalog-sourced tool
-with a v1 lock is rejected until a whole-schema update writes the v2 projection.
+fails closed when that digest is missing or changed. V1 also accepts and checks
+recipe digests for legacy install bootstrapping; a whole-schema update writes
+the v2 projection. Older clients do not accept the extended v1 envelope.
 
 ADR-009 fixes the storage layout: one TOML recipe per name under the platform
 config directory, with `--catalog`/`DEPENGINE_CATALOG` overrides and
@@ -104,11 +105,11 @@ designated incompatible release and documents a deprecation window; removal is
 permitted only after that window ends. Until then, lock v1 retains its existing
 method-specific read, application, and frozen-validation behavior.
 
-The legacy writer/preservation path has a separate gate: profiled updates may
-continue emitting v1 only while they cannot prove a complete v2 projection. Retire
-that path once each such update either writes a complete v2 projection or fails
-and requires a whole-schema `depengine update`. Do not extend v1 selector
-coverage. Ordinary reads, frozen validation, install, and status do not migrate a
+The profiled-update v1 writer is retired: every successful `update` writes a
+complete v2 projection. Install still creates or completes v1 locks in its
+bounded lazy path. Retire that writer only after preserving reached-candidate
+identity before effects, safe fallback, and complete v2 coverage. Do not
+extend v1 selector coverage. Ordinary reads, frozen validation, install, and status do not migrate a
 lock. Any future format-only migration must be representation-only; the current
 whole-schema `depengine update` is an explicit resolution operation, not a silent
 format migration. See [the lock v1 lifecycle](support-boundary.md#legacy-lock-v1-lifecycle).

@@ -44,8 +44,8 @@ The lockfile is the immutable-resolution projection of `ResolvedInstallPlan`:
   non-virtual tool in the current whole-schema install closure. Coverage is
   checked against that closure rather than inferred from the previous lock
   version.
-  - A `--profile` run over a v1 lock refreshes that profile's v1 pins instead of
-    persisting a partial projection.
+  - A `--profile` run without a readable v2 lock fails before candidate
+    resolution and leaves the lock unchanged. A whole-schema update migrates v1.
   - A profiled run over v2 may retain entries for omitted tools still in the
     closure and drops entries for removed tools. It fails without rewriting the
     lock if a newly added out-of-profile tool has no retained entry.
@@ -78,9 +78,10 @@ The lockfile is the immutable-resolution projection of `ResolvedInstallPlan`:
   reader/application path (`ResolveLegacyV1`, `ApplyLegacyV1`, or v1 frozen
   validation). Removal requires the compatibility policy to drop v1 inputs for
   a designated incompatible release after its documented deprecation window.
-  The separate writer/preservation gate is reached when profiled updates can
-  either produce a complete v2 projection or fail and require a whole-schema
-  update. Do not extend v1 selector coverage.
+  The separate profiled-update writer gate is met: `update` writes only v2.
+  The install bootstrap/candidate writer remains until its pre-effect durability
+  and lazy fallback guarantees have a replacement. Do not extend v1 selector
+  coverage.
 - Readers predating delegated entries reject their stability value even though
   the outer lock version remains v2. Frozen reads fail closed; older non-frozen
   commands may ignore or regenerate an unreadable lock. Use a reader that

@@ -300,9 +300,10 @@ The catalog lives under `$XDG_CONFIG_HOME/depengine/catalog` on Linux,
 `DEPENGINE_CATALOG` to replace those roots; the embedded fallback still
 participates. Use `--no-catalog` to disable both.
 
-Lock v2 pins each catalog recipe's content digest. `--frozen-lockfile` fails
-when a pinned recipe changes, and catalog-sourced tools require a v2 lock
-written by a whole-schema `depengine update`.
+Both lock versions record the catalog recipe's content digest. Install rejects
+missing or changed recipe identity in an existing lock. A first non-frozen
+install may create a bounded legacy lock; run a whole-schema `depengine update`
+to produce a complete v2 projection.
 
 `depengine import <recipe.toml>` validates a recipe before writing it into the
 first catalog root. It rejects hooks, command-typed fields, and plans that
@@ -495,9 +496,9 @@ adapter can only observe that the target is present, not verify its version.
 Legacy v1 lockfiles remain readable with their method-specific guarantees
 (resolved checksums/releases, Git commits, container digests, and supported
 npm/pnpm/Yarn Classic package versions). A successful whole-schema update
-rewrites them as v2; `depengine update --profile` only refreshes that profile's
-v1 pins, because a partial resolution cannot prove a projection for the tools it
-left out. On an existing v2 lock, a profiled update carries forward omitted
+rewrites them as v2. `depengine update --profile` requires a readable v2 lock;
+without one it fails before candidate resolution and leaves the lock unchanged.
+On an existing v2 lock, a profiled update carries forward omitted
 entries only when the resulting projection still exactly covers every
 non-virtual tool in the current whole-schema install closure; otherwise it
 fails and requires a whole-schema

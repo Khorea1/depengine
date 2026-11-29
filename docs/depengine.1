@@ -286,7 +286,7 @@ Examples:
 .nf
   depengine update                    # resolve mutable references; write depengine.lock
   depengine update \-\-dry\-run \-v       # show the pins without writing
-  depengine update \-\-profile desktop  # re\-resolve only tagged tools; keep other pins
+  depengine update \-\-profile desktop  # refresh tagged tools (requires a v2 lock)
   depengine update \-\-prune             # remove metadata for deleted tools
 .fi
 .TP
@@ -930,7 +930,7 @@ disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
 disable personal manifest (default: auto\-detect) Scope: local. Default: false.
 .TP
 .B "\-\-profile <string>"
-only re\-resolve tools with any matching tag (comma\-separated list); other pins from a readable lock are preserved Scope: local. Default: .
+re\-resolve tools with matching tags (comma\-separated list); requires a v2 lock Scope: local. Default: .
 .TP
 .B "\-\-prune"
 remove obsolete lock metadata for tools absent from the full effective schema Scope: local. Default: false.

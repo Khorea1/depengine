@@ -253,7 +253,7 @@ the layout; logs carry paths and digests, not recipe bodies.
   existing lock fails closed.
 - `update`: same resolution; a whole-schema update re-resolves and records
   digests; a catalog recipe change with an unchanged `MethodsHash` is caught by
-  the digest (`dep-ixd.6`); `--profile` keeps existing v1/v2 behavior.
+  the digest (`dep-ixd.6`); `--profile` requires an existing readable v2 lock.
 - `validate`: uses the same resolver with no host facts; reports missing or
   invalid catalog recipes; a schema parsed with and without facts yields the
   same candidate sequence.

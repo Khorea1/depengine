@@ -98,7 +98,8 @@ removal semantics.
 
 ## Reproducibility
 
-New `depengine.lock` files use format v2; existing v1 locks remain readable.
+`depengine update` writes only format v2. Non-frozen `install` without a lock
+can still bootstrap a bounded v1 lock; existing v1 locks remain readable.
 `schema.toml` uses `depengine.lock`, while other schema filenames use
 `<schema-filename>.lock` (for example `desktop.toml.lock`) to avoid accidental
 writes across unrelated schemas in the same directory. All schema-aware lock
@@ -129,7 +130,7 @@ credential-free identities into an adapter-neutral `LockDocument`. A selected
 method whose contract cannot expose immutable identity is projected as a
 `delegated` entry instead: it records the method, package, requested intent, and
 declaration identity without a concrete version. Generation requires complete
-supported coverage. A profiled update over v1 remains on the bounded v1 path.
+supported coverage. Profiled updates require a readable v2 lock.
 The document is persisted alongside method-specific pins retained as
 compatibility/migration payload. In a v2 lock, `LockDocument` is the sole
 operational resolved-identity authority for install, status, and upgrade;
@@ -168,13 +169,16 @@ complete v2 install-closure coverage. Methods that cannot expose immutable
 identity are delegated entries rather than a reason to keep v1, so there is no
 native-only fallback: a whole-schema update writes v2 with delegated entries and
 an existing v2 lock is never downgraded. A plan that yields neither a pin nor a
-delegation remains a hard failure. A profiled update over v1 or a missing lock
-still preserves v1 because a partial resolution cannot prove complete coverage.
+delegation remains a hard failure. A profiled update over v1, a missing lock,
+or an unreadable lock fails with exit 2 before candidate resolution, including
+in dry-run mode. Run a whole-schema `depengine update` to migrate or regenerate.
+The `update` v1 writer has been removed.
 
-The legacy writer/preservation path can be removed once every profiled update
-either produces a complete v2 projection or fails and requires a whole-schema
-`depengine update` instead of rewriting v1. The v1 reader/application path and v1
-frozen validation remain supported until the compatibility policy explicitly
+The non-frozen `install` v1 bootstrap and candidate-pin writer remain until a
+replacement can persist reached identities before effects without resolving
+unreached alternatives or publishing an incomplete authoritative v2 projection.
+The v1 reader/application path and v1 frozen validation remain supported until
+the compatibility policy explicitly
 drops v1 lock inputs for a designated incompatible release and its documented
 deprecation window has ended; freeze review completion alone is not that decision.
 Until those gates are met, `ResolveLegacyV1` and `ApplyLegacyV1` are migration
@@ -197,7 +201,11 @@ observation capabilities. Plain native package names and presence checks do not
 provide an immutable version. Delegation keeps `update` usable for native-only
 schemas without claiming reproducibility. Lock v1 remains readable with its
 method-specific behavior; a whole-schema update migrates it when complete v2
-coverage can be proven.
+coverage can be proven. An exact `asdf` version (including mise/Aqua) can be
+represented as an immutable version identity in v2, not an artifact pin or
+a registry snapshot. A versionless method that requires a concrete identity
+may still fail resolution; use an explicit version or resolve it via mise
+before updating.
 
 ### Catalog recipe content identity (lock v1 and v2)
 
@@ -327,22 +335,21 @@ stored identity hashes. Pins the fresh resolution cannot recompute, such as an
 already-materialized `*:auto` checksum, are carried over from the existing
 lock instead of being dropped, as are the pins and identities of tools
 excluded by `--profile`, provided the existing lock is readable. A `--profile`
-update over a lock that is not yet v2 refreshes only that profile's v1 pins and
-writes no projection: a partial resolution cannot prove identity for the tools
-it left out, so the next whole-schema update performs the v2 migration. On an
+update requires a readable v2 lock: a partial resolution cannot prove identity
+for the tools it left out otherwise. Run a whole-schema update first. On an
 existing v2 lock, omitted entries are retained only for installable tools still
 in the current whole-schema install closure, and the final projection must cover
 every non-virtual tool in that closure exactly. If the schema added an
 out-of-profile tool that the previous
 projection cannot supply, the profiled update fails without rewriting the lock;
-a whole-schema update is required. If the existing lock is unreadable or has an
-unsupported version, `update` warns and
-regenerates from the fresh resolution; it cannot preserve data it cannot
-parse. A plain `depengine install` never changes stored method or package-source identity:
-frozen installs fail validation against a changed identity, and non-frozen
-installs keep the stored hash and only warn. Non-frozen installs complete any
-supported pins missing from a readable older lock before planning, then persist
-that same resolved value after execution.
+a whole-schema update is required. If the existing lock is unreadable or has an unsupported version, a whole-schema
+`update` warns and regenerates from fresh resolution; a profiled update refuses
+without rewriting it. A plain `depengine install` never changes stored method or package-source identity:
+frozen installs fail validation against a changed identity. Non-frozen legacy
+installs reject changed pinned npm, pnpm and Yarn package selectors and keep
+stored method/source metadata. They resolve missing supported pins only for reached candidates and
+persist those identities before candidate effects. Unreached alternatives are
+not resolved; a partial v1 lock may not be frozen-ready.
 
 This check is intentionally narrower than universal immutable resolution.
 Package-manager constraints, channels, and other selectors not represented by

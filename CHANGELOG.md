@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- `update --profile` now requires a readable v2 lock (exit 2 otherwise,
+  including dry-run). Run `depengine update` without `--profile` to migrate or
+  regenerate first. Failed profiled updates leave the lock unchanged. All
+  successful updates now write complete v2 projections; non-frozen install
+  retains its lazy v1 compatibility path. Update reports no longer interpret
+  delegated versions as pins.
 - Remove the `steamcmd` method. Schema validation accepted it while every
   ordinary install failed closed before mutation because an installed server
   identity cannot be observed, so the declaration could never be satisfied. A
