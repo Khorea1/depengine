@@ -21,6 +21,10 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platf
 			lg.Error("--frozen-lockfile requires a readable lockfile", "path", lockPath, "error", err)
 			return nil, exitWithCode(2)
 		}
+		if len(lock.CatalogToolNames(s)) > 0 {
+			lg.Error("catalog install requires a readable lockfile", "path", lockPath, "error", err)
+			return nil, exitWithCode(2)
+		}
 		lg.Warn("lockfile corrupted, continuing without lock", "path", lockPath, "error", err)
 		lk = nil
 	}
@@ -30,6 +34,12 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platf
 	}
 	if lk != nil {
 		if err := lock.ValidateCatalogLockVersion(s, lk); err != nil {
+			lg.Error("lockfile cannot pin catalog recipes", "error", err)
+			return nil, exitWithCode(2)
+		}
+	}
+	if lk != nil && lk.Version == lock.CurrentVersion && !frozen {
+		if err := lock.ValidateRecipeDigests(s, lk); err != nil {
 			lg.Error("lockfile cannot pin catalog recipes", "error", err)
 			return nil, exitWithCode(2)
 		}
@@ -50,20 +60,6 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platf
 		}
 	}
 	return lk, nil
-}
-
-// saveResolvedLegacyInstallLock persists the identity resolved before execution.
-func saveResolvedLegacyInstallLock(lockPath string, resolved *lock.Lock, lg *slog.Logger, diagnose bool) {
-	if resolved == nil {
-		return
-	}
-	if err := lock.Save(lockPath, resolved); err != nil {
-		lg.Warn("save lock", "error", err)
-		return
-	}
-	if diagnose {
-		lg.Debug("lock saved", "path", lockPath, "pinned", len(resolved.Tools))
-	}
 }
 
 // validateInstallPackageLockIdentity rejects stale mutable package identity before any remote

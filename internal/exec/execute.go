@@ -330,6 +330,7 @@ func (ex *Executor) attemptMethod(toolCtx context.Context, rc *runContext, tool 
 		toolCtx:     toolCtx,
 		tool:        tool,
 		method:      method,
+		declared:    method,
 		displayKind: displayMethodKind(method),
 		attempt:     MethodAttempt{Kind: method.Kind, Label: method.Label},
 		toolStart:   toolStart,
@@ -338,6 +339,7 @@ func (ex *Executor) attemptMethod(toolCtx context.Context, rc *runContext, tool 
 	for _, phase := range []func(*candidateAttempt, *ToolResult) attemptOutcome{
 		ex.gateStaticIntent,
 		ex.gateAdapterAvailable,
+		ex.pinReachedCandidate,
 		ex.resolveConcretePlan,
 		ex.gateUnpinnableReplacement,
 		ex.selectCandidateForTransition,

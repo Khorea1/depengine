@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"os"
@@ -39,6 +40,7 @@ type Executor struct {
 	// system facts for when-condition evaluation
 	facts        *platform.Facts
 	lockDocument *plan.LockDocument
+	pinCandidate func(context.Context, *config.Tool, *config.MethodCandidate, *config.MethodCandidate) (*config.MethodCandidate, error)
 
 	// schema info for state tracking
 	schemaPath    string
@@ -224,6 +226,13 @@ func WithLockDocument(document plan.LockDocument) Option {
 	copy := document
 	return func(ex *Executor) { ex.lockDocument = &copy }
 }
+
+// WithCandidatePinning installs the legacy caller's pre-effect pin boundary.
+// The callback receives the selected declaration and its effective candidate.
+func WithCandidatePinning(pin func(context.Context, *config.Tool, *config.MethodCandidate, *config.MethodCandidate) (*config.MethodCandidate, error)) Option {
+	return func(ex *Executor) { ex.pinCandidate = pin }
+}
+
 func New() *Executor {
 	ex := &Executor{
 		rn:                    run.OSExecRunner{},

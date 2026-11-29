@@ -198,7 +198,7 @@ func TestResolveInstallLockFrozenRejectsUnreadableLock(t *testing.T) {
 		t.Fatalf("resolveInstallLock() error = %v, want exit code 2", err)
 	}
 }
-func TestResolveInstallLockCompletesExistingGitPinBeforeExecution(t *testing.T) {
+func TestReachedCandidateCompletesExistingGitPinBeforeEffects(t *testing.T) {
 	const commit = "0123456789abcdef0123456789abcdef01234567"
 	schemaPath := filepath.Join(t.TempDir(), "schema.toml")
 	method := &config.MethodCandidate{
@@ -223,14 +223,17 @@ func TestResolveInstallLockCompletesExistingGitPinBeforeExecution(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if method.LockedRevision != commit {
-		t.Fatalf("LockedRevision = %q, want %q before execution", method.LockedRevision, commit)
+	if len(runner.Calls) != 0 {
+		t.Fatal("preflight resolved an unreached candidate")
+	}
+	selected, err := newLegacyCandidatePinner(resolved, lockPath, false, runner)(context.Background(), schema.Tools["tool"], method, method)
+	if err != nil || selected.LockedRevision != commit {
+		t.Fatalf("selected = %+v, %v", selected, err)
 	}
 	if pin := resolved.Tools["tool/git/0"]; pin.Selector != "branch:main" || pin.Revision != commit {
 		t.Fatalf("resolved pin = %+v, want branch:main at %s", pin, commit)
 	}
 
-	saveResolvedLegacyInstallLock(lockPath, resolved, log.Default, false)
 	gitCalls := 0
 	for _, call := range runner.Calls {
 		if call.Name == "git" {
@@ -267,7 +270,9 @@ func TestSaveLockfilePreservesOmittedMethodIdentity(t *testing.T) {
 		SourceHash:  map[string]string{"omitted/http/0": "preserve-source"},
 	}
 
-	saveResolvedLegacyInstallLock(lockPath, resolvedLegacyForSave(t, schema, old), log.Default, false)
+	if err := lock.Save(lockPath, resolvedLegacyForSave(t, schema, old)); err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := lock.Load(lockPath)
 	if err != nil {
@@ -304,7 +309,9 @@ func TestSaveLockfileDoesNotBlessAddedSourceIdentity(t *testing.T) {
 		Kind: "brew-tap", Name: "vendor/tools", URL: "https://example.test/vendor/tools.git",
 	}}
 
-	saveResolvedLegacyInstallLock(lockPath, resolvedLegacyForSave(t, schema, old), log.Default, false)
+	if err := lock.Save(lockPath, resolvedLegacyForSave(t, schema, old)); err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := lock.Load(lockPath)
 	if err != nil {
@@ -341,7 +348,9 @@ func TestSaveLockfilePreservesExistingCompositePinFields(t *testing.T) {
 		MethodsHash: map[string]string{"tool": "old-hash"},
 	}
 
-	saveResolvedLegacyInstallLock(lockPath, resolvedLegacyForSave(t, schema, old), log.Default, false)
+	if err := lock.Save(lockPath, resolvedLegacyForSave(t, schema, old)); err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := lock.Load(lockPath)
 	if err != nil {
@@ -421,7 +430,9 @@ func TestSaveLockfilePreservesV2Projection(t *testing.T) {
 	})
 	wantProjection := old.UniversalProjection
 
-	saveResolvedLegacyInstallLock(lockPath, old, log.Default, false)
+	if err := lock.Save(lockPath, old); err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := lock.Load(lockPath)
 	if err != nil {
@@ -447,7 +458,9 @@ func TestSaveLockfilePreservesV2ProjectionForPartialScope(t *testing.T) {
 	old.MethodsHash["out"] = "preserve-out"
 	wantProjection := old.UniversalProjection
 
-	saveResolvedLegacyInstallLock(lockPath, old, log.Default, false)
+	if err := lock.Save(lockPath, old); err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := lock.Load(lockPath)
 	if err != nil {

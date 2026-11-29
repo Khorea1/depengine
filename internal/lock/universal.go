@@ -45,7 +45,7 @@ func cloneStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-// SetRecipeDigests attaches catalog recipe content digests to a v2 lock. Keys
+// SetRecipeDigests attaches catalog recipe content digests to a lock. Keys
 // are tool names; schema-only tools are omitted because they have no recipe
 // content to verify. A recipe may also supply a virtual dependency-group tool
 // with no methods, so a digest is not required to have a projection entry.
@@ -53,8 +53,8 @@ func (l *Lock) SetRecipeDigests(digests map[string]string) error {
 	if l == nil {
 		return fmt.Errorf("lock: cannot set recipe digests on nil lock")
 	}
-	if l.Version != CurrentVersion {
-		return fmt.Errorf("lock: recipe digests require lock v%d (found v%d)", CurrentVersion, l.Version)
+	if l.Version != 1 && l.Version != CurrentVersion {
+		return fmt.Errorf("lock: unsupported version %d", l.Version)
 	}
 	if len(digests) == 0 {
 		l.RecipeDigest = nil

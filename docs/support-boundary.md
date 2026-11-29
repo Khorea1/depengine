@@ -199,11 +199,11 @@ schemas without claiming reproducibility. Lock v1 remains readable with its
 method-specific behavior; a whole-schema update migrates it when complete v2
 coverage can be proven.
 
-### Catalog recipe content identity (lock v2)
+### Catalog recipe content identity (lock v1 and v2)
 
 A tool whose recipe comes from the catalog (including a virtual
 dependency-group recipe with no methods) also pins the recipe's canonical
-content digest in the v2 lock (`recipe_digest`, keyed by tool name). The digest
+content digest in the lock (`recipe_digest`, keyed by tool name). The digest
 is computed from the recipe TOML document before host placeholders are
 expanded: the document is decoded into a map, encoded as JSON with sorted keys,
 and hashed with SHA-256. Comments, whitespace and key order do not affect it,
@@ -212,20 +212,21 @@ covered, including fields that never reach the resolved plan (`extract_to`,
 `link_dir`, `entrypoints`), so a changed URL, checksum or layout is detected even
 when the method sequence and source identity are unchanged.
 
-Frozen validation fails closed when a catalog-sourced tool has no stored digest,
-when the stored digest differs from the current recipe, or when a tool the lock
-pinned as catalog-sourced no longer resolves from a catalog. A catalog revision
-may be recorded as a retrieval hint, but it is never the verification: the
-digest verifies, the revision retrieves. Catalog-sourced tools are rejected
-against a v1 lock, and an install with no lock does not write a v1 lock for
-them; run a whole-schema `depengine update` without `--profile` to write the v2
-projection. On an existing v2 lock, a `--profile`
-update re-resolves a retained entry when its recipe digest changed, so new
-content is adopted explicitly instead of being silently retained. Lock v1 is
-unchanged and carries no `recipe_digest` field.
+Install validation fails closed when an existing lock has no digest for a
+catalog-sourced tool, the stored digest differs from the current recipe, or a
+selected tool previously pinned as catalog-sourced no longer resolves from a
+catalog. A catalog revision is only a retrieval hint, not verification.
+A non-frozen install without a lock records the recipe digests in v1 before
+candidate effects. V1 retains its existing selector classes and frozen
+requirements; a lazy partial lock is not necessarily frozen-ready. A
+whole-schema `depengine update` can explicitly accept new content and produce
+a v2 projection when coverage permits. On an existing v2 lock, a `--profile`
+update re-resolves retained entries whose recipe digests changed. Older
+clients reject `recipe_digest` in v1; outside frozen mode they may continue
+without the lock, so do not use them with an extended v1 lock.
 
 `depengine import` previews that same canonical digest and writes the recipe
-as authored, so the identity shown before writing is the identity the v2 lock
+as authored, so the identity shown before writing is the identity the lock
 pins. Import also enforces the integrity floor for downloaded artifacts; the
 lock's frozen validation still fails closed on a changed recipe.
 

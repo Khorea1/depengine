@@ -3,13 +3,13 @@ package app
 import (
 	"context"
 	"errors"
-	"github.com/Khorea1/depengine/internal/log"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/lock"
+	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/run"
 )
 
@@ -37,7 +37,7 @@ func resolvedLegacyForSave(t *testing.T, schema *config.Schema, old *lock.Lock) 
 	return resolved
 }
 
-func TestResolveInstallLockFailsBeforeExecutionWhenLegacyResolutionFails(t *testing.T) {
+func TestReachedCandidateFailsBeforeEffectsWhenLegacyResolutionFails(t *testing.T) {
 	schemaPath := filepath.Join(t.TempDir(), "schema.toml")
 	method := &config.MethodCandidate{
 		Kind:   "git",
@@ -49,12 +49,15 @@ func TestResolveInstallLockFailsBeforeExecutionWhenLegacyResolutionFails(t *test
 	runner := &run.FakeRunner{Err: errors.New("remote unavailable")}
 
 	resolved, err := resolveInstallLock(context.Background(), installPlan{schema: schemaPath}, schema, log.Default, runner)
-	if resolved != nil {
-		t.Fatalf("resolved lock = %#v, want nil on resolution failure", resolved)
+	if err != nil || resolved == nil {
+		t.Fatalf("metadata preflight = %+v, %v", resolved, err)
 	}
-	var exitErr *ExitError
-	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
-		t.Fatalf("resolveInstallLock() error = %v, want exit code 2", err)
+	if len(runner.Calls) != 0 {
+		t.Fatal("preflight resolved an unreached selector")
+	}
+	pin := newLegacyCandidatePinner(resolved, lock.DefaultPath(schemaPath), false, runner)
+	if _, err := pin(context.Background(), schema.Tools["tool"], method, method); err == nil {
+		t.Fatal("reached resolver failure was ignored")
 	}
 	if len(runner.Calls) == 0 {
 		t.Fatal("resolver failure did not attempt the mutable selector")
@@ -89,10 +92,16 @@ func TestInstallPersistsOnlyPreExecutionLegacyIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if method.LockedRevision != first {
-		t.Fatalf("pre-execution LockedRevision = %q, want %q", method.LockedRevision, first)
+	if runner.calls != 0 {
+		t.Fatal("preflight resolved an unreached candidate")
 	}
-	saveResolvedLegacyInstallLock(lockPath, resolved, log.Default, false)
+	pin := newLegacyCandidatePinner(resolved, lockPath, false, runner)
+	for range 2 {
+		selected, err := pin(context.Background(), schema.Tools["tool"], method, method)
+		if err != nil || selected.LockedRevision != first {
+			t.Fatalf("selected = %+v, %v", selected, err)
+		}
+	}
 	if runner.calls != 1 {
 		t.Fatalf("legacy resolver calls = %d, want one pre-execution resolution", runner.calls)
 	}

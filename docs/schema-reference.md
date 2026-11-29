@@ -1631,10 +1631,15 @@ unreadable or not a directory is. Invalid TOML, an unreadable recipe, a symlink
 recipe, or a file name that does not match the declared package name fails
 closed.
 
-Catalog content identity is pinned in lock v2 as a canonical digest of the
-recipe document. Frozen validation fails closed when the digest is missing or
-changed, and a catalog-sourced tool combined with a v1 lock is rejected; run a
-whole-schema `depengine update` to write the v2 projection.
+Catalog content identity is pinned in lock v1 and v2 as a canonical digest of
+the recipe document. Install fails closed when an existing lock has a missing
+or changed digest for a catalog recipe, or a selected tool no longer comes
+from its locked recipe. A non-frozen install without a lock records the digest
+in v1 before effects; this does not add new legacy selector classes. Use a
+whole-schema `depengine update` to explicitly accept changes and write the v2
+projection when coverage permits. Older clients do not understand a v1 lock
+with `recipe_digest`; outside frozen mode they may proceed without the lock.
+Do not use those clients with such a lock.
 The digest covers the whole recipe, including fields that never reach the
 resolved plan (`extract_to`, `link_dir`, `entrypoints`), and is computed before
 host placeholders are expanded.

@@ -52,7 +52,7 @@ schema.toml: invalid schema:
 | `--frozen-lockfile requires a readable lockfile` | 2 | The lockfile is missing or unreadable | Run `depengine update` and commit `depengine.lock` | `depengine doctor` |
 | `--frozen-lockfile requires lockfile` | 2 | `--frozen-lockfile` was used without a lockfile | Run `depengine update` first | `depengine update --dry-run` |
 | `--frozen-lockfile requires an up-to-date supported lock` | 2 | Schema intent or resolved identity drifted from the lock | Re-run `depengine update` and review the change | `depengine diff` |
-| `lockfile cannot pin catalog recipes` | 2 | Catalog recipes need a v2 lock | Run a whole-schema `depengine update` | `depengine doctor` |
+| `lockfile cannot pin catalog recipes` | 2 | Existing lock is missing or has a changed catalog recipe digest | Run a whole-schema `depengine update` | `depengine doctor` |
 | `lock: unsupported version` | 2 | The lockfile format is newer than this binary | Upgrade depengine or regenerate the lock | `depengine doctor` |
 | `lock: package or registry changed for` | 2 | A package or registry identity changed since the lock was written | Run `depengine update` to accept the change | `depengine why <tool>` |
 | `lock: package, registry, or version request changed for` | 2 | A package version or registry request changed since the lock was written | Run `depengine update` to accept the change | `depengine why <tool>` |

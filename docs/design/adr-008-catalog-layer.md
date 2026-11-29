@@ -138,7 +138,7 @@ the catalog entry gate without altering the schema grammar for local layers:
 an author-controlled endpoint.
 
 5. **Identity pin.** *(Accepted 2026-10-25; D1 resolved.)* For every tool in the
-   install closure that came from a catalog, the v2 lock records a content
+   install closure that came from a catalog, the lock records a content
    digest of the recipe. Frozen validation fails on mismatch. The digest is
    computed over the canonical recipe before host placeholders are expanded,
    so it is the same on every host (ADR-007 decision 1). It covers the recipe as
@@ -148,16 +148,21 @@ an author-controlled endpoint.
    verification. The digest verifies; the revision retrieves.
    **Implementation (2026-10-25):** the canonical form is the TOML document
    decoded into a map, encoded as JSON with sorted keys, and hashed with
-   SHA-256 (`sha256:<hex>`). It is persisted as `recipe_digest` in lock v2,
+   SHA-256 (`sha256:<hex>`). It is persisted as `recipe_digest` in both lock versions (see decision 6),
    keyed by tool name; every field is included, while comments, whitespace and
-   key order are not. Lock v1 carries no such field and rejects a catalog-sourced
-   tool until a whole-schema update writes v2.
+   key order are not.
 
-6. **Lock version.** *(Evidence, from ADR-001 and `dep-41b`.)* Catalog identity
-   is persisted only in lock v2. Using a catalog layer against a v1 lock fails
-   closed and requires a whole-schema `update`. The catalog adds no obligation
-   to the v1 index-keyed scheme, which is compatibility data and retires under
-   the `dep-41b` gate.
+6. **Lock version.** *(Amended 2026-11-29.)* The original v2-only identity
+   policy prevented bootstrapping catalog installs with the legacy lock.
+   `recipe_digest` is now also permitted in v1, with exact recipe identity
+   checked before install and recorded before effects on new locks. Missing,
+   changed or removed catalog identity in an existing lock fails closed.
+   This extends the envelope, not the legacy selector classes or frozen
+   coverage. Unreached candidates remain unpinned. A complete update remains
+   the promotion point to v2 and the explicit acceptance point for changed
+   catalog content. Older clients reject extended v1 locks and may ignore
+   them outside frozen mode; they must not be used with these locks. The
+   v1 retirement gate remains `dep-41b`.
 
 7. **Candidate budget at entry.** *(Accepted 2026-10-25; reviewed against
    dep-ixd.13's public sample on 2026-11-08: retain warn-only threshold 8 as

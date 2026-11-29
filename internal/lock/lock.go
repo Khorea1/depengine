@@ -68,8 +68,7 @@ type Lock struct {
 	MethodsHash map[string]string  `toml:"methods_hash,omitempty" json:"methods_hash,omitempty"`
 	SourceHash  map[string]string  `toml:"source_hash,omitempty" json:"source_hash,omitempty"`
 	// RecipeDigest pins the canonical content digest of the catalog recipe that
-	// supplied each tool. Keys are tool names. It is present in v2 lockfiles
-	// only: lock v1 has no catalog identity and remains byte-compatible.
+	// supplied each tool. Keys are tool names. Both lock versions can carry it.
 	RecipeDigest map[string]string `toml:"recipe_digest,omitempty" json:"recipe_digest,omitempty"`
 	// UniversalProjection is the adapter-neutral plan.LockDocument encoded as JSON.
 	// It is present in v2 lockfiles; v1 remains readable for migration.
@@ -140,20 +139,17 @@ func Load(path string) (*Lock, error) {
 	if l.Version == 1 && l.UniversalProjection != "" {
 		return nil, fmt.Errorf("lock: version 1 cannot contain a universal projection")
 	}
-	if l.Version == 1 && len(l.RecipeDigest) > 0 {
-		return nil, fmt.Errorf("lock: version 1 cannot contain recipe digests")
-	}
 	if l.Version == CurrentVersion {
 		if _, err := l.ProjectionDocument(); err != nil {
 			return nil, err
 		}
-		for name, digest := range l.RecipeDigest {
-			if strings.TrimSpace(name) != name || name == "" || strings.ContainsRune(name, '\x00') {
-				return nil, fmt.Errorf("lock: invalid recipe digest tool name %q", name)
-			}
-			if err := validateRecipeDigest(digest); err != nil {
-				return nil, fmt.Errorf("lock: invalid recipe digest for tool %q: %w", name, err)
-			}
+	}
+	for name, digest := range l.RecipeDigest {
+		if strings.TrimSpace(name) != name || name == "" || strings.ContainsRune(name, '\x00') {
+			return nil, fmt.Errorf("lock: invalid recipe digest tool name %q", name)
+		}
+		if err := validateRecipeDigest(digest); err != nil {
+			return nil, fmt.Errorf("lock: invalid recipe digest for tool %q: %w", name, err)
 		}
 	}
 	for key, pin := range l.Tools {
@@ -366,26 +362,34 @@ func CatalogToolNames(s *config.Schema) []string {
 	return names
 }
 
-// ValidateCatalogLockVersion enforces that catalog-sourced identity is only
-// persisted in lock v2. A catalog layer combined with a missing or v1 lock
-// fails closed: recipe content cannot be pinned by the legacy index-keyed
-// format, so accepting it would silently drop the verification.
+// ValidateCatalogLockVersion rejects catalog-backed legacy locks without the
+// exact recipe identity. V2 retains its projection-specific validation.
 func ValidateCatalogLockVersion(s *config.Schema, l *Lock) error {
-	names := CatalogToolNames(s)
-	if len(names) == 0 {
-		return nil
-	}
 	if l != nil && l.Version == CurrentVersion {
 		return nil
 	}
-	version := "missing"
-	if l != nil {
-		version = fmt.Sprintf("v%d", l.Version)
+	return ValidateRecipeDigests(s, l)
+}
+
+// ValidateRecipeDigests checks the selected tools against the stored catalog
+// identities, including tools that are no longer supplied by a catalog.
+func ValidateRecipeDigests(s *config.Schema, l *Lock) error {
+	current, err := SnapshotRecipeDigests(s)
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf(
-		"lock: catalog-sourced tools require lock v%d (found %s): %s; run 'depengine update' without --profile to write a complete v2 projection",
-		CurrentVersion, version, strings.Join(names, ", "),
-	)
+	if l == nil {
+		if len(current) == 0 {
+			return nil
+		}
+		return fmt.Errorf("lock: catalog-sourced tools require recipe digests (found missing); run 'depengine update'")
+	}
+	for name := range s.Tools {
+		if current[name] != l.RecipeDigest[name] {
+			return fmt.Errorf("lock: missing or changed recipe digest for tool %q (found v%d); run 'depengine update'", name, l.Version)
+		}
+	}
+	return nil
 }
 
 func validateRecipeDigest(value string) error {
@@ -534,10 +538,9 @@ func Merge(existing, fresh *Lock) *Lock {
 		fresh.Version = CurrentVersion
 		fresh.UniversalProjection = existing.UniversalProjection
 	}
-	// Recipe digests belong to the v2 projection. Install never re-resolves
-	// catalog content, so the existing map is preserved verbatim; update
-	// supplies a fresh map and wins.
-	if existing.Version == CurrentVersion && len(existing.RecipeDigest) > 0 && len(fresh.RecipeDigest) == 0 {
+	// Install never changes existing recipe identity. A full update supplies
+	// a fresh digest map through the v2 projection.
+	if len(existing.RecipeDigest) > 0 && len(fresh.RecipeDigest) == 0 {
 		fresh.RecipeDigest = cloneStringMap(existing.RecipeDigest)
 	}
 	return fresh

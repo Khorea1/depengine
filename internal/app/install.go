@@ -271,6 +271,10 @@ func newInstallExecutor(p installPlan, s *config.Schema, clan string, facts *pla
 // legacy resolution. Missing or v1 locks retain the compatibility resolver
 // and persistence path; update is the promotion point to v2.
 func resolveInstallLock(ctx context.Context, p installPlan, s *config.Schema, lg *slog.Logger, rn run.Runner) (*lock.Lock, error) {
+	methods, sources, err := lock.SnapshotIntentMetadata(s)
+	if err != nil {
+		return nil, err
+	}
 	lk, err := loadLockfile(p.schema, s, p.frozen, p.facts, lg, p.lockPath)
 	if err != nil {
 		return nil, err
@@ -291,20 +295,22 @@ func resolveInstallLock(ctx context.Context, p installPlan, s *config.Schema, lg
 		}
 	}
 	if !p.frozen {
-		lg.Info("resolving legacy install lock before execution")
-		fresh, err := lock.ResolveLegacyV1(ctx, s, rn)
-		if err != nil {
-			lg.Error("could not resolve legacy install lock", "error", err, "hint", "run 'depengine update' manually")
-			return nil, exitWithCode(2)
+		fresh := &lock.Lock{Version: 1, Tools: map[string]lock.ToolPin{}, MethodsHash: methods, SourceHash: sources}
+		if lk == nil {
+			digests, err := lock.SnapshotRecipeDigests(s)
+			if err != nil {
+				return nil, err
+			}
+			if err := fresh.SetRecipeDigests(digests); err != nil {
+				return nil, err
+			}
 		}
-		merged, err := mergeInstallLock(lk, fresh)
+		lk, err = mergeInstallLock(lk, fresh)
 		if err != nil {
-			lg.Error("lockfile identity changed; refusing unpinned install", "error", err)
-			return nil, exitWithCode(2)
+			return nil, err
 		}
-		lk = merged
-		lock.ApplyLegacyV1(s, lk)
 	}
+
 	return lk, nil
 }
 
@@ -406,23 +412,12 @@ func installExitForReport(report *exec.ExecReport) error {
 	return nil
 }
 
-// finishInstallRun persists the legacy lock for v1 installs, synchronizes
+// finishInstallRun synchronizes
 // recorded versions, prints the share hint, and maps the report to an exit.
 // Frozen installs and existing v2 locks are never rewritten; v2 identity is
 // owned by update, not by the legacy resolver.
 func finishInstallRun(ctx context.Context, report *exec.ExecReport, p installPlan, s *config.Schema, lockPath string, lk *lock.Lock, lg *slog.Logger, cs *cliStyle) error {
 	if !p.dryRun {
-		if !p.frozen && (lk == nil || lk.Version != lock.CurrentVersion) {
-			if names := lock.CatalogToolNames(s); len(names) > 0 {
-				lg.Warn(
-					"not writing lock v1 for catalog-sourced tools",
-					"tools", strings.Join(names, ", "),
-					"hint", "run 'depengine update' without --profile to write a complete v2 projection",
-				)
-			} else {
-				saveResolvedLegacyInstallLock(lockPath, lk, lg, p.diagnose)
-			}
-		}
 		// Reconcile recorded versions with the lock: backfill versions the
 		// adapter could not determine (e.g. {latest} pins baked into URLs)
 		// and surface installed-vs-pinned mismatches instead of a silent
@@ -519,8 +514,8 @@ func runInstall(cmd *cobra.Command, installSchema, installManifest *string, inst
 	}
 	defer unlockMutations()
 
-	// A non-dry-run install can persist a legacy v1 lock after executing.
-	// Keep its initial lock read and final Save in the same per-file transaction
+	// A non-dry-run install persists legacy pins before candidate effects.
+	// Keep its initial lock read and candidate saves in the same per-file transaction
 	// as update, even if the installation itself takes time.
 	if !p.dryRun {
 		txn, err := lock.AcquireTransaction(ctx, lockPath)
@@ -532,6 +527,14 @@ func runInstall(cmd *cobra.Command, installSchema, installManifest *string, inst
 	lk, err := resolveInstallLock(ctx, p, s, lg, run.OSExecRunner{})
 	if err != nil {
 		return err
+	}
+	if !p.frozen && lk != nil && lk.Version == 1 {
+		if !p.dryRun {
+			if err := lock.Save(lockPath, lk); err != nil {
+				return fmt.Errorf("persist legacy install metadata: %w", err)
+			}
+		}
+		exec.WithCandidatePinning(newLegacyCandidatePinner(lk, lockPath, p.dryRun, run.OSExecRunner{}))(ex)
 	}
 	if lk != nil && lk.Version == lock.CurrentVersion {
 		document, err := lk.ProjectionDocument()
