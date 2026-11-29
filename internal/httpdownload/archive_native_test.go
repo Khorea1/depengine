@@ -120,6 +120,48 @@ func TestExtractTarNative(t *testing.T) {
 		t.Fatalf("extracted mode = %o, want 755", info.Mode().Perm())
 	}
 }
+func TestTarUnixModes(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		typeflag byte
+		mode     int64
+		wantErr  bool
+	}{
+		{"file permissions", tar.TypeReg, 0o4755, false},
+		{"unix file", tar.TypeReg, 0o100755, false},
+		{"unix directory", tar.TypeDir, 0o40755, false},
+		{"negative", tar.TypeReg, -1, true},
+		{"unknown bits", tar.TypeReg, 0o200755, true},
+		{"file as directory", tar.TypeReg, 0o40755, true},
+		{"directory as file", tar.TypeDir, 0o100755, true},
+		{"unsupported type bits", tar.TypeReg, 0o60755, true},
+		{"symlink as file", tar.TypeSymlink, 0o100777, true},
+		{"unix symlink", tar.TypeSymlink, 0o120777, false},
+		{"hardlink as directory", tar.TypeLink, 0o40755, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := tarEntry{header: tar.Header{Name: "item", Typeflag: tc.typeflag, Mode: tc.mode}}
+			if tc.typeflag == tar.TypeSymlink || tc.typeflag == tar.TypeLink {
+				entry.header.Linkname = "target"
+			}
+			entries := []tarEntry{{header: tar.Header{Name: "target", Typeflag: tar.TypeReg, Mode: 0o644}, body: []byte("target")}, entry}
+			dest := t.TempDir()
+			err := extractTarStream(context.Background(), bytes.NewReader(plainTarBytes(t, entries)), dest)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("extractTarStream() error = %v, want error %v", err, tc.wantErr)
+			}
+			if err == nil && tc.typeflag != tar.TypeSymlink && runtime.GOOS != "windows" {
+				info, err := os.Stat(filepath.Join(dest, "item"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.Mode().Perm() != 0o755 {
+					t.Fatalf("mode = %o, want 755", info.Mode().Perm())
+				}
+			}
+		})
+	}
+}
 
 func TestNativeArchiveExtractionRejectsPreexistingSymlinkPivot(t *testing.T) {
 	tests := []struct {

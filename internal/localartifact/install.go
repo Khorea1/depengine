@@ -721,7 +721,7 @@ func extractTar(source *os.File, destination *os.Root, gzipped bool) (map[string
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			archiveMode, err := tarPermissionMode(hdr.Mode)
+			archiveMode, err := tarPermissionMode(hdr.Mode, hdr.Typeflag)
 			if err != nil {
 				return nil, fmt.Errorf("archive directory %q: %w", hdr.Name, err)
 			}
@@ -734,7 +734,7 @@ func extractTar(source *os.File, destination *os.Root, gzipped bool) (map[string
 			}
 			directoryModes[target] = mode
 		case tar.TypeReg:
-			archiveMode, err := tarPermissionMode(hdr.Mode)
+			archiveMode, err := tarPermissionMode(hdr.Mode, hdr.Typeflag)
 			if err != nil {
 				return nil, fmt.Errorf("archive file %q: %w", hdr.Name, err)
 			}
@@ -766,15 +766,17 @@ func extractTar(source *os.File, destination *os.Root, gzipped bool) (map[string
 	return directoryModes, nil
 }
 
-// tarPermissionMode validates the signed archive mode before translating its
-// permission bits. TAR modes may include setuid, setgid, and sticky bits, but
-// must not contain negative or out-of-range values that could be truncated.
-func tarPermissionMode(mode int64) (os.FileMode, error) {
-	if mode < 0 || mode > 0o7777 {
+func tarPermissionMode(mode int64, typeflag byte) (os.FileMode, error) {
+	if mode < 0 || mode&^int64(0o177777) != 0 {
 		return 0, fmt.Errorf("mode %d is outside the supported permission range", mode)
 	}
-	// The range check makes this conversion safe; the mask preserves the
-	// permission-only behavior of os.FileMode.Perm().
+	expected := int64(0o100000)
+	if typeflag == tar.TypeDir {
+		expected = 0o040000
+	}
+	if kind := mode & 0o170000; kind != 0 && kind != expected {
+		return 0, fmt.Errorf("mode %o does not match archive entry type %d", mode, typeflag)
+	}
 	return os.FileMode(mode & 0o777), nil
 }
 
