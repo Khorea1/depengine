@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/exectest"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/planner"
@@ -200,6 +201,15 @@ func TestHTTPScopeUserRawBinaryInstallCheckRemoveRoundTrip(t *testing.T) {
 	}
 	if observation.Presence != plan.PresencePresent {
 		t.Fatalf("Observe presence = %q, want present", observation.Presence)
+	}
+	executor := exec.New()
+	exec.WithRunner(run.OSExecRunner{})(executor)
+	exec.WithAdapters(adapter)(executor)
+	for range 2 {
+		verification, err := executor.VerifyResolvedCandidate(ctx, tool, mc, resolved)
+		if err != nil || verification.State != plan.StateSatisfied {
+			t.Fatalf("installed verification = %+v, %v", verification, err)
+		}
 	}
 
 	// Remove clears the payload and the link.

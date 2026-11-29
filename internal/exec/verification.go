@@ -38,6 +38,12 @@ func (ex *Executor) verifyResolvedCandidate(ctx context.Context, tool *config.To
 	displayKind := displayMethodKind(method)
 	observation := ex.observeResolvedCandidate(ctx, tool, method, adapter, resolved, displayKind)
 	desired := projectVerificationIdentity(method, resolved.Identity)
+	if method.Kind == "http" || method.Kind == "github" {
+		// Artifact scope selects placement defaults; overrides can make either
+		// scope use the same paths. The adapter verifies the effective paths,
+		// not an independently observable scope identity.
+		desired.Scope = ""
+	}
 	if resolved.LockDelegated && resolved.Identity.RequestedVersion == nil {
 		desired.Version = ""
 		desired.Revision = ""
@@ -57,6 +63,17 @@ func verificationDetail(v plan.VerificationResult) string {
 			parts = append(parts, fmt.Sprintf("%s: desired=%q observed=%q", drift.Field, drift.Desired, drift.Observed))
 		}
 		return strings.Join(parts, "; ")
+	}
+	if v.State == plan.StateUnknown && len(v.Unverifiable) > 0 {
+		fields := make([]string, len(v.Unverifiable))
+		for i, field := range v.Unverifiable {
+			fields[i] = string(field)
+		}
+		detail := "unverifiable: " + strings.Join(fields, ", ")
+		if v.Detail != "" {
+			detail = v.Detail + "; " + detail
+		}
+		return detail
 	}
 	return v.Detail
 }
