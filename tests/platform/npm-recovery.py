@@ -26,6 +26,44 @@ import tomllib
 
 PACKAGE = "depengine-recovery-probe"
 VERSION = "1.2.3"
+REPLACEMENT_VERSIONS = ("1.2.3", "1.2.4", "1.2.5")
+
+
+def package_archive(name, version, script):
+    """Build one fixture tarball with a postinstall that runs `script`."""
+    package = {"name": name, "version": version,
+               "scripts": {"postinstall": "node postinstall.js"}}
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as archive:
+        for path, data in [("package.json", json.dumps(package).encode()),
+                           ("postinstall.js", script)]:
+            info = tarfile.TarInfo("package/" + path)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    return package, buf.getvalue()
+
+
+def new_registry():
+    """Serve a mutable path->(bytes, content_type) table on loopback."""
+    assets, hits = {}, []
+
+    class Registry(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            if self.path not in assets:
+                self.send_error(404)
+                return
+            data, content_type = assets[self.path]
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_):
+            pass
+
+    return http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry), assets, hits
 
 
 def live_session_processes(sid):
@@ -65,8 +103,6 @@ def stop_session(process):
 
 def probe(binary, npm, node, root, interrupt):
     name = PACKAGE
-    package = {"name": name, "version": VERSION,
-               "scripts": {"postinstall": "node postinstall.js"}}
     # The real installer must see the durable fence BEFORE producing effects.
     script = b"""const fs = require('fs');
 const p = process.env.PROBE_ROOT;
@@ -82,40 +118,11 @@ if (fs.existsSync(p + '/pause')) {
     }, 50);
 }
 """
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as archive:
-        for path, data in [("package.json", json.dumps(package).encode()),
-                           ("postinstall.js", script)]:
-            info = tarfile.TarInfo("package/" + path)
-            info.size = len(data)
-            archive.addfile(info, io.BytesIO(data))
-    tgz = buf.getvalue()
-    hits = []
+    package, tgz = package_archive(name, VERSION, script)
     payload = b"#!/bin/sh\nexit 0\n"
+    server, assets, hits = new_registry()
 
-    class Registry(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            hits.append(self.path)
-            if self.path == "/" + name:
-                data = json.dumps(packument).encode()
-                content_type = "application/json"
-            elif self.path == tarball_path:
-                data, content_type = tgz, "application/octet-stream"
-            elif self.path in ("/fallback", "/other"):
-                data, content_type = payload, "application/octet-stream"
-            else:
-                self.send_error(404)
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-        def log_message(self, *_):
-            pass
-
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry) as server:
+    with server:
         url = f"http://127.0.0.1:{server.server_port}"
         tarball_path = f"/{name}/-/{name}-{VERSION}.tgz"
         package["dist"] = {"tarball": url + tarball_path,
@@ -123,6 +130,10 @@ if (fs.existsSync(p + '/pause')) {
                            "integrity": "sha512-" + base64.b64encode(hashlib.sha512(tgz).digest()).decode()}
         packument = {"name": name, "dist-tags": {"latest": VERSION},
                      "versions": {VERSION: package}}
+        assets["/" + name] = (json.dumps(packument).encode(), "application/json")
+        assets[tarball_path] = (tgz, "application/octet-stream")
+        assets["/fallback"] = (payload, "application/octet-stream")
+        assets["/other"] = (payload, "application/octet-stream")
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -145,10 +156,10 @@ method_order = ["npm", "http"]
 [tools.probe]
 method_only = ["npm", "http"]
 npm = {{ pkg = "{name}", version = "{VERSION}" }}
-http = {{ url = "{url}/fallback", checksum = "sha256:{hashlib.sha256(payload).hexdigest()}", binary = "probe", extract_to = {json.dumps(str(root / 'fallback-bin'))} }}
+http = {{ url = "{url}/fallback", checksum = "sha256:{hashlib.sha256(payload).hexdigest()}", binary = "probe", extract_to = {json.dumps(str(root / 'fallback-bin'))}, sudo_required = false }}
 [tools.other]
 method_only = ["http"]
-http = {{ url = "{url}/other", checksum = "sha256:{hashlib.sha256(payload).hexdigest()}", binary = "other", extract_to = {json.dumps(str(root / 'other-bin'))} }}
+http = {{ url = "{url}/other", checksum = "sha256:{hashlib.sha256(payload).hexdigest()}", binary = "other", extract_to = {json.dumps(str(root / 'other-bin'))}, sudo_required = false }}
 ''')
             lock = root / "depengine.lock"
             state_path = root / "state" / "depengine" / "state.json"
@@ -293,15 +304,246 @@ http = {{ url = "{url}/other", checksum = "sha256:{hashlib.sha256(payload).hexdi
             thread.join()
 
 
+def replacement_probe(binary, npm, node, root):
+    """Crash inside a real replacement install and prove fail-closed recovery."""
+    name = PACKAGE
+    old, new, failed = REPLACEMENT_VERSIONS
+
+    def fence_script(version, boundary):
+        expect = "replacement" if boundary == "replacement" else "attempt"
+        return f"""const fs = require('fs');
+const p = process.env.PROBE_ROOT;
+const state = JSON.parse(fs.readFileSync(p + '/state/depengine/state.json'));
+const attempt = state.install_attempts && state.install_attempts.probe;
+const replacement = state.replacement_transactions && state.replacement_transactions.probe;
+if ('{expect}' === 'replacement' ? !(replacement && !attempt) : !(attempt && !replacement)) process.exit(91);
+fs.appendFileSync(p + '/effects', 'postinstall-{version}\\n');
+if (fs.existsSync(p + '/fail-{version}')) process.exit(42);
+if (fs.existsSync(p + '/pause-{version}')) {{
+    fs.writeFileSync(p + '/paused-{version}.tmp', String(process.pid));
+    fs.renameSync(p + '/paused-{version}.tmp', p + '/paused-{version}');
+    const timer = setInterval(() => {{
+        if (fs.existsSync(p + '/release')) clearInterval(timer);
+    }}, 50);
+}}
+""".encode()
+
+    packages, tarballs = {}, {}
+    for version in REPLACEMENT_VERSIONS:
+        boundary = "attempt" if version == old else "replacement"
+        packages[version], tarballs[version] = package_archive(
+            name, version, fence_script(version, boundary))
+    server, assets, hits = new_registry()
+    with server:
+        url = f"http://127.0.0.1:{server.server_port}"
+        for version in REPLACEMENT_VERSIONS:
+            tarball_path = f"/{name}/-/{name}-{version}.tgz"
+            tgz = tarballs[version]
+            packages[version]["dist"] = {
+                "tarball": url + tarball_path,
+                "shasum": hashlib.sha1(tgz).hexdigest(),
+                "integrity": "sha512-" + base64.b64encode(hashlib.sha512(tgz).digest()).decode(),
+            }
+            assets[tarball_path] = (tgz, "application/octet-stream")
+        assets["/" + name] = (json.dumps({
+            "name": name, "dist-tags": {"latest": failed},
+            "versions": packages,
+        }).encode(), "application/json")
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for directory in ("home", "config", "state", "cache", "data", "tmp", "prefix"):
+                (root / directory).mkdir()
+            (root / "prefix" / "lib" / "node_modules").mkdir(parents=True)
+            env = {"PATH": os.pathsep.join([str(Path(npm).parent), str(Path(node).parent), "/usr/bin", "/bin"]),
+                   "HOME": str(root / "home"), "USERPROFILE": str(root / "home"),
+                   "TMPDIR": str(root / "tmp"), "PROBE_ROOT": str(root), "LC_ALL": "C",
+                   "NPM_CONFIG_PREFIX": str(root / "prefix"), "NPM_CONFIG_CACHE": str(root / "cache" / "npm"),
+                   "NPM_CONFIG_USERCONFIG": str(root / "home" / ".npmrc"),
+                   "NPM_CONFIG_GLOBALCONFIG": str(root / "prefix" / "etc" / "npmrc"),
+                   "NPM_CONFIG_REGISTRY": url, "NPM_CONFIG_AUDIT": "false", "NPM_CONFIG_FUND": "false",
+                   "NPM_CONFIG_UPDATE_NOTIFIER": "false", "NPM_CONFIG_FETCH_RETRIES": "0"}
+            env.update({"XDG_" + key + "_HOME": str(root / key.lower()) for key in ("CONFIG", "STATE", "CACHE", "DATA")})
+            schema = root / "schema.toml"
+            lock = root / "depengine.lock"
+            state_path = root / "state" / "depengine" / "state.json"
+            effects = root / "effects"
+            release = root / "release"
+
+            def write_schema(version):
+                schema.write_text(f'''schema_version = 1
+[defaults]
+method_order = ["npm"]
+[tools.probe]
+method_only = ["npm"]
+npm = {{ pkg = "{name}", version = "{version}" }}
+''')
+
+            def run(args, expected=0):
+                result = subprocess.run(args, env=env, cwd=root, text=True,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+                print(f"$ {' '.join(map(str, args))}\n{result.stdout}exit={result.returncode}", flush=True)
+                if result.returncode != expected:
+                    raise RuntimeError(f"expected exit {expected}, got {result.returncode}")
+                return result.stdout
+
+            def read_state():
+                return json.loads(state_path.read_text())
+
+            def check(condition, label):
+                if not condition:
+                    raise RuntimeError(label)
+                print("PASS: " + label, flush=True)
+
+            def npm_version():
+                inventory = json.loads(run([npm, "ls", "-g", "--json", "--depth=0"]))
+                return inventory.get("dependencies", {}).get(name, {}).get("version", "")
+
+            def lock_entry():
+                document = tomllib.loads(lock.read_text())
+                return document, next(e for e in json.loads(document["universal_projection"])["entries"]
+                                      if e["tool"]["name"] == "probe")
+
+            install_args = [binary, "install", "--schema", str(schema), "--no-manifest", "--no-catalog"]
+            update_args = [binary, "update", "--schema", str(schema), "--no-manifest", "--no-catalog"]
+            upgrade_args = [binary, "upgrade", "--schema", str(schema), "--no-manifest", "--no-catalog",
+                            "--force", "--only", "probe"]
+
+            run([npm, "--version"])
+            run([node, "--version"])
+            run([binary, "--version"])
+            write_schema(old)
+            run(install_args + ["--only", "probe"])
+            check(npm_version() == old and effects.read_text() == f"postinstall-{old}\n",
+                  "baseline npm install records one tracked version and one hook effect")
+            run(update_args)
+            document, entry = lock_entry()
+            check(document["version"] == 2 and entry["identity"]["version"] == old,
+                  "update pinned the installed version as a v2 target")
+            write_schema(new)
+            run(update_args)
+            document, entry = lock_entry()
+            check(entry["identity"]["version"] == new, "schema change retargeted the v2 lock")
+            pinned_lock = lock.read_bytes()
+
+            (root / f"pause-{new}").touch()
+            with (root / "interrupted.log").open("w+") as log:
+                print(f"$ {' '.join(upgrade_args)} (interrupt with SIGKILL)", flush=True)
+                process = subprocess.Popen(upgrade_args, env=env, cwd=root,
+                                           stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                try:
+                    paused = root / f"paused-{new}"
+                    wait_until(lambda: paused.exists() or process.poll() is not None,
+                               "replacement postinstall did not reach pause barrier", timeout=120)
+                    check(process.poll() is None and paused.exists(), "CLI alive at replacement install boundary")
+                    hook_pid = int(paused.read_text())
+                    check(hook_pid in live_session_processes(process.pid),
+                          "real replacement postinstall is active in isolated session")
+                    process.kill()
+                    check(process.wait(timeout=5) == -signal.SIGKILL,
+                          "depengine killed without graceful cleanup at replacement boundary")
+                    check(hook_pid in live_session_processes(process.pid),
+                          "replacement postinstall survives depengine death")
+                    saved = read_state()
+                    tx = saved["replacement_transactions"]["probe"]
+                    check(tx["journal"]["phase"] == "installing" and "probe" not in saved.get("install_attempts", {}),
+                          "durable replacement WAL records the installing phase and released the attempt marker")
+                    check(npm_version() != old, "tracked old version was removed before the interrupted install")
+                    check(lock.read_bytes() == pinned_lock, "interrupted replacement did not rewrite the lock")
+                    check(effects.read_text() == f"postinstall-{old}\npostinstall-{new}\n",
+                          "each version's hook ran exactly once before the kill")
+                    why = json.loads(run([binary, "why", "probe", "--json", "--schema", str(schema),
+                                          "--no-manifest", "--no-catalog"]))
+                    check([r["reason_code"] for r in why["data"].get("recovery", [])] ==
+                          ["replacement_recovery_pending"],
+                          "why reports the replacement recovery boundary instead of probing candidates")
+                    for args in ([binary, "remove", "probe", "--schema", str(schema)],
+                                 [binary, "remove", "--all", "--force"],
+                                 [binary, "forget", "probe"]):
+                        message = run(args, 3)
+                        check("replacement" in message and read_state() == saved and lock.read_bytes() == pinned_lock,
+                              f"{args[1]} refuses while the replacement WAL is unresolved")
+                    run([binary, "undo", "--list"])
+                    check(read_state() == saved, "snapshot listing remains available under a replacement WAL")
+                    release.touch()
+                    wait_until(lambda: not live_session_processes(process.pid),
+                               "orphaned npm session did not finish", timeout=120)
+                    check(npm_version() == new, "orphaned real npm completed the replacement target")
+                    completed_effects = effects.read_text()
+                    run(install_args + ["--only", "probe"])
+                    current = read_state()
+                    check("probe" not in current.get("replacement_transactions", {})
+                          and current["tools"]["probe"]["version"] == new,
+                          "recovery recorded the externally completed install without replaying it")
+                    check(effects.read_text() == completed_effects, "recovery did not re-run the completed postinstall")
+                    check(lock.read_bytes() == pinned_lock, "recovery preserved the pinned lock")
+                    run(upgrade_args)
+                    check(read_state() == current, "upgrade after recovery finds nothing to replace")
+                finally:
+                    stop_session(process)
+                    log.seek(0)
+                    print(log.read(), flush=True)
+
+            # A failed replacement install leaves both identities absent; recovery
+            # may retry the install, but never while the failure is still present.
+            write_schema(failed)
+            run(update_args)
+            document, entry = lock_entry()
+            check(entry["identity"]["version"] == failed, "second retarget pinned the next version")
+            failed_lock = lock.read_bytes()
+            (root / f"fail-{failed}").touch()
+            run(upgrade_args, 1)
+            saved = read_state()
+            tx = saved["replacement_transactions"]["probe"]
+            check(tx["journal"]["phase"] == "installing" and npm_version() == "",
+                  "failed replacement install keeps the WAL and leaves no installed identity")
+            why = json.loads(run([binary, "why", "probe", "--json", "--schema", str(schema),
+                                  "--no-manifest", "--no-catalog"]))
+            check([r["reason_code"] for r in why["data"].get("recovery", [])] ==
+                  ["replacement_recovery_pending"], "failed replacement stays fenced")
+            # Recovery refuses to retry while the recorded failure is still
+            # observable, so the boundary is reported rather than hidden.
+            run(install_args + ["--only", "probe"], 3)
+            check(read_state()["replacement_transactions"]["probe"]["journal"]["phase"] == "installing"
+                  and lock.read_bytes() == failed_lock,
+                  "retry with the failure still present does not publish the target")
+            (root / f"fail-{failed}").unlink()
+            run(install_args + ["--only", "probe"])
+            current = read_state()
+            check("probe" not in current.get("replacement_transactions", {})
+                  and current["tools"]["probe"]["version"] == failed and npm_version() == failed,
+                  "recovery retried the absent install and committed the exact target")
+            # The failed install is not replayed until recovery runs it again:
+            # one effect from the failed upgrade, one from the fenced retry, one
+            # from the retry that finally verified the target.
+            attempts = effects.read_text().count(f"postinstall-{failed}\n")
+            check(attempts == 3,
+                  "recovery re-ran the failed hook on retry and once more on success")
+            check(lock.read_bytes() == failed_lock, "recovered retry preserved the pinned lock")
+            run([binary, "remove", "probe", "--schema", str(schema)])
+            check(npm_version() == "" and "probe" not in read_state().get("tools", {}),
+                  "removal after replacement recovery releases the package and tracking")
+            check("/fallback" not in hits, "replacement scenario never used a fallback source")
+        finally:
+            server.shutdown()
+            thread.join()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", help="path to the built depengine binary")
     parser.add_argument("--interrupt", action="store_true", help="kill depengine during a real npm postinstall")
+    parser.add_argument("--replace", action="store_true",
+                        help="kill depengine inside a real replacement install and verify recovery")
     args = parser.parse_args()
     if not sys.platform.startswith("linux"):
         parser.error("this probe requires Linux")
     npm, node = shutil.which("npm"), shutil.which("node")
-    if not npm or not node or (args.interrupt and not shutil.which("ps")):
-        parser.error("npm and node are required; --interrupt also requires procps ps")
+    needs_ps = args.interrupt or args.replace
+    if not npm or not node or (needs_ps and not shutil.which("ps")):
+        parser.error("npm and node are required; --interrupt and --replace also require procps ps")
     with tempfile.TemporaryDirectory(prefix="depengine-npm-recovery-") as tmp:
-        probe(str(Path(args.binary).resolve()), npm, node, Path(tmp), args.interrupt)
+        if args.replace:
+            replacement_probe(str(Path(args.binary).resolve()), npm, node, Path(tmp))
+        else:
+            probe(str(Path(args.binary).resolve()), npm, node, Path(tmp), args.interrupt)

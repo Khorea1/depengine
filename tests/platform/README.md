@@ -135,3 +135,36 @@ refuse without adoption or fallback. The harness manually removes the package
 and repairs the marker before `forget`, then repeats the successful lifecycle.
 It kills remaining fixture processes on failure. The two modes cover real npm
 on Linux, not power loss, native-manager recovery or other platforms.
+
+Run the replacement crash-recovery scenario:
+
+```sh
+python3 tests/platform/npm-recovery.py /tmp/depengine-recovery --replace
+```
+
+The fixture builds three versions of the same package. Each postinstall inspects
+`state.json` and exits 91 unless the boundary it expects is present: an ordinary
+`install_attempts` entry for the baseline install, a
+`replacement_transactions` entry without an attempt for upgrade installs. The
+probe installs and pins one version, retargets the v2 lock to the next, then
+pauses the replacement postinstall and SIGKILLs only depengine. The WAL must
+record the `installing` phase, the old tracked version must already be gone, the
+lock must be unchanged, and each hook must have run exactly once. While the
+hook survives, `why --json` reports `replacement_recovery_pending`, and
+`remove`, `remove --all --force` and `forget` must all refuse with exit 3;
+`undo --list` stays available. After the orphaned hook completes, the next
+install records the externally completed install without replaying it. The
+probe then retargets the lock again, makes the replacement hook fail with exit
+42, and confirms that the failed upgrade keeps the WAL and leaves no installed
+identity. Recovery retries the install, re-runs the failed hook, and still
+refuses with exit 3 while the recorded failure remains; once the fixture is
+repaired the retry commits the exact pinned target, preserves the lock, and
+removal releases the package and tracking. No fallback source is ever used.
+
+npm 12 blocks install-time lifecycle scripts by default and still exits 0, so a
+silently incomplete install would be possible. depengine therefore passes
+`--allow-scripts=<requested dependency>` on global installs. The flag is
+accepted by npm 10 and 11 and only authorizes the requested package's scripts;
+`--ignore-scripts` and a user's stricter `allowScripts` policy still take
+precedence. The harness requires a current npm and fails if the fixture hook
+does not run.
