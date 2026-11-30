@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/state"
 )
 
@@ -18,9 +17,6 @@ func holdHostMutations(ctx context.Context, readOnly bool) (func(), error) {
 	lock, err := state.LockMutationsContext(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("host mutation lock: %w", err)
-	}
-	if warning := lock.Warning(); warning != "" {
-		log.Default.Warn("host mutation coordination degraded", "reason", warning)
 	}
 	return func() { _ = lock.Close() }, nil
 }

@@ -10,20 +10,14 @@ import (
 	"github.com/Khorea1/depengine/internal/privatepath"
 )
 
-// mutationLocks holds the cross-root host lock (when available), the legacy
-// temp-root host lock, and the state-root lock. Close releases them in reverse
+// mutationLocks holds the cross-root host lock, the legacy temp-root host
+// lock, and the state-root lock. Close releases them in reverse
 // acquisition order. All callers must acquire them in the same order.
 type mutationLocks struct {
-	shared  io.Closer
-	host    io.Closer
-	state   io.Closer
-	warning string
+	shared io.Closer
+	host   io.Closer
+	state  io.Closer
 }
-
-// Warning reports why the cross-root host lock could not be established, or
-// the empty string when it was. A degraded lock still serializes processes
-// that share the temp namespace, never more.
-func (m *mutationLocks) Warning() string { return m.warning }
 
 func (m *mutationLocks) Close() error {
 	var errs []error
@@ -42,8 +36,7 @@ func (m *mutationLocks) Close() error {
 // LockMutationsContext serializes CLI mutations across independent state roots
 // and temp namespaces that share a per-user configuration directory, then
 // holds the legacy temp-root host lock for older clients, then the state-root
-// lock. The first lock is best-effort: without a usable config directory the
-// caller gets a warning and only the temp/state namespaces are serialized.
+// lock. Failure to acquire any lock prevents the mutation.
 // These are serialization guards, not resource ownership or crash recovery.
 // Acquire before any state/lockfile locks, and hold through final persistence.
 func LockMutationsContext(ctx context.Context) (*mutationLocks, error) {
@@ -54,14 +47,11 @@ func LockMutationsContext(ctx context.Context) (*mutationLocks, error) {
 		return nil, err
 	}
 	locks := &mutationLocks{}
-	shared, sharedErr := lockSharedHostMutations(ctx)
-	if sharedErr == nil {
-		locks.shared = shared
-	} else if ctx.Err() != nil {
-		return nil, ctx.Err()
-	} else {
-		locks.warning = fmt.Sprintf("config-root host mutation lock unavailable; cross-root serialization is limited to the temp namespace: %v", sharedErr)
+	shared, err := lockSharedHostMutations(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("config-root host mutation lock: %w", err)
 	}
+	locks.shared = shared
 
 	// Legacy temp-root host lock: older clients and any process that shares
 	// TMPDIR still serialize against this one.

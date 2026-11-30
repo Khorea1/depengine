@@ -31,6 +31,16 @@ func TestMutationLockChild(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	lock, err := LockMutationsContext(ctx)
+	if mode == "unavailable" {
+		if lock != nil {
+			_ = lock.Close()
+			t.Fatal("acquired mutation lock without a usable config namespace")
+		}
+		if err == nil || !strings.Contains(err.Error(), "config-root host mutation lock") {
+			t.Fatalf("expected config-root lock error, got %v", err)
+		}
+		return
+	}
 	if mode == "blocked" {
 		if lock != nil {
 			_ = lock.Close()
@@ -112,9 +122,6 @@ func TestMutationLockSerializesDistinctTempNamespacesForSameConfig(t *testing.T)
 			_ = held.Close()
 		}
 	})
-	if held.Warning() != "" {
-		t.Fatalf("shared lock unexpectedly degraded: %s", held.Warning())
-	}
 	// macOS resolves os.UserConfigDir from HOME, not XDG_CONFIG_HOME, so assert
 	// the location the host actually shares instead of the Linux convention.
 	configDir, err := os.UserConfigDir()
@@ -145,9 +152,7 @@ func TestMutationLockSerializesDistinctTempNamespacesForSameConfig(t *testing.T)
 	child("released")
 }
 
-// A missing or unusable configuration directory must not break mutations that
-// previously worked in the temp namespace; it must be reported as degraded.
-func TestMutationLockWarnsWhenConfigNamespaceIsUnusable(t *testing.T) {
+func TestMutationLockRefusesUnusableConfigNamespaceAndRecovers(t *testing.T) {
 	isolateMutationLockTestNamespace(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -168,14 +173,22 @@ func TestMutationLockWarnsWhenConfigNamespaceIsUnusable(t *testing.T) {
 	}
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
-	lock, err := LockMutationsContext(context.Background())
-	if err != nil {
-		t.Fatalf("mutation lock should still work without the config namespace: %v", err)
+	child := func(mode string) {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestMutationLockChild$") // #nosec G204,G702 -- fixed test helper entry point.
+		cmd.Env = append(os.Environ(),
+			"TMPDIR="+t.TempDir(),
+			"XDG_STATE_HOME="+t.TempDir(),
+			"DEPENGINE_MUTATION_LOCK_CHILD="+mode)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("child mode %s: %v\n%s", mode, err, output)
+		}
 	}
-	defer func() { _ = lock.Close() }()
-	if !strings.Contains(lock.Warning(), "config-root host mutation lock unavailable") {
-		t.Fatalf("warning = %q, want degraded config-root coordination", lock.Warning())
+	child("unavailable")
+	if err := os.Remove(configPath); err != nil {
+		t.Fatal(err)
 	}
+	child("released")
 }
 
 // Different XDG state roots do not mean different host package inventories.
