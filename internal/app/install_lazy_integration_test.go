@@ -26,7 +26,7 @@ type policyInstallAdapter struct {
 func (a *policyInstallAdapter) InstallResolved(_ context.Context, _ run.Runner, _ *config.Tool, method *config.MethodCandidate, resolved *plan.ResolvedInstallPlan) error {
 	a.installs++
 	if _, err := os.Stat(a.path); !os.IsNotExist(err) {
-		return fmt.Errorf("unexpected project lock: %v", err)
+		return fmt.Errorf("unexpected project lock: %w", err)
 	}
 	if method.LockedVersion != "" {
 		return fmt.Errorf("unexpected legacy pin: %s", method.LockedVersion)
@@ -169,22 +169,25 @@ pkg = "probe"
 			}
 			if !fail {
 				// Change desired version; no implicit upgrade or fallback without a lock.
+				// #nosec G304 -- fixture-controlled schema path inside the test temp dir.
 				body, err := os.ReadFile(schema)
 				if err != nil {
 					t.Fatal(err)
 				}
 				changed := strings.Replace(string(body), "[tools.probe.npm]\npkg = \"probe\"", "[tools.probe.npm]\npkg = \"probe\"\nversion = \"2.0.0\"", 1)
-				if err := os.WriteFile(schema, []byte(changed), 0600); err != nil {
+				if err := os.WriteFile(schema, []byte(changed), 0600); err != nil { // #nosec G703 -- fixture-controlled schema path inside the test temp dir.
 					t.Fatal(err)
 				}
 				if err := runInstall(); err == nil {
 					t.Fatal("unlocked drift accepted")
 				}
 			}
+			// #nosec G304 -- fixture-owned file inside the test temp dir.
 			mutations, err := os.ReadFile(filepath.Join(dir, "mutations"))
 			if err != nil || string(mutations) != "entered\n" {
 				t.Fatalf("mutations=%q, err=%v", mutations, err)
 			}
+			// #nosec G304 -- fixture-owned file inside the test temp dir.
 			calls, err := os.ReadFile(filepath.Join(dir, "npm-calls"))
 			if err != nil || strings.Contains(string(calls), "view ") {
 				t.Fatalf("unexpected resolution: %s, %v", calls, err)

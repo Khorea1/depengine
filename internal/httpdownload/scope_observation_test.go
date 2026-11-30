@@ -27,10 +27,10 @@ func TestScopedArtifactVerificationUsesEffectivePlacement(t *testing.T) {
 					root := t.TempDir()
 					payload := filepath.Join(root, "payload")
 					links := filepath.Join(root, "links")
-					if err := os.MkdirAll(payload, 0o755); err != nil {
+					if err := os.MkdirAll(payload, 0o750); err != nil {
 						t.Fatal(err)
 					}
-					if err := os.MkdirAll(links, 0o755); err != nil {
+					if err := os.MkdirAll(links, 0o750); err != nil {
 						t.Fatal(err)
 					}
 					tool := &config.Tool{Name: "demo"}
@@ -41,7 +41,7 @@ func TestScopedArtifactVerificationUsesEffectivePlacement(t *testing.T) {
 						method.Config["entrypoints"] = map[string]string{"demo": "bin/demo"}
 						method.OwnsArchivePayload = true
 						file = "bin/demo"
-						if err := os.MkdirAll(filepath.Join(payload, "bin"), 0o755); err != nil {
+						if err := os.MkdirAll(filepath.Join(payload, "bin"), 0o750); err != nil {
 							t.Fatal(err)
 						}
 						owner, err := expectedArchiveOwnership(tool, method)
@@ -52,6 +52,8 @@ func TestScopedArtifactVerificationUsesEffectivePlacement(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
+
+					// #nosec G306 -- the fixture must be executable.
 					if err := os.WriteFile(filepath.Join(payload, file), []byte("payload"), 0o700); err != nil {
 						t.Fatal(err)
 					}

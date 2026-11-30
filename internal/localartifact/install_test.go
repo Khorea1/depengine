@@ -237,7 +237,7 @@ func TestInstallTarUnixModes(t *testing.T) {
 					t.Fatal(err)
 				}
 				dest := filepath.Join(t.TempDir(), "payload")
-				if err := os.Mkdir(dest, 0o755); err != nil {
+				if err := os.Mkdir(dest, 0o750); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(filepath.Join(dest, "old"), []byte("preserved"), 0o600); err != nil {
@@ -248,6 +248,7 @@ func TestInstallTarUnixModes(t *testing.T) {
 					t.Fatalf("Install() error = %v, want error %v", err, tc.wantErr)
 				}
 				if tc.wantErr {
+					// #nosec G304 -- destination created by the test itself.
 					got, err := os.ReadFile(filepath.Join(dest, "old"))
 					if err != nil || string(got) != "preserved" {
 						t.Fatalf("destination changed: %q, %v", got, err)

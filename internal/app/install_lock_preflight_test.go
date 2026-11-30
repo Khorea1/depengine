@@ -30,6 +30,7 @@ func TestPolicyInstallLockMissingOrInvalid(t *testing.T) {
 		if got, err := resolveInstallLock(p, schema, log.Default); err == nil || got != nil {
 			t.Fatalf("invalid lock accepted: %+v, %v", got, err)
 		}
+		// #nosec G304 -- lock path created by the test itself.
 		after, err := os.ReadFile(path)
 		if err != nil || string(after) != contents {
 			t.Fatalf("invalid lock changed: %q, %v", after, err)
@@ -48,6 +49,7 @@ func TestPolicyInstallLegacyLockReadOnly(t *testing.T) {
 	if err := lock.Save(path, old); err != nil {
 		t.Fatal(err)
 	}
+	// #nosec G304 -- lock path created by the test itself.
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +73,7 @@ func TestPolicyInstallLegacyLockReadOnly(t *testing.T) {
 			t.Fatal("effective candidate mutated")
 		}
 	}
+	// #nosec G304 -- lock path created by the test itself.
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("legacy lock changed: %v", err)
