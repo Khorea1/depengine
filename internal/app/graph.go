@@ -51,6 +51,7 @@ func newGraphCmd() *cobra.Command {
 	f.StringVar(graphManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(graphNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, graphCatalog, graphNoCatalog)
+	addOptionalFlags(cmd)
 	f.StringVar(graphFormat, "format", "text", "output format: mermaid, dot, text, graph")
 	f.IntVar(graphWidth, "width", 0, "terminal width for --format graph (0 = detect terminal width)")
 	f.StringVar(graphView, "view", "declared", "graph projection: declared, effective, resolved")
@@ -104,7 +105,7 @@ func runGraphView(ctx context.Context, graphSchema, graphManifest *string, graph
 			manifestAuto = true
 		}
 	}
-	project, err := loadProject(*graphSchema, projectLoadOptions{ManifestPath: manifestPath, ManifestAuto: manifestAuto, Catalog: catalog})
+	project, err := loadProject(*graphSchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Catalog: catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("graph", err, false)
 	}

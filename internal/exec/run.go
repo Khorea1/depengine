@@ -554,7 +554,7 @@ func (ex *Executor) resumeReplacementInstall(ctx context.Context, rc *runContext
 }
 
 func replacementRequiresResourceIdentity(tx depstate.ReplacementTransaction, tool *config.Tool, method *config.MethodCandidate) bool {
-	return len(tx.Desired.Identity.Sources) > 0 || len(method.Sources) > 0 || len(method.Requires) > 0 || len(tool.Requires) > 0
+	return len(tx.Desired.Identity.Sources) > 0 || len(method.Sources) > 0 || len(method.Requires) > 0 || len(tool.GraphDependencies()) > 0
 }
 
 func (ex *Executor) commitRecoveredReplacementInstall(ctx context.Context, rc *runContext, locked *depstate.LockedState, tool *config.Tool, method *config.MethodCandidate, desired *plan.ResolvedInstallPlan, tx depstate.ReplacementTransaction) (*ToolResult, error) {

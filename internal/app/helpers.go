@@ -88,6 +88,10 @@ func exitCodeForError(err error) int {
 	if errors.As(err, &exitErr) {
 		return exitErr.Code
 	}
+	var selectionErr *config.OptionalSelectionError
+	if errors.As(err, &selectionErr) {
+		return 2
+	}
 	var schemaErr *config.ParseSchemaError
 	if errors.As(err, &schemaErr) {
 		return 2

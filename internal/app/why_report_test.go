@@ -338,3 +338,10 @@ func TestWhyReportsUnresolvedInstallAttemptAsBlocked(t *testing.T) {
 		}
 	}
 }
+
+func TestWhyReportDescription(t *testing.T) {
+	report := buildWhyReport("demo", &config.Tool{Name: "demo", Description: "A descriptive tool"}, nil, nil)
+	if report.Description != "A descriptive tool" {
+		t.Fatalf("description = %q", report.Description)
+	}
+}

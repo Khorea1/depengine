@@ -29,6 +29,11 @@ aur_helper = "paru"
 # fallbacks; use a tool's method_only when the list must be exclusive.
 method_prefer = ["native", "cargo", "github", "http"]
 
+# Opt in by tool name to optional_requires declared below.
+# A local manifest overrides this selection; CLI flags override both.
+# Use ["*"] for all, or [] for none (ordinary roots are unaffected).
+optional_dependencies = []
+
 
 # ==============================================================================
 # [tools] — ALL dependencies live inside here
@@ -623,3 +628,12 @@ entrypoints = { br = "br.exe" }
 [tools.rust.rustup]
 pkg = "1.83.0"
 profile = "minimal"
+
+# Optional dependency group: select "optional-preview" in defaults to enable
+# the edge. The dependency-only target is never an ordinary root.
+[tools.preview-extras]
+optional_requires = ["optional-preview"]
+
+[tools.optional-preview]
+dependency_only = true
+native = "chafa"

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,8 +28,9 @@ func definitionHash(tool *config.Tool) string {
 		h.Write([]byte{0})
 	}
 
-	// Include Requires.
-	for _, req := range tool.Requires {
+	// Include active requirements, without changing legacy fingerprints.
+	requires := tool.GraphDependencies()
+	for _, req := range requires {
 		h.Write([]byte(req))
 		h.Write([]byte{0})
 	}
@@ -36,6 +38,10 @@ func definitionHash(tool *config.Tool) string {
 	// RequiresWhen: hash each gated dep with its condition.
 	deps := make([]string, 0, len(tool.RequiresWhen))
 	for dep := range tool.RequiresWhen {
+		// A disabled optional edge does not contribute to desired state.
+		if slices.Contains(tool.OptionalRequires, dep) && !slices.Contains(requires, dep) {
+			continue
+		}
 		deps = append(deps, dep)
 	}
 	sort.Strings(deps)
@@ -128,7 +134,7 @@ func DesiredStateHash(tool *config.Tool) string {
 	if tool == nil {
 		return ""
 	}
-	copyTool := *tool
+	copyTool := *tool.WithGraphDependencies(tool.Requires)
 	copyTool.PreInstall = nil
 	copyTool.PostInstall = nil
 	copyTool.Methods = append([]*config.MethodCandidate(nil), tool.Methods...)

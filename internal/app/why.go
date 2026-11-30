@@ -63,6 +63,7 @@ func newWhyCmd() *cobra.Command {
 	f.StringVar(whyManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(whyNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, whyCatalog, whyNoCatalog)
+	addOptionalFlags(cmd)
 	f.BoolVar(whyJSON, "json", false, "shorthand for --format=json")
 	f.StringVar(whyFormat, "format", "text", "output format: text or json")
 	f.BoolVar(whyFields, "fields", false, "show the full audit: recipe identity, field provenance, selected candidate and catalog-update impact")
@@ -206,7 +207,7 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 			manifestAuto = true
 		}
 	}
-	project, err := loadProject(*whySchema, projectLoadOptions{ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *whyFields || *whyJSON, WarningTool: toolName, Catalog: catalog})
+	project, err := loadProject(*whySchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *whyFields || *whyJSON, WarningTool: toolName, Catalog: catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("why", err, *whyJSON)
 	}
@@ -247,6 +248,9 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 		selection = ", selection deferred until recovery"
 	}
 	_, _ = fmt.Fprintf(c.w, "%s  %s\n\n", c.bold(fmt.Sprintf("Why %s?", toolName)), c.dim(plural(len(attempts), "candidate method")+selection))
+	if report.Description != "" {
+		_, _ = fmt.Fprintln(c.w, report.Description)
+	}
 	kindW := 0
 	renderWhyRecovery(c.w, report.Recovery)
 	names := disambiguatedWhyNames(attempts)
@@ -311,7 +315,7 @@ func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifes
 			manifestAuto = true
 		}
 	}
-	project, err := loadProject(*whySchema, projectLoadOptions{ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *whyFields || *whyJSON, Catalog: catalog})
+	project, err := loadProject(*whySchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *whyFields || *whyJSON, Catalog: catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("why", err, *whyJSON)
 	}
@@ -352,6 +356,9 @@ func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifes
 		c := newCLIStyle(os.Stdout)
 		for _, report := range reports {
 			_, _ = fmt.Fprintf(c.w, "\n%s\n", c.bold(report.Tool))
+			if report.Description != "" {
+				_, _ = fmt.Fprintln(c.w, report.Description)
+			}
 			renderWhyAudit(c.w, report)
 		}
 	}

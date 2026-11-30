@@ -274,6 +274,14 @@ its own embedded recipe (public copy:
 [`recipes/depengine.toml.example`](recipes/depengine.toml.example)), to install
 or update the binary from source.
 
+Declare additional tool requirements once with `optional_requires`, then choose
+which to include per machine in the local manifest's
+`[defaults].optional_dependencies` (`[]`, `["*"]`, or a list of tool names).
+The CLI overrides that choice with `--with-optional`,
+`--with-optional=fd,ripgrep`, or `--without-optional`. When sharing lockfiles,
+use a separate `--lock` path for each selection. See
+[optional dependencies](docs/schema-reference.md#optional-dependencies).
+
 depengine can merge these layers:
 
 | Layer | Purpose | Commit it? |
@@ -346,6 +354,23 @@ is **not** a depengine lock pin for the mise artifact, registry revision,
 transitive dependencies or verification policy; review the source and see
 [support boundaries](docs/support-boundary.md).
 
+For ordinary package identifiers, the same command can generate explicit
+candidates without writing TOML by hand:
+
+```sh
+depengine catalog new fd --description "Fast file finder" \
+  --from pacman:fd --from apt:fd-find --from cargo:fd-find
+```
+
+Use `--output recipes/fd.toml` to create a new recipe after review. Sources are
+explicit, ordered and not discovered; native manager candidates have a host
+family gate derived from the existing native registry. Unsupported or ambiguous
+sources are rejected. Complex methods, existing recipes, and platform-specific
+variants remain manually curated. `--version` and `--latest` are Aqua-only.
+The scaffold validates the recipe, not actual package availability. On each
+machine, use `depengine why --all --json` and `depengine validate --check-env`
+with the intended project schema and catalog to inspect current-host coverage.
+
 Run `depengine catalog audit --catalog "$(pwd)/recipes"` before publishing or
 adopting a catalog directory. It validates all local TOML recipes (including
 shadowed ones) without executing methods or contacting upstreams. See the
@@ -376,7 +401,7 @@ behavior.
 | `depengine import <recipe.toml>` | Validate and add a recipe to the catalog |
 | `depengine catalog list` | List effective catalog recipes and their sources |
 | `depengine catalog audit` | Audit all local catalog recipes, including shadowed files |
-| `depengine catalog new` | Scaffold a reviewable Aqua-backed recipe, optionally consulting mise for the latest version |
+| `depengine catalog new` | Scaffold a reviewable recipe from explicit package identifiers or Aqua |
 | `depengine catalog check-updates` | Compare Aqua-backed recipes with upstream version metadata without installing |
 | `depengine validate` | Validate configuration without installing |
 | `depengine install` | Install declared tools |

@@ -62,6 +62,7 @@ func newUpdateCmd() *cobra.Command {
 	f.StringVar(updateManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(updateNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, updateCatalog, updateNoCatalog)
+	addOptionalFlags(cmd)
 	f.StringVar(updateLock, "lock", "", "path to depengine.lock (default: alongside schema.toml)")
 	f.StringVar(updateProfile, "profile", "", ifPT("resolver ferramentas com tags correspondentes (lista separada por vírgulas); requer lock v2", "re-resolve tools with matching tags (comma-separated list); requires a v2 lock"))
 	f.BoolVar(updateFrozen, "frozen-lockfile", false, "abort if depengine.lock does not exist")
@@ -88,7 +89,7 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 		}
 	}
 
-	project, err := loadProject(*updateSchema, projectLoadOptions{ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: catalog})
+	project, err := loadProject(*updateSchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("update", err, *updateJSON)
 	}
@@ -131,6 +132,9 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 	}
 
 	lockPath := lock.Path(*updateSchema, *updateLock)
+	if *updateLock == "" && !quiet && hasSelectedOptionalDependencies(fullSchema.Tools) {
+		fmt.Fprintln(os.Stderr, "  optional dependencies: use a separate --lock path if this lockfile is shared by machines with different selections")
+	}
 	if *updateFrozen {
 		if _, err := os.Stat(lockPath); err != nil { // #nosec G703 -- lockPath is derived from the validated schema path.
 			lg.Error("frozen-lockfile: lockfile not found", "path", lockPath)

@@ -39,6 +39,8 @@ Examples:
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--schema <string>` | local | `` | path to schema.toml (default: the path recorded in state) |
 | `--strict` | local | `false` | treat warnings as errors |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine bundle [flags]`
 
@@ -140,22 +142,24 @@ Examples:
 
 ## `depengine catalog new <name> [flags]`
 
-Scaffold a declarative recipe for mise's Aqua backend. Without --output, print TOML for review. --latest queries the version through mise and pins it in the recipe; never installs tools or changes global mise configuration.
+Scaffold a declarative recipe from operator-supplied method:package identifiers or an Aqua entry. Without --output, print TOML for review. --latest is Aqua-only. Never install tools or verify package availability.
 
 Examples:
 
 ```sh
   depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --version 14.1.1
   depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --latest --output recipes/ripgrep.toml
+  depengine catalog new fd --from pacman:fd --from apt:fd-find --from cargo:fd-find
 ```
 
 | Flag | Scope | Default | Description |
 |---|---|---|---|
-| `--from <string>` | local | `` | Aqua registry package: aqua:owner/repo[/tool] |
+| `--description <string>` | local | `` | literal tool description |
+| `--from <stringArray>` | local | `[]` | method:package (repeatable), or aqua:owner/repo[/tool] |
 | `-h, --help` | local | `false` | help for new |
-| `--latest` | local | `false` | query mise latest and record the resulting concrete version |
+| `--latest` | local | `false` | query mise latest and record the resulting concrete Aqua version |
 | `--output <string>` | local | `` | new <name>.toml path; never overwrite an existing file |
-| `--version <string>` | local | `` | exact publisher version to record in the recipe |
+| `--version <string>` | local | `` | exact Aqua publisher version to record in the recipe |
 
 ## `depengine check <tool> [flags]`
 
@@ -179,6 +183,8 @@ Examples:
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine completion [flags]`
 
@@ -265,6 +271,8 @@ Examples:
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | ignore the personal manifest |
 | `--schema <string>` | local | `schema.toml` | schema path to inspect |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine explain [term...] [flags]`
 
@@ -331,6 +339,8 @@ Examples:
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
 | `--view <string>` | local | `declared` | graph projection: declared, effective, resolved |
 | `--width <int>` | local | `0` | terminal width for --format graph (0 = detect terminal width) |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine help [command] [flags]`
 
@@ -429,6 +439,8 @@ Examples:
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
 | `--sort-by <string>` | local | `` | sort output by: name, status, method |
 | `--verbose` | local | `false` | deprecated compatibility flag; detailed output is already the default |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine journal [flags]`
 
@@ -558,6 +570,8 @@ Examples:
 | `--orphans` | local | `false` | show only orphaned tools |
 | `--quiet` | local | `false` | suppress layer and manifest header lines |
 | `--schema <string>` | local | `` | override schema path |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine tutorial [flags]`
 
@@ -631,6 +645,8 @@ Examples:
 | `--quiet` | local | `false` | suppress progress and the Next hint |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
 | `-v, --verbose` | local | `false` | include the resolved lock projection in the output |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine upgrade [flags]`
 
@@ -661,6 +677,8 @@ Examples:
 | `--quiet` | local | `false` | suppress per-tool status lines |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine validate [flags]`
 
@@ -688,6 +706,8 @@ Examples:
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
 | `--strict` | local | `false` | treat warnings as errors |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine version [flags]`
 
@@ -723,6 +743,8 @@ Examples:
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 <!-- END GENERATED CLI REFERENCE -->
 

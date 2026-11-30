@@ -12,7 +12,7 @@ import (
 
 func writeAquaScaffold(t *testing.T, root, name, source, version string) {
 	t.Helper()
-	raw, err := scaffoldAquaRecipe(name, source, version)
+	raw, err := scaffoldAquaRecipe(name, source, version, "")
 	if err != nil {
 		t.Fatal(err)
 	}

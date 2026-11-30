@@ -159,7 +159,7 @@ func ParseProjectSchemaBytes(path string, raw []byte, m map[string]string) (*Sch
 // Behavior notes:
 //   - placeholder expansion runs AFTER TOML decoding and BEFORE ordering,
 //     so method_order, when.distro_family and every internal/url/build field get
-//     the same treatment uniformly.
+//     the same treatment uniformly, except literal tool descriptions.
 //   - placeholders unknown to m are left untouched; validation layer is
 //     responsible for flagging them, not the parser.
 //   - the `simple` list is processed first; an inline table redeclaring a
@@ -189,6 +189,10 @@ func parseDocumentBytes(path string, rawBytes []byte, m map[string]string, secti
 		return nil, &ParseSchemaError{Err: fmt.Errorf("%s: %w", path, enrichSchemaError(err, rawBytes))}
 	}
 
+	if err := validateOptionalNamesBeforeExpansion(raw, sectionName); err != nil {
+		return nil, &ParseSchemaError{Err: fmt.Errorf("%s: %w", path, enrichSchemaError(err, rawBytes))}
+	}
+
 	// {arch}/{os} are deliberately withheld from this first, whole-tree
 	// expansion pass and resolved afterwards, once per method (see the
 	// arch_map/os_map resolution loop below): arch_map/os_map layering
@@ -209,7 +213,19 @@ func parseDocumentBytes(path string, rawBytes []byte, m map[string]string, secti
 		}
 		mWithoutArchOS[k] = v
 	}
-	raw = ExpandAll(raw, mWithoutArchOS).(map[string]any)
+	expanded := ExpandAll(raw, mWithoutArchOS).(map[string]any)
+	// Descriptions are literal metadata, not host-dependent templates.
+	if tools, ok := raw[sectionName].(map[string]any); ok {
+		expandedTools := expanded[sectionName].(map[string]any)
+		for name, entry := range tools {
+			if tool, ok := entry.(map[string]any); ok {
+				if description, declared := tool["description"]; declared {
+					expandedTools[name].(map[string]any)["description"] = description
+				}
+			}
+		}
+	}
+	raw = expanded
 
 	if err := validateRawSchema(raw, sectionName, versionField, recipe); err != nil {
 		return nil, &ParseSchemaError{Err: fmt.Errorf("%s: %w", path, enrichSchemaError(err, rawBytes))}
@@ -321,6 +337,7 @@ func parseDocumentBytes(path string, rawBytes []byte, m map[string]string, secti
 
 	projectRoot := filepath.Dir(absPath)
 	bindProjectRoot(tools, projectRoot)
+	selectOptionalDependencies(tools, defaults.OptionalDependencies)
 
 	return &Schema{Version: 1, Defaults: defaults, Tools: tools, AllowNewTools: allowNewTools, ProjectRoot: projectRoot, defaultsPresence: defaultsPresence}, nil
 }
@@ -370,6 +387,10 @@ func extractDefaultsWithPresence(raw any) (Defaults, fieldPresence) {
 	}
 	if v, ok := rm["aur_helper"].(string); ok && v != "" {
 		d.AurHelper = v
+	}
+	if v, ok := rm["optional_dependencies"]; ok {
+		presence["OptionalDependencies"] = true
+		d.OptionalDependencies = toStringSlice(v)
 	}
 	if v, ok := rm["arch_map"]; ok {
 		presence["ArchMap"] = true
@@ -466,6 +487,10 @@ func normalizeTools(path string, rawTools map[string]any, defaults Defaults) (ma
 			return nil, fmt.Errorf("%s:%d: tool %q: expected inline table, got %T", path, line, name, val)
 		}
 
+		if _, ok := valMap["description"]; ok {
+			tool.presence["Description"] = true
+		}
+		tool.Description, _ = valMap["description"].(string)
 		if _, ok := valMap["version"]; ok {
 			tool.presence["Version"] = true
 		}
@@ -478,6 +503,10 @@ func normalizeTools(path string, rawTools map[string]any, defaults Defaults) (ma
 			if len(tool.Requires) == 0 {
 				tool.Requires = nil
 			}
+		}
+		if v, ok := valMap["optional_requires"]; ok {
+			tool.presence["OptionalRequires"] = true
+			tool.OptionalRequires = toStringSlice(v)
 		}
 		if _, ok := valMap["dependency_only"]; ok {
 			tool.presence["DependencyOnly"] = true
@@ -748,7 +777,7 @@ func buildMethods(name string, valMap map[string]any) []*MethodCandidate {
 	var nativeBlockConfig map[string]any
 	hasShorthandNonNative := false
 
-	for _, k := range sortedKeys(valMap, "version", "requires", "requires_when", "dependency_only", "pre_install", "post_install", "tags", "method_prefer", "method_only", "when", "kind") {
+	for _, k := range sortedKeys(valMap, "description", "version", "requires", "optional_requires", "requires_when", "dependency_only", "pre_install", "post_install", "tags", "method_prefer", "method_only", "when", "kind") {
 		if k == "native" {
 			if m, ok := valMap[k].(map[string]any); ok {
 				nativeBlockConfig = m

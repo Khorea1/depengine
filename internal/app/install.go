@@ -77,6 +77,7 @@ func newInstallCmd() *cobra.Command {
 	f.StringVar(installManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(installNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, installCatalog, installNoCatalog)
+	addOptionalFlags(cmd)
 	f.BoolVar(installDryRun, "dry-run", false, "show what would be installed")
 	f.BoolVar(installVerbose, "verbose", false, "deprecated compatibility flag; detailed output is already the default")
 	f.BoolVar(installJSON, "json", false, "shorthand for --format=json")
@@ -441,7 +442,7 @@ func runInstall(cmd *cobra.Command, installSchema, installManifest *string, inst
 		return exitWithCode(2)
 	}
 
-	project, err := loadProject(p.schema, projectLoadOptions{ManifestPath: p.manifestPath, Provenance: true, Catalog: catalog})
+	project, err := loadProject(p.schema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: p.manifestPath, Provenance: true, Catalog: catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("install", err, p.json)
 	}

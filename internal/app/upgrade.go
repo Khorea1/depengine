@@ -75,6 +75,7 @@ func newUpgradeCmd() *cobra.Command {
 	f.StringVar(upgradeManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(upgradeNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, upgradeCatalog, upgradeNoCatalog)
+	addOptionalFlags(cmd)
 	f.BoolVar(upgradeDryRun, "dry-run", false, "show what would be upgraded without making changes")
 	f.StringVar(upgradeOnly, "only", "", "only upgrade specific tool")
 	f.StringVar(upgradeSkip, "skip", "", "skip specific tools (comma-separated)")
@@ -522,7 +523,7 @@ func runUpgrade(ctx context.Context, upgradeSchema, upgradeManifest *string, upg
 
 	manifestPath, manifestAuto := resolveUpgradeManifestPath(opts.noManifest, opts.manifest)
 
-	project, err := loadProject(opts.schema, projectLoadOptions{ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: opts.catalog})
+	project, err := loadProject(opts.schema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: opts.catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("upgrade", err, opts.jsonOut)
 	}

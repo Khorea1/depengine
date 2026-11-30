@@ -115,6 +115,7 @@ func newDoctorCmd() *cobra.Command {
 	f.StringVar(doctorManifest, "manifest", "", "personal manifest path to inspect (default: auto-detect)")
 	f.BoolVar(doctorNoManifest, "no-manifest", false, "ignore the personal manifest")
 	addCatalogFlags(cmd, doctorCatalog, doctorNoCatalog)
+	addOptionalFlags(cmd)
 	f.BoolVar(doctorJSON, "json", false, "shorthand for --format=json")
 	f.StringVar(doctorFormat, "format", "text", "output format: text or json")
 	return cmd
@@ -123,31 +124,33 @@ func newDoctorCmd() *cobra.Command {
 // doctorOptions is the resolved flag view for report construction. Keeping it
 // separate from Cobra makes the report testable without executing a command.
 type doctorOptions struct {
-	schemaPath       string
-	lockPath         string
-	schemaExplicit   bool
-	manifestPath     string
-	manifestExplicit bool
-	noManifest       bool
-	catalog          *config.Catalog
-	catalogErr       error
-	catalogExplicit  bool
-	noCatalog        bool
+	schemaPath        string
+	lockPath          string
+	schemaExplicit    bool
+	manifestPath      string
+	manifestExplicit  bool
+	noManifest        bool
+	catalog           *config.Catalog
+	catalogErr        error
+	catalogExplicit   bool
+	noCatalog         bool
+	optionalSelection *config.OptionalSelection
 }
 
 func runDoctor(cmd *cobra.Command, schema, manifest *string, noManifest *bool, catalogRoots *[]string, noCatalog, jsonOut *bool) error {
 	catalog, catalogErr := catalogFromCommand(cmd)
 	opts := doctorOptions{
-		schemaPath:       *schema,
-		lockPath:         doctorLockFlag(cmd),
-		schemaExplicit:   cmd.Flags().Changed("schema"),
-		manifestPath:     *manifest,
-		manifestExplicit: cmd.Flags().Changed("manifest"),
-		noManifest:       *noManifest,
-		catalog:          catalog,
-		catalogErr:       catalogErr,
-		catalogExplicit:  len(*catalogRoots) > 0,
-		noCatalog:        *noCatalog,
+		schemaPath:        *schema,
+		lockPath:          doctorLockFlag(cmd),
+		schemaExplicit:    cmd.Flags().Changed("schema"),
+		manifestPath:      *manifest,
+		manifestExplicit:  cmd.Flags().Changed("manifest"),
+		noManifest:        *noManifest,
+		catalog:           catalog,
+		catalogErr:        catalogErr,
+		catalogExplicit:   len(*catalogRoots) > 0,
+		noCatalog:         *noCatalog,
+		optionalSelection: optionalSelectionFromContext(cmd.Context()),
 	}
 	report := buildDoctorReport(cmd.Context(), run.OSExecRunner{}, opts)
 	w := cmd.OutOrStdout()
@@ -294,7 +297,7 @@ func doctorLayersAndLock(opts doctorOptions, factMap map[string]string, report *
 	// Schema diagnosis runs only when the file exists. It mirrors the validate
 	// pipeline without logging, so `doctor` reports one concise problem.
 	if schemaPresent {
-		if err := diagnoseSchema(absSchema, factMap, manifestPath, catalog); err != nil {
+		if err := diagnoseSchema(absSchema, factMap, manifestPath, catalog, opts.optionalSelection); err != nil {
 			report.Problems = append(report.Problems, "schema: "+err.Error())
 		}
 	}
@@ -302,7 +305,7 @@ func doctorLayersAndLock(opts doctorOptions, factMap map[string]string, report *
 	return layers, doctorLockFor(absSchema, opts.lockPath)
 }
 
-func diagnoseSchema(schemaPath string, factMap map[string]string, manifestPath string, catalog *config.Catalog) error {
+func diagnoseSchema(schemaPath string, factMap map[string]string, manifestPath string, catalog *config.Catalog, selection *config.OptionalSelection) error {
 	schema, err := config.ParseProjectSchema(schemaPath, factMap)
 	if err != nil {
 		return err
@@ -314,7 +317,7 @@ func diagnoseSchema(schemaPath string, factMap map[string]string, manifestPath s
 			return fmt.Errorf("manifest: %w", err)
 		}
 	}
-	resolution, err := config.ResolveLayers(schema, manifest, catalog, factMap, false)
+	resolution, err := config.ResolveLayersWithOptional(schema, manifest, catalog, factMap, false, selection)
 	if err != nil {
 		return err
 	}

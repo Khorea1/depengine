@@ -70,6 +70,7 @@ func newAuditCmd() *cobra.Command {
 	f.StringVar(auditManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(auditNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, auditCatalog, auditNoCatalog)
+	addOptionalFlags(cmd)
 	f.StringVar(auditFormat, "format", "text", "output format: text or json")
 	f.BoolVar(auditJSON, "json", false, "shorthand for --format=json")
 	f.BoolVar(auditStrict, "strict", false, "treat warnings as errors")
@@ -143,7 +144,7 @@ func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoMa
 		}
 	}
 
-	project, err := loadProject(schemaPath, projectLoadOptions{ManifestPath: manifestPath, ManifestAuto: manifestAuto, Catalog: catalog})
+	project, err := loadProject(schemaPath, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Catalog: catalog})
 	if err != nil {
 		finding, code := classifyAuditLoadError(err)
 		report.add("schema", finding.Severity, finding.Code, "", finding.Message, finding.Remediation)
@@ -479,7 +480,8 @@ func classifyAuditLoadError(err error) (auditFinding, int) {
 	var schemaErr *config.ParseSchemaError
 	var codeErr *config.SchemaCodeError
 	var catalogErr *config.CatalogError
-	if errors.As(err, &schemaErr) || errors.As(err, &codeErr) || errors.As(err, &catalogErr) {
+	var selectionErr *config.OptionalSelectionError
+	if errors.As(err, &schemaErr) || errors.As(err, &codeErr) || errors.As(err, &catalogErr) || errors.As(err, &selectionErr) {
 		return auditFinding{
 			Severity:    "error",
 			Code:        "E_SCHEMA_INVALID",

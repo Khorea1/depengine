@@ -387,8 +387,7 @@ func sourceResourceUses(sources, added []config.Source) ([]plan.ResourceUse, err
 func allDependencyEdges(tools map[string]*config.Tool) map[string]*config.Tool {
 	out := make(map[string]*config.Tool, len(tools))
 	for name, tool := range tools {
-		clone := *tool
-		clone.Requires = append([]string(nil), tool.Requires...)
+		clone := tool.WithGraphDependencies(tool.GraphDependencies())
 		seen := make(map[string]bool, len(clone.Requires))
 		for _, dep := range clone.Requires {
 			seen[dep] = true
@@ -401,7 +400,7 @@ func allDependencyEdges(tools map[string]*config.Tool) map[string]*config.Tool {
 				}
 			}
 		}
-		out[name] = &clone
+		out[name] = clone
 	}
 	return out
 }
@@ -425,7 +424,7 @@ func rootTools(tools map[string]*config.Tool) map[string]*config.Tool {
 			continue
 		}
 		out[name] = tool
-		queue = append(queue, tool.Requires...)
+		queue = append(queue, tool.GraphDependencies()...)
 	}
 	return out
 }

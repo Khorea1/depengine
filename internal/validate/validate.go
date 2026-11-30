@@ -285,15 +285,14 @@ func withoutDanglingCycleDependencies(s *config.Schema) *config.Schema {
 	copySchema := *s
 	copySchema.Tools = make(map[string]*config.Tool, len(s.Tools))
 	for name, tool := range s.Tools {
-		copyTool := *tool
-		copyTool.Requires = filterExistingDependencies(tool.Requires, s.Tools)
+		copyTool := tool.WithGraphDependencies(filterExistingDependencies(tool.GraphDependencies(), s.Tools))
 		copyTool.Methods = append([]*config.MethodCandidate(nil), tool.Methods...)
 		for i, method := range tool.Methods {
 			copyMethod := *method
 			copyMethod.Requires = filterExistingDependencies(method.Requires, s.Tools)
 			copyTool.Methods[i] = &copyMethod
 		}
-		copySchema.Tools[name] = &copyTool
+		copySchema.Tools[name] = copyTool
 	}
 	return &copySchema
 }

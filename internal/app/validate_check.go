@@ -56,6 +56,7 @@ func newValidateCmd() *cobra.Command {
 	f.BoolVar(validateNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	f.StringArrayVar(validateCatalog, "catalog", nil, "path to a recipe catalog root (repeatable; default: platform config dir/depengine/catalog)")
 	f.BoolVar(validateNoCatalog, "no-catalog", false, "disable the recipe catalog (default: auto-detect)")
+	addOptionalFlags(cmd)
 	f.BoolVar(validateCheckEnv, "check-env", false, "check system environment for required tools")
 	f.StringVar(validateFormat, "format", "text", "output format: text or json")
 	f.BoolVar(validateJSON, "json", false, "shorthand for --format=json")
@@ -111,7 +112,7 @@ func runValidate(ctx context.Context, validateSchema, validateManifest *string, 
 			return exitWithCode(2)
 		}
 	}
-	resolution, err := config.ResolveLayers(s, manifest, catalog, nil, false)
+	resolution, err := config.ResolveLayersWithOptional(s, manifest, catalog, nil, false, optionalSelectionFromContext(ctx))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error loading configuration: %v\n", err)
 		return exitWithCode(2)
@@ -255,6 +256,7 @@ func newCheckCmd() *cobra.Command {
 	f.StringVar(checkManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(checkNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, checkCatalog, checkNoCatalog)
+	addOptionalFlags(cmd)
 	f.BoolVar(checkJSON, "json", false, "shorthand for --format=json")
 	f.StringVar(checkFormat, "format", "text", "output format: text or json")
 	f.BoolVar(checkLive, "live", false, "check via adapter (may run subprocesses)")
@@ -281,7 +283,7 @@ func runCheck(ctx context.Context, toolName string, checkSchema, checkManifest *
 	}
 
 	useJSON := *checkFormat == "json"
-	project, err := loadProject(*checkSchema, projectLoadOptions{ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: catalog})
+	project, err := loadProject(*checkSchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("check", err, useJSON)
 	}

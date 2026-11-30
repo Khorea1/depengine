@@ -143,7 +143,8 @@ system as the index. The default root is the platform config directory under
 `depengine/catalog`; `--catalog` (repeatable) and `DEPENGINE_CATALOG` replace
 it, and `--no-catalog` disables lookup. The first root containing a name wins;
 catalog recipes participate only for project-declared names and their
-transitive `requires` closure. Lookup never scans the catalog, and a missing
+transitive requirement closure, including enabled `optional_requires`. Lookup
+never scans the catalog, and a missing
 default root means no catalog rather than an error.
 
 Catalog lookup rejects executable fields and credential references; shared
@@ -154,6 +155,20 @@ Each lookup retains the recipe bytes privately alongside its canonical digest.
 `Recipe.Specialize` expands host facts from that snapshot rather than rereading
 the path, so replacement or removal cannot mix recipe content with its digest;
 a later lookup observes current content and frozen lock validation detects drift.
+
+Optional tool requirements are declarations separate from mandatory `requires`.
+The layer resolver derives selected edges from an `OptionalSelection` (none,
+all, or named subset), with CLI override > personal manifest > project defaults.
+Selection is applied at every catalog closure iteration and after the final
+merge; the ordinary declaration merge order remains unchanged.
+`Tool.GraphDependencies()` is the shared host-independent projection used by
+catalog closure, validation, graph building, root selection and the full
+state definition fingerprint; `EffectiveRequires(facts)` further applies
+platform conditions for execution. The desired-state fingerprint retains only
+mandatory edges so changing machine preferences alone does not cause owner drift. Graph-only copies can narrow this projection
+without reintroducing disabled edges. Consequently the executor, prerequisite
+ownership and lock coverage reuse mandatory requirement semantics instead of
+introducing a separate best-effort execution path.
 
 ## Install flow
 

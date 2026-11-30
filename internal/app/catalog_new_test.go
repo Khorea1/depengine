@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -84,7 +85,7 @@ func TestCatalogNewRejectsBadIdentifiersAndUnsafeVersion(t *testing.T) {
 		{"tool", "aqua:owner/repo", "v1.2.3\n[packages.evil]"},
 	} {
 		t.Run(tc.name+"_"+tc.source, func(t *testing.T) {
-			if raw, err := scaffoldAquaRecipe(tc.name, tc.source, tc.version); err == nil {
+			if raw, err := scaffoldAquaRecipe(tc.name, tc.source, tc.version, ""); err == nil {
 				t.Fatalf("accepted %q: %s", tc.source, raw)
 			}
 		})
@@ -144,7 +145,7 @@ func TestCatalogNewDoesNotOverwriteSymlink(t *testing.T) {
 	if err := os.Symlink(victim, path); err != nil {
 		t.Skipf("symlink unsupported: %v", err)
 	}
-	raw, err := scaffoldAquaRecipe("example", "aqua:owner/repo", "v1.0.0")
+	raw, err := scaffoldAquaRecipe("example", "aqua:owner/repo", "v1.0.0", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,5 +181,46 @@ func TestCatalogNewAquaSubtool(t *testing.T) {
 	got, err := aquaLatestVersion(context.Background(), runner, source)
 	if err != nil || got != version || len(runner.Calls) != 1 || runner.Calls[0].Name != "mise" || strings.Join(runner.Calls[0].Args, " ") != "latest "+source {
 		t.Fatalf("subtool lookup = %q, %v; calls = %+v", got, err, runner.Calls)
+	}
+}
+
+func TestCatalogNewPackageSources(t *testing.T) {
+	setEnglishLocale(t)
+	out, stderr, err := executeCatalogNew(t, "fd.demo", "--description", "Fast file finder", "--from", "pacman:fd", "--from", "apt:fd-find", "--from", "cargo:fd-find")
+	if err != nil || stderr != "" {
+		t.Fatalf("scaffold: %v, %s", err, stderr)
+	}
+	parsed, err := config.ParseRecipeBytes("fd.demo.toml", []byte(out), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := parsed.Tools["fd.demo"]
+	if tool == nil || tool.Description != "Fast file finder" || len(tool.Methods) != 3 {
+		t.Fatalf("unexpected tool: %+v", tool)
+	}
+	selected := config.SelectMethods(tool, parsed.Defaults.MethodOrder, "apt")
+	if len(selected) != 3 || selected[0].Kind != "pacman" || selected[1].Kind != "apt" || selected[2].Kind != "cargo" {
+		t.Fatalf("method selection lost explicit managers: %+v", selected)
+	}
+	if selected[1].When == nil || !slices.Contains(selected[1].When.DistroFamily, "mint") || !slices.Contains(selected[1].When.DistroFamily, "debian") {
+		t.Fatalf("apt gate misses supported clans: %+v", selected[1].When)
+	}
+	if selected[0].When == nil || !slices.Contains(selected[0].When.DistroFamily, "arch") {
+		t.Fatalf("pacman gate: %+v", selected[0].When)
+	}
+	if err := validateCatalogRecipe(parsed); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCatalogNewPackageSourcesRejectInvalidInput(t *testing.T) {
+	for _, args := range [][]string{
+		{"--from", "go:-flag"}, {"--from", "npm:foo;bar"}, {"--from", "http:https://example.org"},
+		{"--from", "cargo:fd", "--from", "cargo:fd-find"}, {"--from", "go:example.org/tool", "--latest"},
+		{"--from", "aqua:owner/repo", "--from", "cargo:fd"}, {"--from", "cargo:fd", "--description", "bad\nline"},
+	} {
+		if out, _, err := executeCatalogNew(t, append([]string{"demo"}, args...)...); err == nil || out != "" {
+			t.Fatalf("accepted %v: %s, %v", args, out, err)
+		}
 	}
 }

@@ -15,7 +15,7 @@ import (
 func TestCatalogListCLIJSONAndText(t *testing.T) {
 	setEnglishLocale(t)
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "alpha.toml"), []byte("recipe_version = 1\n[packages.alpha.native]\npkg = \"alpha\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "alpha.toml"), []byte("recipe_version = 1\n[packages.alpha]\ndescription = \"Alpha description\"\n[packages.alpha.native]\npkg = \"alpha\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, format := range []string{"json", "text"} {
@@ -45,10 +45,10 @@ func TestCatalogListCLIJSONAndText(t *testing.T) {
 					t.Fatal(err)
 				}
 				if payload.Version != 1 || payload.Command != "catalog-list" || len(payload.Data) != 2 ||
-					payload.Data[0].Name != "alpha" || payload.Data[0].RootIndex != 0 || payload.Data[1].Name != "golang" {
+					payload.Data[0].Name != "alpha" || payload.Data[0].RootIndex != 0 || payload.Data[0].Description != "Alpha description" || payload.Data[1].Name != "golang" {
 					t.Fatalf("unexpected JSON payload: %+v", payload)
 				}
-			} else if !strings.Contains(stdout.String(), "NAME") || !strings.Contains(stdout.String(), "alpha") || !strings.Contains(stdout.String(), "golang") {
+			} else if !strings.Contains(stdout.String(), "NAME") || !strings.Contains(stdout.String(), "alpha") || !strings.Contains(stdout.String(), "golang") || !strings.Contains(stdout.String(), "Alpha description") {
 				t.Fatalf("unexpected text output: %q", stdout.String())
 			}
 		})
