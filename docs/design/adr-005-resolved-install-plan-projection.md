@@ -28,8 +28,8 @@ that are filtered before host resolution.
 
 Commands use the plan and, for lock v2, the universal `LockDocument` as the
 resolved-identity authority. When producing v2, `update` resolves candidates
-through the executor/`AdapterV2`; a profiled update over v1 remains on the v1
-compatibility path:
+through the executor/`AdapterV2`; a profiled update requires a readable v2
+lock (otherwise a whole-schema update is required):
 
 - `install`: execute transitions;
 - `dry-run`: render transitions without mutation;

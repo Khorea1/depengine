@@ -85,6 +85,23 @@ personal-tool = { git = { url = "https://github.com/example/personal-tool", dept
 simple = ["zsh", "bat", "kitty", "mpv"]
 ```
 
+### Description (optional metadata)
+
+```toml
+[tools.ctpv]
+description = "File previews for the lf file manager"
+requires = ["file", "chafa"]
+```
+
+`description` is a literal string without control characters, accepted in
+project tools, manifest packages and catalog recipes. It follows normal layer
+precedence: project > personal manifest > catalog. Omission inherits the lower
+layer; `description = ""` clears it. It does not select a method or change the
+installed-state fingerprint. `why <tool>` (including JSON) and `catalog list`
+show descriptions. Catalog recipe digests still cover the entire canonical
+recipe, including this metadata, so a frozen catalog lock may need an update
+after a recipe description changes. Descriptions are not interpolated.
+
 ### Package name varies per native manager
 
 ```toml
@@ -536,9 +553,9 @@ For a direct asset, `binary` is the installed filename. For an archive,
 `binary` retains its existing payload-check meaning; use `entrypoints` for
 stable commands whose files live below the archive root.
 
-Latest releases, implicit or written as `release = "latest"`, are pinned in
-`depengine.lock`; installation then resolves the asset only within that pinned
-release. Explicit `release` and `branch` values are left unchanged. The method
+Latest releases, implicit or written as `release = "latest"`, can be pinned by
+`depengine update`; installation using a pin resolves the asset only within
+that release. Without a lock, the reached candidate resolves the current release. Explicit `release` and `branch` values are left unchanged. The method
 name is canonically `github`, appears immediately before `http` in the default
 order, and has no global `gh` alias. This order only ranks declared candidates;
 it does not inject `github` automatically. A label such as `[tools.foo.gh]` is
@@ -667,7 +684,7 @@ desktop = true
 
 | Field | Required | Description |
 |-------|----------|--------------|
-| `url` or `repo` + `asset` | yes | Exactly one artifact source. `repo` + `asset` supports `{version}`, `{arch_any}` and `{os_any}`. Latest releases, implicit or written as `release = "latest"`, are pinned in `depengine.lock`; installation then resolves the asset only within that pinned release, and a `{latest}` placeholder in a literal `url` is pinned the same way. Explicit `release` and `branch` values are left unchanged and are not pinned. |
+| `url` or `repo` + `asset` | yes | Exactly one artifact source. `repo` + `asset` supports `{version}`, `{arch_any}` and `{os_any}`. Latest releases, implicit or written as `release = "latest"`, can be pinned by `depengine update`; installation using a pin resolves the asset only within that release, and a `{latest}` placeholder in a literal `url` can be pinned the same way. Explicit `release` and `branch` values are left unchanged and are not pinned. |
 | `install_dir` | no | Destination directory. Defaults to `~/.local/bin` (user-scope). There is no separate `system = true` boolean: pointing this at a system path (e.g. `/usr/local/bin`) is how a system-wide install is requested, and `sudo_required` is derived from the path the same way `http` derives it from `extract_to`. |
 | `binary` | no | Final executable name. Defaults to the tool's name. |
 | `scope` | no | Portable installation scope: `"user"` (default) or `"system"`. When set, supplies platform-native install root defaults (`~/.local/share/depengine/tools/<tool>` for user scope) while the adapter creates a PATH link in `~/.local/bin`. |
@@ -837,7 +854,7 @@ installer-script payloads (`.sh`, `.bash`, `.zsh`, `.ksh`, `.ps1`, `.psm1`,
 | `pip` | Python packages; optional exact `version`, verified with `pip show` | `ruff = { pip = { pkg = "ruff", version = "0.13.1" } }` |
 | `pipx` | Python CLI tools, isolated environments | `organize = { pipx = "organize-tool" }` |
 | `uv` | Python packages via `uv tool` | `organize = { uv = "organize-tool" }` |
-| `npm` | Global npm packages; optional exact `version`, verified from `npm ls --json`. A plain package without `version` pins the registry's latest package version in `depengine.lock` (dependency graph remains unpinned). | `typescript = { npm = { pkg = "typescript", version = "5.9.2" } }` |
+| `npm` | Global npm packages; optional exact `version`, verified from `npm ls --json`. A plain package without `version` pins the registry's latest package version in `depengine.lock` (dependency graph remains unpinned). Installs pass `--allow-scripts` for the requested package only, so npm 12 runs its install-time scripts; a user-level `ignore-scripts` or stricter allowlist still wins. | `typescript = { npm = { pkg = "typescript", version = "5.9.2" } }` |
 | `pnpm` | Global pnpm packages; optional exact `version`, verified from `pnpm ls --json`. A plain package without `version` pins the registry's latest package version in `depengine.lock` (dependency graph remains unpinned). | `prettier = { pnpm = "prettier" }` |
 | `bun` | Global bun packages | `tsx = { bun = "tsx" }` |
 | `gem` | Ruby gems | `sass = { gem = "sass" }` |
@@ -1008,6 +1025,93 @@ requires_when = { fontconfig = { target_family = ["unix"] } }
 
 `fontconfig` participates in the install graph only on unix; on Windows the
 edge disappears (no dangling-ref error, no blocking).
+
+#### Optional dependencies
+
+Use `optional_requires` to declare tool-level requirements that are disabled
+unless selected by the operator. A shared schema can declare the same tools on
+all machines; each machine chooses the additional requirements to install:
+
+```toml
+schema_version = 1
+
+[defaults]
+optional_dependencies = ["ripgrep"]
+
+[tools.editor]
+requires = ["git"]
+optional_requires = ["ripgrep", "fd"]
+
+[tools.git]
+native = true
+
+[tools.ripgrep]
+dependency_only = true
+native = true
+
+[tools.fd]
+dependency_only = true
+native = true
+```
+
+In this example `editor` is a virtual group. Installing it installs `git`
+and `ripgrep`, but not `fd`. Optional targets declared locally should use
+`dependency_only = true` if they must not also be normal installation roots.
+An independent root is still installed normally; optional selection controls
+edges, not whether an independently selected tool is installed. Catalog-only
+optional targets are resolved as dependency-only tools when enabled.
+
+- Selection precedence is CLI > personal manifest > project defaults > none.
+  An explicit empty list `[]` disables all optional edges; `["*"]` selects all,
+  including transitive optional requirements. A manifest containing `schema_version = 1` and
+  `[defaults]` is sufficient; `[packages]` may be omitted. Selection is global by tool name; unused names in
+  a reusable manifest are ignored. Explicit CLI names not found in the resolved
+  declarations are errors. Names are unique and literal; `*` is reserved for
+  selecting all, not a dependency name.
+- The project schema still wins over the manifest and catalog for tool
+  declarations and ordinary defaults. Each explicit `optional_requires` list
+  replaces the lower-layer list; an empty list clears it. Selection is the
+  sole precedence exception and runs after layering, including during catalog
+  expansion. The CLI replaces (rather than extends) the inherited selection.
+- A name appearing in `requires` is mandatory regardless of optional selection.
+  `requires_when` can gate both mandatory and optional requirements. The
+  declared graph represents selected optional edges before host gating;
+  effective graph views apply the usual platform conditions.
+- Disabled optional edges are not traversed, do not require a local declaration
+  or catalog recipe, and do not participate in cycle detection or lock coverage.
+  Enabled edges are normal requirements: missing dependencies and cycles fail
+  validation, dependencies run first, and failures block dependents. A selected
+  dependency also pulls in its own mandatory and selected optional requirements.
+- This is explicit opt-in, **not best-effort installation**. `--only`,
+  `--profile`, and `--skip` retain their existing root-selection behavior; an
+  enabled requirement cannot be skipped merely by excluding it as a root.
+  `--only` can still request a declared dependency-only tool independently.
+- Run `depengine update` with the same selection after enabling an extra not
+  covered by the current lockfile. Keep separate lockfiles for different
+  selections if sharing locks between machines, using `--lock` on `update`,
+  `install`, `upgrade`, `status`, `doctor`, and `audit`. The default lock path
+  remains schema-derived. The lock format is unchanged; updating the same path
+  with a different selection can remove coverage for disabled extras.
+  Disabling an extra does not automatically uninstall it. Selection changes
+  alone do not mark the owner tool outdated: desired-state fingerprints exclude
+  optional edges, while the full definition fingerprint includes active edges.
+- Optional requirements are tool-level only, including manifest packages and
+  catalog recipes. Candidate prerequisites continue to use method `requires`.
+  Use `depengine graph --only editor` to inspect the selected closure and
+  `depengine why editor --fields` for declaration provenance.
+
+For a temporary override, every project command that merges the schema,
+manifest and catalog accepts `--with-optional` (all),
+`--with-optional=fd,ripgrep` (named subset), or `--without-optional` (none).
+The two flags cannot be combined. For persistent preferences, put the list in
+the local manifest. For example, to keep desktop and server pins independent:
+
+```sh
+depengine update --with-optional --lock desktop.lock
+depengine install --with-optional --lock desktop.lock --frozen-lockfile
+depengine update --without-optional --lock server.lock
+depengine install --without-optional --lock server.lock --frozen-lockfile
+```
 
 Candidate-only prerequisites are declared inside the method. They run lazily
 only if that candidate is reached, and a failure discards that candidate while
@@ -1464,8 +1568,8 @@ of the two layers.
 2. Maps such as `pkg_overrides`: keys are combined; the schema wins on a
    duplicate key.
 3. Sets such as `tags`: values are combined without duplicates.
-4. `pre_install`, `post_install`, `requires`, `method_prefer`, and
-   `method_only`: a schema value replaces the manifest value instead of
+4. `pre_install`, `post_install`, `requires`, `optional_requires`,
+   `method_prefer`, and `method_only`: a schema value replaces the manifest value instead of
    merging with it.
 5. Manifest-only tools are ignored unless the manifest sets
    `[manifest] allow_new_tools = true`.
@@ -1617,24 +1721,31 @@ tags = ["cli"]          # project-specific; everything else comes from fd.toml
 ```
 
 A field declared in the project schema wins over the recipe field by field. A
-project-declared tool that resolves to no methods and no `requires` is reported
+project-declared tool that resolves to no methods and no `requires` or
+`optional_requires` is reported
 by `depengine validate` as `W_INERT_TOOL`, with a hint to add a method, a
 `requires`, or a recipe. An explicit `requires = []` is a deliberate marker for
 a non-installable tool and does not warn.
 
 Precedence is project schema, personal manifest, catalog roots in order, then
 derived sources. The catalog is consulted only for tools declared by the project
-schema and for their transitive `requires` closure. A tool admitted only by
+schema and for their transitive requirement closure (including enabled
+`optional_requires`). A tool admitted only by
 `[manifest] allow_new_tools = true` is never resolved from the catalog. A
 missing default root is not an error; an explicitly named root that is missing,
 unreadable or not a directory is. Invalid TOML, an unreadable recipe, a symlink
 recipe, or a file name that does not match the declared package name fails
 closed.
 
-Catalog content identity is pinned in lock v2 as a canonical digest of the
-recipe document. Frozen validation fails closed when the digest is missing or
-changed, and a catalog-sourced tool combined with a v1 lock is rejected; run a
-whole-schema `depengine update` to write the v2 projection.
+Catalog content identity is pinned in lock v1 and v2 as a canonical digest of
+the recipe document. Install fails closed when an existing lock has a missing
+or changed digest for a catalog recipe, or a selected tool no longer comes
+from its locked recipe. A non-frozen install without a lock does not persist a
+project-lock digest. Use a
+whole-schema `depengine update` to explicitly accept changes and write the v2
+projection when coverage permits. Older clients do not understand a v1 lock
+with `recipe_digest`; outside frozen mode they may proceed without the lock.
+Do not use those clients with such a lock.
 The digest covers the whole recipe, including fields that never reach the
 resolved plan (`extract_to`, `link_dir`, `entrypoints`), and is computed before
 host placeholders are expanded.

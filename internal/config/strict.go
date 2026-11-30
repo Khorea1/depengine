@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/Khorea1/depengine/internal/formatversion"
 	"github.com/Khorea1/depengine/internal/gitobject"
@@ -108,7 +109,11 @@ func validateRawSchema(raw map[string]any, section, versionField string, recipe 
 		validateDefaults(raw["defaults"], &errs)
 	}
 	if _, ok := raw[section]; !ok {
-		errs = append(errs, section+": required table")
+		// A personal manifest may contain only machine-local defaults.
+		// Project schemas and single-package recipes still require their section.
+		if _, hasDefaults := raw["defaults"].(map[string]any); section != "packages" || recipe || !hasDefaults {
+			errs = append(errs, section+": required table")
+		}
 	} else {
 		validateToolSection(raw[section], section, &errs)
 	}
@@ -157,6 +162,8 @@ func validateDefaults(raw any, errs *[]string) {
 			validateNonEmptyString(m[key], path, errs)
 		case "method_prefer", "method_order":
 			validateStringList(m[key], path, errs)
+		case "optional_dependencies":
+			validateOptionalSelection(m[key], path, errs)
 		case "arch_map", "os_map":
 			validateStringMap(m[key], path, errs)
 		default:
@@ -190,20 +197,25 @@ func validateToolSection(raw any, section string, errs *[]string) {
 }
 
 func validateTool(tool map[string]any, path string, errs *[]string) {
-	var requires map[string]bool
+	requires := make(map[string]bool)
 	if raw, ok := tool["requires"]; ok {
 		if values, valid := stringList(raw, path+".requires", errs); valid {
-			requires = make(map[string]bool, len(values))
 			for _, dep := range values {
 				requires[dep] = true
 			}
 		}
 	}
 
+	if raw, ok := tool["optional_requires"]; ok {
+		for _, dep := range validateOptionalNames(raw, path+".optional_requires", errs) {
+			requires[dep] = true
+		}
+	}
+
 	for _, key := range sortedMapKeys(tool) {
 		fieldPath := path + "." + key
 		switch key {
-		case "requires":
+		case "requires", "optional_requires":
 		case "dependency_only":
 			if _, ok := tool[key].(bool); !ok {
 				*errs = append(*errs, fmt.Sprintf("%s: expected boolean, got %T", fieldPath, tool[key]))
@@ -212,6 +224,11 @@ func validateTool(tool map[string]any, path string, errs *[]string) {
 			validateRequiresWhen(tool[key], fieldPath, requires, errs)
 		case "pre_install", "post_install":
 			validateHooks(tool[key], fieldPath, errs)
+		case "description":
+			validateString(tool[key], fieldPath, errs)
+			if value, ok := tool[key].(string); ok && strings.ContainsFunc(value, unicode.IsControl) {
+				*errs = append(*errs, fieldPath+": must be a single line without control characters")
+			}
 		case "version":
 			validateToolExactVersion(tool[key], fieldPath, errs)
 		case "tags", "method_prefer", "method_only":
@@ -257,7 +274,7 @@ func validateRequiresWhen(raw any, path string, requires map[string]bool, errs *
 	for _, dep := range sortedMapKeys(m) {
 		depPath := path + "." + dep
 		if !requires[dep] {
-			*errs = append(*errs, depPath+": dependency must also appear in requires")
+			*errs = append(*errs, depPath+": dependency must also appear in requires or optional_requires")
 		}
 		validateCondition(m[dep], depPath, errs)
 	}
@@ -971,6 +988,57 @@ func validateNonEmptyString(raw any, path string, errs *[]string) {
 	} else if v == "" {
 		*errs = append(*errs, path+": must not be empty")
 	}
+}
+
+func validateOptionalNamesBeforeExpansion(raw map[string]any, section string) error {
+	var errs []string
+	if defaults, ok := raw["defaults"].(map[string]any); ok {
+		if values, ok := defaults["optional_dependencies"]; ok {
+			validateOptionalSelection(values, "defaults.optional_dependencies", &errs)
+		}
+	}
+	if tools, ok := raw[section].(map[string]any); ok {
+		for _, name := range sortedMapKeys(tools) {
+			if tool, ok := tools[name].(map[string]any); ok {
+				if values, ok := tool["optional_requires"]; ok {
+					validateOptionalNames(values, section+"."+name+".optional_requires", &errs)
+				}
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("invalid schema:\n%s", strings.Join(errs, "\n"))
+	}
+	return nil
+}
+
+// validateOptionalNames requires unique, literal, non-empty tool names.
+func validateOptionalSelection(raw any, path string, errs *[]string) {
+	values, valid := stringList(raw, path, errs)
+	if !valid {
+		return
+	}
+	if _, err := ParseOptionalSelection(values); err != nil {
+		*errs = append(*errs, path+": "+err.Error())
+	}
+}
+
+func validateOptionalNames(raw any, path string, errs *[]string) []string {
+	values, valid := stringList(raw, path, errs)
+	if !valid {
+		return nil
+	}
+	seen := make(map[string]bool, len(values))
+	for i, name := range values {
+		if name == "*" || name == "" || strings.TrimSpace(name) != name || strings.ContainsAny(name, "{}") {
+			*errs = append(*errs, fmt.Sprintf("%s[%d]: expected a non-empty literal tool name", path, i))
+		}
+		if seen[name] {
+			*errs = append(*errs, fmt.Sprintf("%s[%d]: duplicate tool name %q", path, i, name))
+		}
+		seen[name] = true
+	}
+	return values
 }
 
 func validateStringList(raw any, path string, errs *[]string) {

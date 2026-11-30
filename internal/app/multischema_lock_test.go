@@ -243,14 +243,14 @@ func TestLockReadersHonorExplicitOverride(t *testing.T) {
 	}
 	manifest := ""
 	noManifest := true
-	project, lk, err := loadStatusSchema(schema, &manifest, &noManifest, true, nil, custom)
+	project, lk, err := loadStatusSchema(context.Background(), schema, &manifest, &noManifest, true, nil, custom)
 	if err != nil || lk == nil || lk.Version != 1 {
 		t.Fatalf("status lock = (%v, %v), want selected v1", lk, err)
 	}
 	if project == nil {
 		t.Fatal("expected valid schema project")
 	}
-	if _, _, err := loadStatusSchema(schema, &manifest, &noManifest, true, nil); err == nil {
+	if _, _, err := loadStatusSchema(context.Background(), schema, &manifest, &noManifest, true, nil); err == nil {
 		t.Fatal("status without override must not silently select the custom lock")
 	}
 	got := doctorLockFor(schema, custom)

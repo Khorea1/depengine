@@ -12,7 +12,6 @@ import (
 	"github.com/Khorea1/depengine/internal/lock"
 	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/plan"
-	"github.com/Khorea1/depengine/internal/run"
 	"github.com/Khorea1/depengine/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -40,8 +39,8 @@ func newUpdateCmd() *cobra.Command {
 		Short:   ifPT("Resolver referências e gravar o lock; métodos delegados não fixam versões", "Resolve references and write the lock; delegated methods do not pin versions"),
 		Example: `  depengine update                    # resolve mutable references; write depengine.lock
   depengine update --dry-run -v       # show the pins without writing
-  depengine update --profile desktop  # re-resolve only tagged tools; keep other pins
-  depengine update --prune             # remove metadata for deleted tools`,
+  depengine update --profile desktop  # refresh tagged tools (requires a v2 lock)
+  depengine update --prune             # report metadata removed for deleted tools`,
 		GroupID: groupManage,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -49,6 +48,7 @@ func newUpdateCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
+			*updateJSON = *updateFormat == "json"
 			catalog, err := catalogFromCommand(cmd)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -62,11 +62,12 @@ func newUpdateCmd() *cobra.Command {
 	f.StringVar(updateManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(updateNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, updateCatalog, updateNoCatalog)
+	addOptionalFlags(cmd)
 	f.StringVar(updateLock, "lock", "", "path to depengine.lock (default: alongside schema.toml)")
-	f.StringVar(updateProfile, "profile", "", ifPT("resolver apenas ferramentas com alguma tag correspondente (lista separada por vírgulas); os demais pins de um lock legível são preservados", "only re-resolve tools with any matching tag (comma-separated list); other pins from a readable lock are preserved"))
+	f.StringVar(updateProfile, "profile", "", ifPT("resolver ferramentas com tags correspondentes (lista separada por vírgulas); requer lock v2", "re-resolve tools with matching tags (comma-separated list); requires a v2 lock"))
 	f.BoolVar(updateFrozen, "frozen-lockfile", false, "abort if depengine.lock does not exist")
 	f.BoolVar(updateDryRun, "dry-run", false, "show what would be updated without writing lock")
-	f.BoolVar(updatePrune, "prune", false, "remove obsolete lock metadata for tools absent from the full effective schema")
+	f.BoolVar(updatePrune, "prune", false, "report obsolete lock metadata removed for tools absent from the full effective schema")
 	f.BoolVarP(updateVerbose, "verbose", "v", false, "include the resolved lock projection in the output")
 	f.BoolVar(updateQuiet, "quiet", false, "suppress progress and the Next hint")
 	f.BoolVar(updateJSON, "json", false, "shorthand for --format=json")
@@ -88,7 +89,7 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 		}
 	}
 
-	project, err := loadProject(*updateSchema, projectLoadOptions{ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: catalog})
+	project, err := loadProject(*updateSchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("update", err, *updateJSON)
 	}
@@ -131,6 +132,9 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 	}
 
 	lockPath := lock.Path(*updateSchema, *updateLock)
+	if *updateLock == "" && !quiet && hasSelectedOptionalDependencies(fullSchema.Tools) {
+		fmt.Fprintln(os.Stderr, "  optional dependencies: use a separate --lock path if this lockfile is shared by machines with different selections")
+	}
 	if *updateFrozen {
 		if _, err := os.Stat(lockPath); err != nil { // #nosec G703 -- lockPath is derived from the validated schema path.
 			lg.Error("frozen-lockfile: lockfile not found", "path", lockPath)
@@ -161,119 +165,69 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 		lg.Warn("existing lock unreadable; pins not carried over", "path", lockPath, "error", err)
 		oldLock = nil
 	}
+	// A partial refresh cannot promote a lock without a previous projection.
+	// Refuse before resolving any candidates or writing the lock.
+	if *updateProfile != "" && (oldLock == nil || oldLock.Version != lock.CurrentVersion) {
+		lg.Error("profiled update requires a readable v2 lock", "hint", "run 'depengine update' without --profile")
+		return exitWithCode(2)
+	}
 	done := func(string) {}
 	if !quiet {
 		done = spinner(ctx, "Resolving lockable selectors")
 	}
-	var newLock *lock.Lock
-	legacy := !canPersistProjection(oldLock, *updateProfile)
-	var universalDocument *plan.LockDocument
-	if !legacy {
-		projectionSchema := fullSchema
-		projectionSchema.Tools = make(map[string]*config.Tool, len(fullInstallTools))
-		var previousDocument plan.LockDocument
-		if oldLock != nil && oldLock.Version == lock.CurrentVersion {
-			previousDocument, err = oldLock.ProjectionDocument()
-			if err != nil {
-				done("FAIL")
-				lg.Error("decode previous universal lock", "error", err)
-				return exitWithCode(2)
-			}
-		}
-		for name, tool := range fullInstallTools {
-			_, selected := s.Tools[name]
-			if selected || universalLockIntentDrifted(oldLock, previousDocument, name, methodsHash, sourceHash, recipeDigests) {
-				projectionSchema.Tools[name] = tool
-			}
-		}
-		document, resolveErr := resolveUniversalLockDocument(ctx, &projectionSchema, clan, facts, *updateSchema, lg, oldLock, previousDocument, projectionCoverage, methodsHash)
-		if resolveErr != nil {
-			done("FAIL")
-			lg.Error("resolve universal lock", "error", resolveErr)
-			return exitWithCode(2)
-		}
-		universalDocument = &document
-		legacyTools := make(map[string]lock.ToolPin)
-		if oldLock != nil {
-			for key, pin := range oldLock.Tools {
-				legacyTools[key] = pin
-			}
-		}
-		newLock, err = lock.NewUniversal(document, methodsHash, sourceHash, legacyTools)
-		if err == nil {
-			err = newLock.SetRecipeDigests(recipeDigests)
-		}
+	projectionSchema := fullSchema
+	projectionSchema.Tools = make(map[string]*config.Tool, len(fullInstallTools))
+	var previousDocument plan.LockDocument
+	if oldLock != nil && oldLock.Version == lock.CurrentVersion {
+		previousDocument, err = oldLock.ProjectionDocument()
 		if err != nil {
 			done("FAIL")
-			lg.Error(
-				"build universal lock", "error", err, "hint",
-				"depengine update needs a concrete identity or a delegated install method for every selected tool; no partial v2 lock was written",
-			)
+			lg.Error("decode previous universal lock", "error", err)
 			return exitWithCode(2)
 		}
 	}
-	if legacy {
-		if err := lock.ValidateCatalogLockVersion(&fullSchema, oldLock); err != nil {
-			done("FAIL")
-			lg.Error("legacy lock cannot pin catalog recipes", "error", err, "hint", "run 'depengine update' without --profile")
-			return exitWithCode(2)
+	for name, tool := range fullInstallTools {
+		_, selected := s.Tools[name]
+		if selected || universalLockIntentDrifted(oldLock, previousDocument, name, methodsHash, sourceHash, recipeDigests) {
+			projectionSchema.Tools[name] = tool
 		}
-		newLock, err = lock.ResolveLegacyV1(ctx, s, run.OSExecRunner{})
-		if err != nil {
-			done("FAIL")
-			lg.Error("resolve lock", "error", err)
-			return exitWithCode(1)
-		}
-		newLock = lock.Merge(oldLock, newLock)
-		if oldLock != nil {
-			for name, oldHash := range oldLock.MethodsHash {
-				if _, ok := newLock.MethodsHash[name]; !ok {
-					newLock.MethodsHash[name] = oldHash
-				}
-			}
-			if newLock.SourceHash == nil {
-				newLock.SourceHash = make(map[string]string, len(oldLock.SourceHash))
-			}
-			for key, oldHash := range oldLock.SourceHash {
-				if _, ok := newLock.SourceHash[key]; ok {
-					continue
-				}
-				if _, toolWasResolved := s.Tools[lockCandidateToolName(key)]; toolWasResolved {
-					continue
-				}
-				newLock.SourceHash[key] = oldHash
-			}
-		}
-		lock.ApplyLegacyV1(s, newLock)
+	}
+	document, resolveErr := resolveUniversalLockDocument(ctx, &projectionSchema, clan, facts, *updateSchema, lg, oldLock, previousDocument, projectionCoverage, methodsHash)
+	if resolveErr != nil {
+		done("FAIL")
+		lg.Error("resolve universal lock", "error", resolveErr)
+		return exitWithCode(2)
+	}
+	newLock, err := lock.NewUniversal(document, methodsHash, sourceHash)
+	if err == nil {
+		err = newLock.SetRecipeDigests(recipeDigests)
+	}
+	if err != nil {
+		done("FAIL")
+		lg.Error(
+			"build universal lock", "error", err, "hint",
+			"depengine update needs a concrete identity or a delegated install method for every selected tool; no partial v2 lock was written",
+		)
+		return exitWithCode(2)
 	}
 
 	var prunedTools []string
 	if *updatePrune {
-		prunedTools = pruneRemovedLockEntries(newLock, fullSchema.Tools)
+		prunedTools = obsoleteLockToolNames(oldLock, previousDocument, fullSchema.Tools)
 	}
 
-	pinned := len(newLock.Tools)
-	var projection *plan.LockDocument
-	if newLock.Version == lock.CurrentVersion {
-		if universalDocument == nil {
-			done("FAIL")
-			return fmt.Errorf("decode update projection: universal projection is unavailable")
-		}
-		projection = universalDocument
-		pinned = 0
-		for _, entry := range projection.Entries {
-			if entry.Stability == plan.LockImmutable {
-				pinned++
-			}
+	pinned := 0
+	for _, entry := range document.Entries {
+		if entry.Stability == plan.LockImmutable {
+			pinned++
 		}
 	}
+
 	if *updateDryRun {
 		done(c.cyan("dry-run"))
 		c.arrow("would write %d pins to %s", pinned, lockPath)
-		if projection != nil {
-			for _, entry := range projection.Entries {
-				fmt.Fprintf(os.Stderr, "  %s  → %s\n", entry.Tool.Name, c.cyan(updateProjectionValue(entry)))
-			}
+		for _, entry := range document.Entries {
+			fmt.Fprintf(os.Stderr, "  %s  → %s\n", entry.Tool.Name, c.cyan(updateProjectionValue(entry)))
 		}
 	} else {
 		if err := lock.Save(lockPath, newLock); err != nil {
@@ -295,45 +249,23 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 	// that were just resolved. Warn-only: applying the new versions is a
 	// separate install step.
 	if !quiet {
-		reportVersionDrift(ctx, s, newLock)
+		reportVersionDrift(ctx, document)
 	}
 
-	if *updateVerbose && projection != nil {
-		for _, entry := range projection.Entries {
+	if *updateVerbose {
+		for _, entry := range document.Entries {
 			fmt.Fprintf(os.Stderr, "  %s  → %s\n", entry.Tool.Name, c.cyan(updateProjectionValue(entry)))
-		}
-	}
-	if *updateVerbose && projection == nil {
-		// Sorted so reruns are diffable; aligned so the eye scans the
-		// version column, not the ragged arrow column.
-		keys := make([]string, 0, len(newLock.Tools))
-		for key := range newLock.Tools {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		keyW := 0
-		for _, k := range keys {
-			if len(k) > keyW {
-				keyW = len(k)
-			}
-		}
-		for _, key := range keys {
-			pin := newLock.Tools[key]
-			fmt.Fprintf(os.Stderr, "  %s  → %s\n", padRight(key, keyW), c.cyan(updatePinValue(pin)))
-			if pin.Checksum != "" {
-				fmt.Fprintf(os.Stderr, "  %s  %s\n", padRight("", keyW), c.dim(pin.Checksum))
-			}
 		}
 	}
 
 	if !*updateDryRun {
 		recordCommandJournal("update", state.JournalUpdated, s, "")
 	}
-	if hint := updateNextStepHint(*updateDryRun, newLock); hint != "" {
+	if hint := updateNextStepHint(*updateDryRun); hint != "" {
 		printNextStep(c, quiet, false, hint)
 	}
 	if *updateJSON {
-		report := buildUpdateMachineReport(lockPath, newLock, projection, *updateDryRun, prunedTools)
+		report := buildUpdateMachineReport(lockPath, document, *updateDryRun, prunedTools)
 		if err := writeMachineOutput(os.Stdout, "update", report); err != nil {
 			return exitWithCode(3)
 		}
@@ -341,45 +273,36 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 	return nil
 }
 
-// pruneRemovedLockEntries removes compatibility metadata for tools absent
-// from the COMPLETE effective schema, not the selected --profile subset.
-// Legacy pins/hashes for current tools are retained because their resolution
-// is not necessarily part of this update. A v2 projection is authoritative
-// and is never modified by this metadata-only cleanup.
-func pruneRemovedLockEntries(updated *lock.Lock, fullTools map[string]*config.Tool) []string {
-	if updated == nil {
+// obsoleteLockToolNames reports metadata removed by normal v2 regeneration.
+// Compare the previous lock against the full effective schema, not the profile.
+// Neither the previous lock nor the freshly generated projection is mutated.
+func obsoleteLockToolNames(previous *lock.Lock, document plan.LockDocument, fullTools map[string]*config.Tool) []string {
+	if previous == nil {
 		return nil
 	}
 	removed := make(map[string]struct{})
-	obsolete := func(name string) bool {
+	record := func(name string) {
 		if name == "" {
-			return false
+			return
 		}
-		if _, exists := fullTools[name]; exists {
-			return false
-		}
-		removed[name] = struct{}{}
-		return true
-	}
-	for key := range updated.Tools {
-		if obsolete(lockCandidateToolName(key)) {
-			delete(updated.Tools, key)
+		if _, exists := fullTools[name]; !exists {
+			removed[name] = struct{}{}
 		}
 	}
-	for key := range updated.SourceHash {
-		if obsolete(lockCandidateToolName(key)) {
-			delete(updated.SourceHash, key)
-		}
+	for key := range previous.Tools {
+		record(lockCandidateToolName(key))
 	}
-	for name := range updated.MethodsHash {
-		if obsolete(name) {
-			delete(updated.MethodsHash, name)
-		}
+	for key := range previous.SourceHash {
+		record(lockCandidateToolName(key))
 	}
-	for name := range updated.RecipeDigest {
-		if obsolete(name) {
-			delete(updated.RecipeDigest, name)
-		}
+	for name := range previous.MethodsHash {
+		record(name)
+	}
+	for name := range previous.RecipeDigest {
+		record(name)
+	}
+	for _, entry := range document.Entries {
+		record(entry.Tool.Name)
 	}
 	if len(removed) == 0 {
 		return nil
@@ -409,47 +332,30 @@ type updateMachinePin struct {
 	Pin  string `json:"pin"`
 }
 
-// buildUpdateMachineReport projects either lock representation into the same
-// machine payload. Universal locks expose their projection entries; legacy v1
-// locks expose sorted pin keys.
-func buildUpdateMachineReport(lockPath string, newLock *lock.Lock, projection *plan.LockDocument, dryRun bool, prunedTools []string) updateMachineReport {
+// buildUpdateMachineReport reports the authoritative v2 projection.
+func buildUpdateMachineReport(lockPath string, document plan.LockDocument, dryRun bool, prunedTools []string) updateMachineReport {
 	report := updateMachineReport{
 		LockPath:    lockPath,
-		LockVersion: newLock.Version,
+		LockVersion: lock.CurrentVersion,
 		DryRun:      dryRun,
 		Tools:       []updateMachinePin{},
 		PrunedTools: prunedTools,
 	}
-	if projection != nil {
-		for _, entry := range projection.Entries {
-			report.Tools = append(report.Tools, updateMachinePin{Tool: entry.Tool.Name, Pin: updateProjectionValue(entry)})
-			if entry.Stability == plan.LockImmutable {
-				report.Pinned++
-			}
+	for _, entry := range document.Entries {
+		report.Tools = append(report.Tools, updateMachinePin{Tool: entry.Tool.Name, Pin: updateProjectionValue(entry)})
+		if entry.Stability == plan.LockImmutable {
+			report.Pinned++
 		}
-	} else {
-		keys := make([]string, 0, len(newLock.Tools))
-		for key := range newLock.Tools {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			report.Tools = append(report.Tools, updateMachinePin{Tool: key, Pin: updatePinValue(newLock.Tools[key])})
-		}
-		report.Pinned = len(keys)
 	}
 	return report
 }
 
 // updateNextStepHint returns the command that applies a freshly written lock.
-func updateNextStepHint(dryRun bool, written *lock.Lock) string {
+func updateNextStepHint(dryRun bool) string {
 	if dryRun {
 		return ""
 	}
-	if written != nil && written.Version == lock.CurrentVersion {
-		return "run 'depengine install --frozen-lockfile' to apply the lock; delegated entries do not pin versions"
-	}
-	return "run 'depengine install' to apply the pinned versions"
+	return "run 'depengine install --frozen-lockfile' to apply the lock; delegated entries do not pin versions"
 }
 
 func updateProjectionValue(entry plan.LockProjection) string {
@@ -475,38 +381,11 @@ func updateProjectionValue(entry plan.LockProjection) string {
 	return "locked"
 }
 
-func updatePinValue(pin lock.ToolPin) string {
-	if pin.Latest != "" {
-		return pin.Latest
-	}
-	if pin.Selector != "" && pin.Revision != "" {
-		return pin.Selector + " @ " + pin.Revision
-	}
-	if pin.ContainerTag != "" && pin.ContainerDigest != "" {
-		return "tag:" + pin.ContainerTag + " @ " + pin.ContainerDigest
-	}
-	if pin.PackageVersion != "" {
-		return pin.PackageVersion
-	}
-	return pin.Revision
-}
-
 // reportVersionDrift compares freshly-resolved lock pins against the versions
 // recorded in state and warns about installed tools that are now out of date.
 // Warn-only by design: `depengine update` refreshes the lock; applying the new
 // versions is a separate install step.
-func reportVersionDrift(ctx context.Context, schema *config.Schema, newLock *lock.Lock) {
-	if newLock == nil || (newLock.Version != lock.CurrentVersion && len(newLock.Tools) == 0) {
-		return
-	}
-	var document plan.LockDocument
-	if newLock.Version == lock.CurrentVersion {
-		var err error
-		document, err = newLock.ProjectionDocument()
-		if err != nil {
-			return
-		}
-	}
+func reportVersionDrift(ctx context.Context, document plan.LockDocument) {
 	ls, err := state.LoadSharedContext(ctx)
 	if err != nil {
 		return
@@ -523,16 +402,8 @@ func reportVersionDrift(ctx context.Context, schema *config.Schema, newLock *loc
 			continue
 		}
 		version := ""
-		if newLock.Version == lock.CurrentVersion {
-			if entry, ok := document.EntryForTool(name); ok {
-				version = entry.Identity.Version
-			}
-		} else {
-			tool := schema.Tools[name]
-			pin, ok := legacyV1PinForToolState(newLock, name, tool, ts)
-			if ok {
-				version = legacyV1PinnedVersion(pin)
-			}
+		if entry, ok := document.EntryForTool(name); ok && entry.Stability == plan.LockImmutable {
+			version = entry.Identity.Version
 		}
 		if version != "" && state.VersionOutdated(ts.Version, version) {
 			drifted = append(drifted, fmt.Sprintf("%s: installed %s, pinned %s", name, ts.Version, version))

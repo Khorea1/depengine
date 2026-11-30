@@ -68,7 +68,7 @@ func declaredCandidateOrdinal(tool *config.Tool, method *config.MethodCandidate)
 //
 // This is the engine behind `depengine why <tool>`.
 func (ex *Executor) ExplainTool(ctx context.Context, tool *config.Tool, clan string) []MethodAttempt {
-	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), nil, nil)
+	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), nil)
 }
 
 // ExplainToolWithTrackedState annotates read-only decisions with the
@@ -79,7 +79,7 @@ func (ex *Executor) ExplainToolWithTrackedState(ctx context.Context, tool *confi
 	if tracked != nil {
 		tools = map[string]depstate.ToolState{tool.Name: *tracked}
 	}
-	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), tools, nil)
+	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), tools)
 }
 
 // ExplainToolWithTrackedTools annotates read-only decisions with the full
@@ -87,44 +87,31 @@ func (ex *Executor) ExplainToolWithTrackedState(ctx context.Context, tool *confi
 // another logical tool exactly as install refuses it. The snapshot is not
 // modified and is never treated as ownership evidence.
 func (ex *Executor) ExplainToolWithTrackedTools(ctx context.Context, tool *config.Tool, clan string, tools map[string]depstate.ToolState) []MethodAttempt {
-	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), tools, nil)
+	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), tools)
 }
 
-// ExplainToolWithTrackedStateAndAttempts also reports a durable unresolved
-// installer entry. The install loop refuses before evaluating any candidate, so
-// every candidate must be reported as blocked rather than runnable.
-func (ex *Executor) ExplainToolWithTrackedStateAndAttempts(ctx context.Context, tool *config.Tool, clan string, tools map[string]depstate.ToolState, attempts map[string]depstate.InstallAttempt) []MethodAttempt {
-	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), tools, attempts)
+// ExplainToolWithRecovery annotates a snapshot with its first recovery boundary.
+// Install resolves all pending recovery before evaluating any new candidate.
+// Do not probe candidates or predict their selection until recovery is complete.
+func (ex *Executor) ExplainToolWithRecovery(ctx context.Context, tool *config.Tool, clan string, tools map[string]depstate.ToolState, recovery []RecoveryFinding) []MethodAttempt {
+	if len(recovery) != 0 && len(tool.Methods) != 0 {
+		return blockedByRecovery(tool, ex.SelectedMethods(tool, clan), recovery[0])
+	}
+	return ex.ExplainToolWithTrackedTools(ctx, tool, clan, tools)
 }
 
 // ExplainToolWithSourceRevisions returns attempts and credential-free Git HEAD
 // observations from this read-only explanation, without retaining them on ex.
 func (ex *Executor) ExplainToolWithSourceRevisions(ctx context.Context, tool *config.Tool, clan string) ([]MethodAttempt, []source.SourceRevision) {
 	manager := source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime)
-	attempts := ex.explainTool(ctx, tool, clan, manager, nil, nil)
+	attempts := ex.explainTool(ctx, tool, clan, manager, nil)
 	return attempts, manager.SourceRevisions()
 }
 
-// blockedByInstallAttempt reports every candidate as blocked by the durable
-// installer entry. install refuses before candidate evaluation, so a runnable
-// candidate here would contradict the command that would actually run.
-func blockedByInstallAttempt(tool *config.Tool, methods []*config.MethodCandidate, attempt depstate.InstallAttempt) []MethodAttempt {
-	method := attempt.Method
-	if attempt.MethodKind != "" && attempt.MethodKind != attempt.Method {
-		if method != "" {
-			method += "/"
-		}
-		method += attempt.MethodKind
-	}
-	if method == "" {
-		method = "an unknown method"
-	}
-	detail := fmt.Sprintf("unresolved installer entry via %s", method)
-	if attempt.StartedAt != "" {
-		detail += " (started " + attempt.StartedAt + ")"
-	}
-	detail += "; inspect the installation and any side effects, then run 'depengine forget " + tool.Name +
-		"' to release it; install will not retry or adopt automatically"
+// blockedByRecovery preserves candidate identity without predicting whether
+// the recovery itself will succeed or which candidate will be selected later.
+func blockedByRecovery(tool *config.Tool, methods []*config.MethodCandidate, finding RecoveryFinding) []MethodAttempt {
+	detail := finding.Message + "; " + finding.Remediation
 	out := make([]MethodAttempt, 0, len(methods))
 	for _, candidate := range methods {
 		ordinal, known := declaredCandidateOrdinal(tool, candidate)
@@ -134,14 +121,14 @@ func blockedByInstallAttempt(tool *config.Tool, methods []*config.MethodCandidat
 			Candidate:      ordinal,
 			CandidateKnown: known,
 			Status:         "failed",
-			ReasonCode:     ReasonInstallAttemptUnresolved,
+			ReasonCode:     finding.ReasonCode,
 			Error:          detail,
 		})
 	}
 	return out
 }
 
-func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan string, manager *source.Manager, trackedTools map[string]depstate.ToolState, installAttempts map[string]depstate.InstallAttempt) []MethodAttempt {
+func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan string, manager *source.Manager, trackedTools map[string]depstate.ToolState) []MethodAttempt {
 	ctx = omitToolSecretEnvironment(ctx, tool)
 	var tracked *depstate.ToolState
 	if candidate, ok := trackedTools[tool.Name]; ok {
@@ -151,9 +138,6 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 	methods := orderedMethods
 	if len(tool.Methods) == 0 {
 		return []MethodAttempt{{Kind: "", Status: "virtual", ReasonCode: ReasonVirtual, Error: "dependency group (no methods declared)"}}
-	}
-	if attempt, pending := installAttempts[tool.Name]; pending {
-		return blockedByInstallAttempt(tool, methods, attempt)
 	}
 	attempts := make([]MethodAttempt, 0, len(tool.Methods))
 	appendAttempt := func(attempt MethodAttempt, method *config.MethodCandidate) {

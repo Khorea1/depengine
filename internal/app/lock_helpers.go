@@ -17,12 +17,8 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platf
 	lockPath := lock.Path(schemaPath, override...)
 	lk, err := lock.Load(lockPath)
 	if err != nil {
-		if frozen {
-			lg.Error("--frozen-lockfile requires a readable lockfile", "path", lockPath, "error", err)
-			return nil, exitWithCode(2)
-		}
-		lg.Warn("lockfile corrupted, continuing without lock", "path", lockPath, "error", err)
-		lk = nil
+		lg.Error("install requires a readable lockfile when one exists", "path", lockPath, "error", err)
+		return nil, exitWithCode(2)
 	}
 	if frozen && lk == nil {
 		lg.Error("--frozen-lockfile requires lockfile — run 'depengine update' first", "path", lockPath)
@@ -30,6 +26,12 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platf
 	}
 	if lk != nil {
 		if err := lock.ValidateCatalogLockVersion(s, lk); err != nil {
+			lg.Error("lockfile cannot pin catalog recipes", "error", err)
+			return nil, exitWithCode(2)
+		}
+	}
+	if lk != nil && lk.Version == lock.CurrentVersion && !frozen {
+		if err := lock.ValidateRecipeDigests(s, lk); err != nil {
 			lg.Error("lockfile cannot pin catalog recipes", "error", err)
 			return nil, exitWithCode(2)
 		}
@@ -50,20 +52,6 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platf
 		}
 	}
 	return lk, nil
-}
-
-// saveResolvedLegacyInstallLock persists the identity resolved before execution.
-func saveResolvedLegacyInstallLock(lockPath string, resolved *lock.Lock, lg *slog.Logger, diagnose bool) {
-	if resolved == nil {
-		return
-	}
-	if err := lock.Save(lockPath, resolved); err != nil {
-		lg.Warn("save lock", "error", err)
-		return
-	}
-	if diagnose {
-		lg.Debug("lock saved", "path", lockPath, "pinned", len(resolved.Tools))
-	}
 }
 
 // validateInstallPackageLockIdentity rejects stale mutable package identity before any remote
@@ -101,68 +89,6 @@ func validateInstallPackageLockIdentity(s *config.Schema, l *lock.Lock) error {
 		}
 	}
 	return nil
-}
-
-// mergeInstallLock preserves the existing lock's identity hashes while adding
-// newly resolved pin fields. Only an explicit update may accept identity drift.
-// A changed package identity is rejected before merge so install cannot
-// silently execute an unpinned request while retaining the stale lock identity.
-// A v2 universal projection is preserved verbatim: install consumes it but
-// never regenerates it — update is the operation that accepts/recalculates
-// identity. Partial/profile installs therefore keep projection entries for
-// tools outside the current resolution scope.
-func mergeInstallLock(oldLock, newLock *lock.Lock) (*lock.Lock, error) {
-	if oldLock != nil && newLock != nil {
-		for key, oldPin := range oldLock.Tools {
-			if oldPin.PackageSelector == "" {
-				continue
-			}
-			freshPin, ok := newLock.Tools[key]
-			if !ok || freshPin.PackageSelector == "" || freshPin.PackageSelector == oldPin.PackageSelector {
-				continue
-			}
-			return nil, fmt.Errorf("lock: package or registry changed for %q; run 'depengine update' to accept the change", key)
-		}
-	}
-	newLock = lock.Merge(oldLock, newLock)
-	if oldLock == nil {
-		return newLock, nil
-	}
-	// Preserve the v2 universal projection verbatim. lock.Merge already does
-	// this when fresh carries no projection — the only shape ResolveLegacyV1
-	// produces today, so install always keeps the existing projection here.
-	// A projection carried by fresh would win instead (as in lock.Merge);
-	// install never regenerates one either way.
-	if oldLock.Version == lock.CurrentVersion && oldLock.UniversalProjection != "" {
-		if newLock.UniversalProjection == "" {
-			newLock.UniversalProjection = oldLock.UniversalProjection
-		}
-		newLock.Version = lock.CurrentVersion
-	}
-	for name, oldHash := range oldLock.MethodsHash {
-		newHash, exists := newLock.MethodsHash[name]
-		if !exists || newHash != oldHash {
-			newLock.MethodsHash[name] = oldHash
-		}
-	}
-	if newLock.SourceHash == nil {
-		newLock.SourceHash = make(map[string]string, len(oldLock.SourceHash))
-	}
-	for key, oldHash := range oldLock.SourceHash {
-		newHash, exists := newLock.SourceHash[key]
-		if !exists || newHash != oldHash {
-			newLock.SourceHash[key] = oldHash
-		}
-	}
-	for key := range newLock.SourceHash {
-		if _, existed := oldLock.SourceHash[key]; existed {
-			continue
-		}
-		if _, toolWasLocked := oldLock.MethodsHash[lockCandidateToolName(key)]; toolWasLocked {
-			delete(newLock.SourceHash, key)
-		}
-	}
-	return newLock, nil
 }
 
 func lockCandidateToolName(key string) string {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -61,6 +62,7 @@ func newStatusCmd() *cobra.Command {
 	f.StringVar(statusManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(statusNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, statusCatalog, statusNoCatalog)
+	addOptionalFlags(cmd)
 	f.StringVar(statusFormat, "format", "text", "output format: text or json")
 	f.BoolVar(statusJSON, "json", false, "shorthand for --format=json")
 	f.BoolVar(statusOrphans, "orphans", false, "show only orphaned tools")
@@ -88,10 +90,10 @@ func runStatus(ctx context.Context, statusSchema, statusManifest *string, status
 		return nil
 	}
 
-	project, lk, err := loadStatusSchema(schemaPath, statusManifest, statusNoManifest, *statusQuiet, catalog, lockOverride...)
+	project, lk, err := loadStatusSchema(ctx, schemaPath, statusManifest, statusNoManifest, *statusQuiet, catalog, lockOverride...)
 	if err != nil {
 		log.Default.Error("load lock for status", "error", err)
-		return exitWithCode(3)
+		return exitWithCode(exitCodeForError(err))
 	}
 	tools, err := statusRows(ctx, project, lk, st.Tools, *statusOrphans)
 	if err != nil {
@@ -163,7 +165,7 @@ func resolveStatusSchemaPath(st *state.State, statusSchema *string) (string, boo
 // installed-vs-pinned version comparisons (outdated detection). A missing
 // lock is fine. A schema that fails to parse (or a manifest that fails to
 // merge) degrades to state-only reporting with a warning.
-func loadStatusSchema(schemaPath string, statusManifest *string, statusNoManifest *bool, quiet bool, catalog *config.Catalog, lockOverride ...string) (*loadedProject, *lock.Lock, error) {
+func loadStatusSchema(ctx context.Context, schemaPath string, statusManifest *string, statusNoManifest *bool, quiet bool, catalog *config.Catalog, lockOverride ...string) (*loadedProject, *lock.Lock, error) {
 	if schemaPath == "" {
 		return nil, nil, nil
 	}
@@ -178,9 +180,13 @@ func loadStatusSchema(schemaPath string, statusManifest *string, statusNoManifes
 		}
 	}
 
-	project, projectErr := loadProject(schemaPath, projectLoadOptions{ManifestPath: manifestPath, ManifestAuto: manifestAuto, Catalog: catalog})
+	project, projectErr := loadProject(schemaPath, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Catalog: catalog})
 	lockSchemaPath := schemaPath
 	if projectErr != nil {
+		var selectionErr *config.OptionalSelectionError
+		if optionalSelectionFromContext(ctx) != nil || errors.As(projectErr, &selectionErr) {
+			return nil, nil, projectErr
+		}
 		log.Default.Warn("load schema for comparison", "error", projectErr)
 		project = nil
 	} else {

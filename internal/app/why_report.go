@@ -16,12 +16,14 @@ import (
 // output and the documented `--json` object are both rendered from it, so the
 // two surfaces can never disagree about origins, candidates or identity.
 type whyReport struct {
-	Tool            string             `json:"tool"`
-	Recipe          *whyRecipe         `json:"recipe,omitempty"`
-	FieldProvenance []whyFieldProv     `json:"field_provenance,omitempty"`
-	CatalogUpdate   *whyCatalogUpdate  `json:"catalog_update,omitempty"`
-	Candidates      []whyCandidate     `json:"candidates"`
-	Selected        *whySelectedMethod `json:"selected,omitempty"`
+	Tool            string                 `json:"tool"`
+	Description     string                 `json:"description,omitempty"`
+	Recipe          *whyRecipe             `json:"recipe,omitempty"`
+	FieldProvenance []whyFieldProv         `json:"field_provenance,omitempty"`
+	CatalogUpdate   *whyCatalogUpdate      `json:"catalog_update,omitempty"`
+	Candidates      []whyCandidate         `json:"candidates"`
+	Selected        *whySelectedMethod     `json:"selected,omitempty"`
+	Recovery        []exec.RecoveryFinding `json:"recovery,omitempty"`
 }
 
 // whyRecipe identifies the catalog recipe a tool was resolved from. Layer is
@@ -93,6 +95,9 @@ func buildWhyReport(toolName string, tool *config.Tool, provenance []config.Fiel
 	report := &whyReport{
 		Tool:       toolName,
 		Candidates: make([]whyCandidate, 0, len(attempts)),
+	}
+	if tool != nil {
+		report.Description = run.RedactSensitiveText(tool.Description)
 	}
 	if tool != nil && tool.Recipe != nil {
 		report.Recipe = &whyRecipe{

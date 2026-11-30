@@ -39,7 +39,7 @@ func TestLoadStatusSchemaLockLoadErrors(t *testing.T) {
 			}
 
 			manifest, noManifest := "", true
-			_, _, err := loadStatusSchema(schemaPath, &manifest, &noManifest, false, nil)
+			_, _, err := loadStatusSchema(context.Background(), schemaPath, &manifest, &noManifest, false, nil)
 			if err == nil || !strings.Contains(err.Error(), "load lock for status") {
 				t.Fatalf("loadStatusSchema error = %v, want lock-load error", err)
 			}
@@ -77,7 +77,7 @@ func TestLoadStatusSchemaValidLockLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest, noManifest := "", true
-	_, lk, err := loadStatusSchema(schemaPath, &manifest, &noManifest, false, nil)
+	_, lk, err := loadStatusSchema(context.Background(), schemaPath, &manifest, &noManifest, false, nil)
 	if err != nil || lk == nil || lk.Version != 1 {
 		t.Fatalf("loadStatusSchema lock = (%v, %v), want valid v1 lock without error", lk, err)
 	}
@@ -89,7 +89,7 @@ func TestLoadStatusSchemaMissingLockRemainsOptional(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest, noManifest := "", true
-	project, lk, err := loadStatusSchema(schemaPath, &manifest, &noManifest, false, nil)
+	project, lk, err := loadStatusSchema(context.Background(), schemaPath, &manifest, &noManifest, false, nil)
 	if err != nil || project != nil || lk != nil {
 		t.Fatalf("loadStatusSchema = (%v, %v, %v), want nil project and lock without error", project, lk, err)
 	}

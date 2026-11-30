@@ -91,7 +91,27 @@ hook that can run, and before the adapter when no hook ran. A hook is arbitrary
 code, so its effects are unknown even when it succeeds. The boundary is
 released only by a committed install recorded in the same atomic save or by an
 explicit `forget`; a retry, or another method candidate, cannot silently re-run
-the hook or the installer. Once a before-hook has run, a later failure in that
+the hook or the installer. A killed depengine process can leave its installer
+and descendants running after its mutation locks are released. Before using
+`forget` to release an attempt, the operator must ensure those processes have
+stopped, inspect inventory and external effects, and repair them as needed.
+`forget` does not verify process termination or lifecycle completion. New `remove`
+and `undo` mutations are also refused while any ordinary attempt remains in
+the current state root, even for another logical tool: the unknown effects
+may overlap. Read-only removal previews and snapshot listing remain available.
+The same refusal applies to any active preparation or replacement WAL,
+including `remove --all --force`. `forget` must not drop tracking or ownership
+claims while either WAL exists: those records are recovery evidence. If an
+ordinary attempt coexists with either WAL, `forget <tool>` for that attempt
+acknowledges only the attempt, preserving every tracked tool, claim and WAL.
+This avoids deadlocking the executor's ordinary-attempt-first recovery order.
+Its JSON result adds `data.attempt_only: true`; after recovery, run `forget`
+again if dropping tracking is still needed. For WAL-only recovery, ensure
+previous installers and descendants have stopped, inspect the host and run
+`install` with the original schema and matching lockfile when applicable.
+Recovery may still refuse ambiguous outcomes; do not delete WALs to bypass it.
+This is not a cross-state or cross-user recovery fence.
+Once a before-hook has run, a later failure in that
 candidate, including a failed prerequisite, is terminal for the tool instead of
 a fallback. A before-upgrade hook gets the same marker, but the replacement WAL
 is the durable boundary once it exists: creating that WAL deletes the marker in
@@ -103,6 +123,8 @@ Candidates with before-hooks are excluded from native batching; those
 boundaries are documented in `ADR-002` and the replacement section below.
 
 Library callers that leave `schemaPath` empty use the existing best-effort preparation branch instead: it does not persist the durable WAL and provides no restart recovery for those preparations. These state-tracking and recovery guarantees do not apply to that untracked branch.
+
+An in-flight source `add-source` in the `applying` phase is resolved by a read-only presence probe before the recovery planner runs: presence records the mutation as applied, absence as not applied. An applied add that no committed tool or claim depends on is rolled back rather than adopted, so a resumed install prepares the source again from a clean boundary. On Fedora dnf5 this produces the real sequence enable, remove, enable, and the final state owns exactly one source. The probe uses `dnf copr list` and accepts only repositories not reported as disabled; `--enabled` is not portable to dnf5.
 
 The failure domain of a failed tool is its transitive dependent closure, not its prerequisite closure: declared and lazy prerequisites propagate failure to dependents, and the failed tool's descendants are blocked. Independent siblings and unrelated branches continue; failure is not a global abort. In state-tracked execution, a recovered, proven commit may satisfy a dependency without replaying its host operations. Caller cancellation stops new host mutations, but does not cancel persistence of the final completed state and journal needed to record already-completed work. This final persistence retains the existing blocking lock-acquisition behavior and may wait indefinitely for the state lock; it is not abandoned merely because the request context was canceled.
 

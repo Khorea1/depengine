@@ -37,6 +37,7 @@ type candidateAttempt struct {
 	toolCtx                 context.Context
 	tool                    *config.Tool
 	method                  *config.MethodCandidate
+	declared                *config.MethodCandidate
 	displayKind             string
 	adapter                 AdapterV2
 	planIntent              *plan.ResolvedInstallPlan
@@ -173,6 +174,27 @@ func (ex *Executor) gateAdapterAvailable(ac *candidateAttempt, result *ToolResul
 		ex.skipCandidate(ac, result, "skip_unavailable", fmt.Sprintf("adapter %q not available", ac.displayKind))
 		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "skip_unavailable")
 		return nextMethod
+	}
+	return proceed
+}
+
+// pinReachedCandidate applies existing legacy identity before resolving the
+// concrete plan. Native methods have no v1 selector pins.
+func (ex *Executor) pinReachedCandidate(ac *candidateAttempt, result *ToolResult) attemptOutcome {
+	if ex.pinCandidate != nil && ac.method.Kind != "native" && !native.IsNativeManagerName(ac.method.Kind) {
+		method, err := ex.pinCandidate(ac.toolCtx, ac.tool, ac.declared, ac.method)
+		if err != nil {
+			ex.failCandidate(ac, result, err.Error())
+			return finishTool
+		}
+		ac.method = method
+		intent, mismatch := candidatePlanIntent(ac.tool, method)
+		if mismatch != "" {
+			ex.failCandidate(ac, result, mismatch)
+			return finishTool
+		}
+		ac.planIntent = ex.hostResolvedPlanIntent(method, intent, ac.run.clan)
+		ac.attempt.PlanIntent = ac.planIntent
 	}
 	return proceed
 }
@@ -318,6 +340,14 @@ func (ex *Executor) gateAlreadyInstalled(ac *candidateAttempt, result *ToolResul
 // The replacement WAL requires an immutable target and must not be weakened
 // to accommodate mutable manager selectors such as Snap channels.
 func (ex *Executor) preflightReplacementTarget(ac *candidateAttempt, result *ToolResult) attemptOutcome {
+	if ex.noImplicitReplacement {
+		detail := "policy install cannot replace a drifted target without a current lock; run 'depengine update' and 'depengine upgrade'"
+		if rollbackErr := ac.prepared.rollback(ac.toolCtx); rollbackErr != nil {
+			detail += "; source rollback failed: " + rollbackErr.Error()
+		}
+		ex.failCandidate(ac, result, detail)
+		return finishTool
+	}
 	projection, err := plan.ProjectLock(*ac.resolved)
 	if err == nil {
 		err = projection.RequireImmutable()

@@ -84,7 +84,7 @@ func filterTools(tools map[string]*config.Tool, only, skip, profile string) map[
 				t = &clone
 			}
 			filtered[name] = t
-			queue = append(queue, t.Requires...)
+			queue = append(queue, t.GraphDependencies()...)
 			for _, method := range t.Methods {
 				queue = append(queue, method.Requires...)
 			}

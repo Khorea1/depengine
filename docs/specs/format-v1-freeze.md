@@ -18,4 +18,4 @@ read support must receive an explicit disposition separate from schema/state
 format freeze. A decision to stop accepting v1 lock inputs is effective only for
 a designated incompatible release after its deprecation window, documented in
 `compatibility.md`, has ended; freeze review completion alone does not remove
-`ResolveLegacyV1`, `ApplyLegacyV1`, or v1 frozen validation.
+`ApplyLegacyV1` or v1 frozen validation.

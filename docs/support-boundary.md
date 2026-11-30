@@ -98,7 +98,13 @@ removal semantics.
 
 ## Reproducibility
 
-New `depengine.lock` files use format v2; existing v1 locks remain readable.
+`depengine update` is the only lockfile writer and writes only format v2.
+Non-frozen `install` without a lock executes current policy without shared
+pins; existing v1 locks remain readable and are not extended. Mutable selectors
+may resolve differently across runs. The existing local attempt journal still
+fences uncertain effects. Non-frozen installs with no lock or v1 refuse
+implicit replacement of drifted targets. Run `update` and `upgrade` for a
+locked replacement. An existing unreadable or invalid lock fails closed.
 `schema.toml` uses `depengine.lock`, while other schema filenames use
 `<schema-filename>.lock` (for example `desktop.toml.lock`) to avoid accidental
 writes across unrelated schemas in the same directory. All schema-aware lock
@@ -109,7 +115,7 @@ implicitly migrated or adopted. Rename or regenerate them only after verifying
 their origin; `--frozen-lockfile` fails closed when the selected lock is missing.
 `update` and non-dry-run `install` take an exclusive, OS-backed transaction
 lock for the **selected lockfile** before reading it and keep that lock across
-resolution, execution when applicable, and final persistence. Competing writers
+resolution, execution when applicable, and final persistence for update. Competing operations
 through the same path wait (and respect context cancellation), rather than
 merging stale reads or overwriting one another. A persistent sidecar named
 `.<lockfile-name>.depengine-txn` lives beside the lockfile; it must **not** be
@@ -117,7 +123,7 @@ removed while depengine may be running, since unlinking a held advisory lock
 can split synchronization. OS locks release automatically after process exit,
 including crashes. The sidecar contains no secrets and may be Git-ignored.
 Directory symlink aliases are canonicalized for synchronization; a selected
-lockfile that is itself a symlink is rejected for write transactions. Pure
+lockfile that is itself a symlink is rejected for these transactions. Pure
 readers still rely on atomic lockfile replacement and do not acquire this
 transaction lock. This protocol does **not** arbitrate distinct lockfiles,
 external processes modifying a lock without the protocol, or conflicting
@@ -129,24 +135,23 @@ credential-free identities into an adapter-neutral `LockDocument`. A selected
 method whose contract cannot expose immutable identity is projected as a
 `delegated` entry instead: it records the method, package, requested intent, and
 declaration identity without a concrete version. Generation requires complete
-supported coverage. A profiled update over v1 remains on the bounded v1 path.
-The document is persisted alongside method-specific pins retained as
-compatibility/migration payload. In a v2 lock, `LockDocument` is the sole
-operational resolved-identity authority for install, status, and upgrade;
+supported coverage. Profiled updates require a readable v2 lock.
+New v2 documents omit legacy method-specific pins. Existing v2 locks containing
+them remain readable, but a successful update discards them. In a v2 lock,
+`LockDocument` is the sole operational resolved-identity authority for install, status, and upgrade;
 `ToolPin` entries do not drive resolution or version selection. `MethodsHash`
 and `SourceHash` validate requested method/source intent during frozen checks
 and identify update drift; they do not supply concrete resolved identity.
 Lock v1 continues to use its method pins through the bounded legacy
-resolver/application path and remains readable.
+application path and remains readable.
 
-`depengine update --prune` explicitly removes stale legacy pins, method/source
-identity hashes, and recipe digests for tool names no longer present in the
-**full effective schema**, including tools from the manifest and catalog.
-It does not treat tools omitted by `--profile` as deleted. This only cleans
-lockfile metadata; it does not uninstall software, change the global host
-state, assign physical ownership, or modify the authoritative v2 projection.
-Without `--prune`, existing lockfile compatibility retention is unchanged.
-Combine `--prune --dry-run` to preview without writing; JSON output includes
+Every successful update regenerates metadata from the **full effective schema**,
+including tools from the manifest and catalog, and drops all legacy pins. It
+does not treat tools omitted by `--profile` as deleted. `--prune` remains
+accepted for compatibility and reports obsolete tool names from the previous
+lock; it no longer changes the generated document. This does not uninstall
+software, change global host state, or assign physical ownership. Combine
+`--prune --dry-run` to preview without writing; JSON output includes
 `pruned_tools` only when obsolete tool names were identified.
 
 A Git revision in a v2 lock is exactly comparable when the installation
@@ -168,16 +173,18 @@ complete v2 install-closure coverage. Methods that cannot expose immutable
 identity are delegated entries rather than a reason to keep v1, so there is no
 native-only fallback: a whole-schema update writes v2 with delegated entries and
 an existing v2 lock is never downgraded. A plan that yields neither a pin nor a
-delegation remains a hard failure. A profiled update over v1 or a missing lock
-still preserves v1 because a partial resolution cannot prove complete coverage.
-
-The legacy writer/preservation path can be removed once every profiled update
-either produces a complete v2 projection or fails and requires a whole-schema
-`depengine update` instead of rewriting v1. The v1 reader/application path and v1
-frozen validation remain supported until the compatibility policy explicitly
+delegation remains a hard failure. A profiled update over v1, a missing lock,
+or an unreadable lock fails with exit 2 before candidate resolution, including
+in dry-run mode. Run a whole-schema `depengine update` to migrate or regenerate.
+Both v1 writers (`update` and `install`) have been removed. An unlocked install
+is a policy operation, not a lock-generation operation. Manager-controlled
+selectors (for example unversioned npm packages) may be delegated to the
+manager rather than pinned before execution. No third lock format is introduced.
+The v1 reader/application path and v1 frozen validation remain supported until
+the compatibility policy explicitly
 drops v1 lock inputs for a designated incompatible release and its documented
 deprecation window has ended; freeze review completion alone is not that decision.
-Until those gates are met, `ResolveLegacyV1` and `ApplyLegacyV1` are migration
+Until those gates are met, `ApplyLegacyV1` and v1 frozen validation are
 compatibility code, not extension points. Ordinary reads and frozen validation
 do not migrate. A whole-schema `depengine update` is an explicit resolution
 operation; any future format-only migration must be representation-only.
@@ -197,13 +204,17 @@ observation capabilities. Plain native package names and presence checks do not
 provide an immutable version. Delegation keeps `update` usable for native-only
 schemas without claiming reproducibility. Lock v1 remains readable with its
 method-specific behavior; a whole-schema update migrates it when complete v2
-coverage can be proven.
+coverage can be proven. An exact `asdf` version (including mise/Aqua) can be
+represented as an immutable version identity in v2, not an artifact pin or
+a registry snapshot. A versionless method that requires a concrete identity
+may still fail resolution; use an explicit version or resolve it via mise
+before updating.
 
-### Catalog recipe content identity (lock v2)
+### Catalog recipe content identity (lock v1 and v2)
 
 A tool whose recipe comes from the catalog (including a virtual
 dependency-group recipe with no methods) also pins the recipe's canonical
-content digest in the v2 lock (`recipe_digest`, keyed by tool name). The digest
+content digest in the lock (`recipe_digest`, keyed by tool name). The digest
 is computed from the recipe TOML document before host placeholders are
 expanded: the document is decoded into a map, encoded as JSON with sorted keys,
 and hashed with SHA-256. Comments, whitespace and key order do not affect it,
@@ -212,20 +223,21 @@ covered, including fields that never reach the resolved plan (`extract_to`,
 `link_dir`, `entrypoints`), so a changed URL, checksum or layout is detected even
 when the method sequence and source identity are unchanged.
 
-Frozen validation fails closed when a catalog-sourced tool has no stored digest,
-when the stored digest differs from the current recipe, or when a tool the lock
-pinned as catalog-sourced no longer resolves from a catalog. A catalog revision
-may be recorded as a retrieval hint, but it is never the verification: the
-digest verifies, the revision retrieves. Catalog-sourced tools are rejected
-against a v1 lock, and an install with no lock does not write a v1 lock for
-them; run a whole-schema `depengine update` without `--profile` to write the v2
-projection. On an existing v2 lock, a `--profile`
-update re-resolves a retained entry when its recipe digest changed, so new
-content is adopted explicitly instead of being silently retained. Lock v1 is
-unchanged and carries no `recipe_digest` field.
+Install validation fails closed when an existing lock has no digest for a
+catalog-sourced tool, the stored digest differs from the current recipe, or a
+selected tool previously pinned as catalog-sourced no longer resolves from a
+catalog. A catalog revision is only a retrieval hint, not verification.
+A non-frozen install without a lock does not persist recipe digests in a
+project lock. V1 retains its existing selector classes and frozen requirements;
+an existing partial lock is not necessarily frozen-ready. A
+whole-schema `depengine update` can explicitly accept new content and produce
+a v2 projection when coverage permits. On an existing v2 lock, a `--profile`
+update re-resolves retained entries whose recipe digests changed. Older
+clients reject `recipe_digest` in v1; outside frozen mode they may continue
+without the lock, so do not use them with an extended v1 lock.
 
 `depengine import` previews that same canonical digest and writes the recipe
-as authored, so the identity shown before writing is the identity the v2 lock
+as authored, so the identity shown before writing is the identity the lock
 pins. Import also enforces the integrity floor for downloaded artifacts; the
 lock's frozen validation still fails closed on a changed recipe.
 
@@ -248,14 +260,15 @@ The useful identity terms are:
 Digests and commits are stronger replay inputs than mutable tags, branches,
 channels, or URLs.
 
-Legacy lock v1 covers each selector class as follows:
+Existing legacy lock v1 files cover each selector class as follows (historical
+format semantics, not a current writer contract):
 
 | Selector requested in schema.toml | Pinned in depengine.lock? | Note |
 |---|---|---|
 | `{latest}` inside a literal `url` | Yes | The resolved release tag is stored as a pin and substituted into the URL before adapters see it. |
 | Latest release of a repo-backed method: `repo` present, `release` empty or `"latest"`, and no `branch` (the `repo` + `asset` forms of `github`, `http`, `appimage`, `android`, `msi`, `exe`, `msix`, `appx`, `macpkg`, and `dmg` qualify) | Yes | The latest release tag at resolution time is stored as a pin; installation resolves the asset only within that pinned release. |
 | Literal `checksum = "<algo>:<hex>"` | Yes | Recorded alongside the method. The schema's literal value still governs, because the lock only substitutes a checksum into `*:auto` and checksum-less local declarations. |
-| `checksum = "<algo>:auto"` | Yes, once materialized | The digest the adapter resolves from the declared checksum source is recorded by a normal non-frozen install. Frozen validation requires that pin and never computes one, and `depengine update` does not download payloads. |
+| `checksum = "<algo>:auto"` | Yes, once materialized | An existing v1 file may carry a previously materialized digest. Frozen validation requires that pin and never computes one. Install no longer materializes pins into a project lock. |
 | `local_path` artifact | Yes | The content digest is computed during lock resolution even when the schema omits a checksum. |
 | Exact ecosystem version (`version = "1.2.3"` on npm, pip, cargo, go, ...) | No | `version` is never written to the lock, and the dependency graph behind it is not locked either. |
 | HTTP Go release metadata (`version_source = "go-json"`) | Yes in lock v2 | Resolves latest, a moving major.minor patch line, or an exact published Go version to a concrete download URL and SHA-256 from the declared JSON metadata. Immutable lock projection stores the selected artifact hash and version; frozen installs do not re-query Go metadata. Lock v1 remains compatibility-only. |
@@ -310,9 +323,9 @@ npm, pnpm, and Yarn Classic packages. Candidate host sources also require their
 stored source-identity hash to be present and match the schema.
 
 Frozen mode does not perform checksum TOFU to create a missing auto-checksum
-pin. Remote `*:auto` checksums are materialized by a normal non-frozen install;
-`depengine update` alone does not download the remote payload needed to compute
-that digest.
+pin. A normal non-frozen install may verify or materialize the checksum during
+artifact handling, but no longer persists a project-lock pin. `depengine update`
+does not download the remote payload solely to compute that digest.
 
 Frozen validation follows the effective install closure after
 `--only`/`--skip`/`--profile` filtering. Dependencies pulled into that
@@ -326,22 +339,21 @@ stored identity hashes. Pins the fresh resolution cannot recompute, such as an
 already-materialized `*:auto` checksum, are carried over from the existing
 lock instead of being dropped, as are the pins and identities of tools
 excluded by `--profile`, provided the existing lock is readable. A `--profile`
-update over a lock that is not yet v2 refreshes only that profile's v1 pins and
-writes no projection: a partial resolution cannot prove identity for the tools
-it left out, so the next whole-schema update performs the v2 migration. On an
+update requires a readable v2 lock: a partial resolution cannot prove identity
+for the tools it left out otherwise. Run a whole-schema update first. On an
 existing v2 lock, omitted entries are retained only for installable tools still
 in the current whole-schema install closure, and the final projection must cover
 every non-virtual tool in that closure exactly. If the schema added an
 out-of-profile tool that the previous
 projection cannot supply, the profiled update fails without rewriting the lock;
-a whole-schema update is required. If the existing lock is unreadable or has an
-unsupported version, `update` warns and
-regenerates from the fresh resolution; it cannot preserve data it cannot
-parse. A plain `depengine install` never changes stored method or package-source identity:
-frozen installs fail validation against a changed identity, and non-frozen
-installs keep the stored hash and only warn. Non-frozen installs complete any
-supported pins missing from a readable older lock before planning, then persist
-that same resolved value after execution.
+a whole-schema update is required. If the existing lock is unreadable or has an unsupported version, a whole-schema
+`update` warns and regenerates from fresh resolution; a profiled update refuses
+without rewriting it. A plain `depengine install` never changes stored method or package-source identity:
+frozen installs fail validation against a changed identity. Non-frozen legacy
+installs reject changed pinned npm, pnpm and Yarn package selectors and keep
+stored method/source metadata. They resolve missing supported pins only for reached candidates and
+persist those identities before candidate effects. Unreached alternatives are
+not resolved; a partial v1 lock may not be frozen-ready.
 
 This check is intentionally narrower than universal immutable resolution.
 Package-manager constraints, channels, and other selectors not represented by
@@ -357,7 +369,7 @@ After changing resolver details that keep the same kind/label, run
 requested-identity gap: `update` resolves the selected install candidate,
 projects its resolved identity into a v2 `LockDocument` (pinned when the method
 exposes concrete identity, delegated otherwise), and persists it
-alongside the legacy pins. Install and upgrade check the selected method and
+without legacy pins. Install and upgrade check the selected method and
 requested intent; immutable entries also enforce their resolved identity.
 Delegated entries do not pin a version, including under `--frozen-lockfile`.
 

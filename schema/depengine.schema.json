@@ -234,6 +234,31 @@
           },
           "type": "array"
         },
+        "optional_dependencies": {
+          "description": "Select optional requirements by name, or [\"*\"] for all. An empty list disables all.",
+          "oneOf": [
+            {
+              "description": "Select optional tool requirements by name; an empty list disables all.",
+              "items": {
+                "minLength": 1,
+                "not": {
+                  "pattern": "^\\s|\\s$|[{}]|^\\*$"
+                },
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "items": {
+                "const": "*"
+              },
+              "maxItems": 1,
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        },
         "os_map": {
           "additionalProperties": {
             "type": "string"
@@ -328,6 +353,18 @@
     },
     "manifestDocument": {
       "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "packages"
+          ]
+        },
+        {
+          "required": [
+            "defaults"
+          ]
+        }
+      ],
       "properties": {
         "defaults": {
           "$ref": "#/definitions/defaults"
@@ -358,8 +395,7 @@
         }
       },
       "required": [
-        "schema_version",
-        "packages"
+        "schema_version"
       ],
       "type": "object"
     },
@@ -14007,6 +14043,13 @@
           "description": "Declare a virtual tool that groups dependencies and has no install method.",
           "type": "boolean"
         },
+        "description": {
+          "description": "Literal human-facing description, without control characters. An empty string clears a lower-layer description.",
+          "not": {
+            "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+          },
+          "type": "string"
+        },
         "dmg": {
           "$ref": "#/definitions/method_dmg"
         },
@@ -14083,6 +14126,18 @@
         },
         "opkg": {
           "$ref": "#/definitions/method_native"
+        },
+        "optional_requires": {
+          "description": "Additional tool requirements enabled only when their names appear in defaults.optional_dependencies.",
+          "items": {
+            "minLength": 1,
+            "not": {
+              "pattern": "^\\s|\\s$|[{}]|^\\*$"
+            },
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
         },
         "pacman": {
           "$ref": "#/definitions/method_native"

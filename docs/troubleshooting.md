@@ -49,12 +49,12 @@ schema.toml: invalid schema:
 | `--skip matched no tool` | 2 | `--skip` names a tool the effective schema does not declare | Fix the name or drop it from `--skip` | `depengine validate` |
 | `--profile matched no tool` | 2 | `--profile` names a tag no tool declares (every tag in a comma-separated list must match) | Use a declared tag or add it to the tool | `depengine validate` |
 | `nothing to do` | 0 | The resolved plan is empty | Check selectors and the schema tool list | `depengine install --dry-run` |
-| `--frozen-lockfile requires a readable lockfile` | 2 | The lockfile is missing or unreadable | Run `depengine update` and commit `depengine.lock` | `depengine doctor` |
+| `install requires a readable lockfile when one exists` | 2 | The existing lockfile is unreadable or invalid | Run `depengine update` and commit `depengine.lock` | `depengine doctor` |
 | `--frozen-lockfile requires lockfile` | 2 | `--frozen-lockfile` was used without a lockfile | Run `depengine update` first | `depengine update --dry-run` |
 | `--frozen-lockfile requires an up-to-date supported lock` | 2 | Schema intent or resolved identity drifted from the lock | Re-run `depengine update` and review the change | `depengine diff` |
-| `lockfile cannot pin catalog recipes` | 2 | Catalog recipes need a v2 lock | Run a whole-schema `depengine update` | `depengine doctor` |
+| `lockfile cannot pin catalog recipes` | 2 | Existing lock is missing or has a changed catalog recipe digest | Run a whole-schema `depengine update` | `depengine doctor` |
 | `lock: unsupported version` | 2 | The lockfile format is newer than this binary | Upgrade depengine or regenerate the lock | `depengine doctor` |
-| `lock: package or registry changed for` | 2 | A package or registry identity changed since the lock was written | Run `depengine update` to accept the change | `depengine why <tool>` |
+| `lock: package, registry, or version request changed for` | 2 | A package or registry identity changed since the lock was written | Run `depengine update` to accept the change | `depengine why <tool>` |
 | `lock: package, registry, or version request changed for` | 2 | A package version or registry request changed since the lock was written | Run `depengine update` to accept the change | `depengine why <tool>` |
 | `this method requires a config table` | 2 | A method was written as a scalar or list where a table is required | Use the example in the diagnostic, `tool = { native = true }`, or a `[tools.tool.method]` block | `depengine validate` |
 | `expected table, got` | 2 | A section or tool was written with the wrong TOML shape | Use the table example in the diagnostic or `depengine explain` | `depengine validate` |
@@ -67,6 +67,8 @@ schema.toml: invalid schema:
 | `bundle export requires a readable v2 lockfile` | 3 | The lock is missing, unreadable, or still v1 | Run `depengine update` first | `depengine doctor` |
 | `--output is required` | 2 | `bundle export` has no destination | Pass `--output <dir>` | `depengine bundle export --help` |
 | `looks like an installer script` | 2 | A download method points at `.sh`/`.ps1`/`.bat` and similar payloads | Declare a native package or the underlying managed artifact | `depengine validate` |
+| `unresolved install attempt` | 3 | An earlier installer or hook may have changed the host without completing; even removal of another tracked tool is blocked | Ensure the installer and its descendants have stopped, inspect and repair effects, then explicitly `depengine forget <tool>` | `depengine audit`, `depengine why <tool>` |
+| `unresolved preparation transaction` or `unresolved replacement transaction` | 3 | A durable WAL still needs recovery; removal, undo and tracking changes are blocked, including `--force` | Ensure previous installers and descendants have stopped, inspect the host, then resume with `install` using the original schema and matching lockfile when applicable; do not discard the WAL or retry ambiguous effects. If an ordinary attempt also exists, `forget <tool>` acknowledges only that attempt, preserving tracking and ownership until recovery | `depengine audit`, `depengine why <tool>` |
 | `requires --allow-arbitrary-code` | 2 | Hooks, build commands, or other arbitrary code are declared without authorization | Re-run with `--allow-arbitrary-code` after reviewing the code | `depengine install --dry-run` |
 | `No tools in state (nothing installed yet)` | 0 | `status` ran before anything was installed | Run `depengine install` or pass `--schema` | `depengine doctor` |
 | `No tools in state. Run 'depengine install' first.` | 0 | `status` has no tracked tools to compare | Run `depengine install` | `depengine doctor` |

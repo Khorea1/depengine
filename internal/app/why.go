@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -45,6 +46,7 @@ func newWhyCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
+			*whyJSON = *whyFormat == "json"
 			catalog, err := catalogFromCommand(cmd)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -61,6 +63,7 @@ func newWhyCmd() *cobra.Command {
 	f.StringVar(whyManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(whyNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, whyCatalog, whyNoCatalog)
+	addOptionalFlags(cmd)
 	f.BoolVar(whyJSON, "json", false, "shorthand for --format=json")
 	f.StringVar(whyFormat, "format", "text", "output format: text or json")
 	f.BoolVar(whyFields, "fields", false, "show the full audit: recipe identity, field provenance, selected candidate and catalog-update impact")
@@ -204,7 +207,7 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 			manifestAuto = true
 		}
 	}
-	project, err := loadProject(*whySchema, projectLoadOptions{ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *whyFields || *whyJSON, WarningTool: toolName, Catalog: catalog})
+	project, err := loadProject(*whySchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *whyFields || *whyJSON, WarningTool: toolName, Catalog: catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("why", err, *whyJSON)
 	}
@@ -227,8 +230,10 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 		return exitWithCode(3)
 	}
 	ex := newProjectExecutor(s, clan, facts, run.OSExecRunner{})
-	attempts := ex.ExplainToolWithTrackedStateAndAttempts(ctx, tool, clan, current.Tools, current.InstallAttempts)
+	recovery := exec.PendingRecoveries(current)
+	attempts := ex.ExplainToolWithRecovery(ctx, tool, clan, current.Tools, recovery)
 	report := buildWhyReport(toolName, tool, s.Provenance[toolName], attempts)
+	report.Recovery = recovery
 	if *whyJSON {
 		if err := writeMachineOutput(os.Stdout, "why", report); err != nil {
 			log.Default.Error("JSON encode", "error", err)
@@ -238,8 +243,16 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 	}
 
 	c := newCLIStyle(os.Stdout)
-	_, _ = fmt.Fprintf(c.w, "%s  %s\n\n", c.bold(fmt.Sprintf("Why %s?", toolName)), c.dim(plural(len(attempts), "candidate method")+", first available wins"))
+	selection := ", first available wins"
+	if len(report.Recovery) != 0 {
+		selection = ", selection deferred until recovery"
+	}
+	_, _ = fmt.Fprintf(c.w, "%s  %s\n\n", c.bold(fmt.Sprintf("Why %s?", toolName)), c.dim(plural(len(attempts), "candidate method")+selection))
+	if report.Description != "" {
+		_, _ = fmt.Fprintln(c.w, report.Description)
+	}
 	kindW := 0
+	renderWhyRecovery(c.w, report.Recovery)
 	names := disambiguatedWhyNames(attempts)
 	for _, name := range names {
 		if len(name) > kindW {
@@ -302,7 +315,7 @@ func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifes
 			manifestAuto = true
 		}
 	}
-	project, err := loadProject(*whySchema, projectLoadOptions{ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *whyFields || *whyJSON, Catalog: catalog})
+	project, err := loadProject(*whySchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *whyFields || *whyJSON, Catalog: catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("why", err, *whyJSON)
 	}
@@ -321,10 +334,13 @@ func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifes
 	names := sortedToolNames(s.Tools)
 	ex := newProjectExecutor(s, clan, facts, run.OSExecRunner{})
 	reports := make([]*whyReport, 0, len(names))
+	recovery := exec.PendingRecoveries(current)
 	for _, name := range names {
 		tool := s.Tools[name]
-		attempts := ex.ExplainToolWithTrackedStateAndAttempts(ctx, tool, clan, current.Tools, current.InstallAttempts)
-		reports = append(reports, buildWhyReport(name, tool, s.Provenance[name], attempts))
+		attempts := ex.ExplainToolWithRecovery(ctx, tool, clan, current.Tools, recovery)
+		report := buildWhyReport(name, tool, s.Provenance[name], attempts)
+		report.Recovery = recovery
+		reports = append(reports, report)
 	}
 
 	if *whyJSON {
@@ -340,6 +356,9 @@ func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifes
 		c := newCLIStyle(os.Stdout)
 		for _, report := range reports {
 			_, _ = fmt.Fprintf(c.w, "\n%s\n", c.bold(report.Tool))
+			if report.Description != "" {
+				_, _ = fmt.Fprintln(c.w, report.Description)
+			}
 			renderWhyAudit(c.w, report)
 		}
 	}
@@ -352,6 +371,9 @@ func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifes
 func renderWhyAll(w *os.File, reports []*whyReport) {
 	c := newCLIStyle(w)
 	_, _ = fmt.Fprintf(c.w, "%s\n\n", c.bold(fmt.Sprintf("Why all %d tools?", len(reports))))
+	if len(reports) > 0 {
+		renderWhyRecovery(c.w, reports[0].Recovery)
+	}
 	nameW := 0
 	for _, report := range reports {
 		if len(report.Tool) > nameW {
@@ -368,6 +390,9 @@ func renderWhyAll(w *os.File, reports []*whyReport) {
 // reason. It is pure so the batch view stays testable without a terminal.
 func whyAllSummary(report *whyReport) (selected, reason string) {
 	selected = "none"
+	if len(report.Recovery) != 0 {
+		return selected, "new work awaits recovery (" + report.Recovery[0].ReasonCode + ")"
+	}
 	reason = "no candidate can install on this host"
 	if report.Selected != nil {
 		selected = fmt.Sprintf("%s #%d", report.Selected.displayName(), report.Selected.Candidate)
@@ -388,4 +413,16 @@ func whyAllSummary(report *whyReport) (selected, reason string) {
 		reason = "no candidate can install (" + report.Candidates[0].ReasonCode + ")"
 	}
 	return selected, reason
+}
+
+// Render all boundaries once, including those unrelated to the requested tool.
+func renderWhyRecovery(w io.Writer, recovery []exec.RecoveryFinding) {
+	if len(recovery) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(w, "  New installation work awaits state-root recovery:")
+	for _, finding := range recovery {
+		_, _ = fmt.Fprintf(w, "  [%s] %s\n    recovery: %s\n", finding.ReasonCode, finding.Message, finding.Remediation)
+	}
+	_, _ = fmt.Fprintln(w)
 }

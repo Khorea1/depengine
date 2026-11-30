@@ -60,11 +60,12 @@ type loadedProject struct {
 }
 
 type projectLoadOptions struct {
-	ManifestPath string
-	ManifestAuto bool
-	Provenance   bool
-	WarningTool  string
-	Catalog      *config.Catalog
+	ManifestPath      string
+	ManifestAuto      bool
+	Provenance        bool
+	WarningTool       string
+	Catalog           *config.Catalog
+	OptionalSelection *config.OptionalSelection
 }
 
 // resolveSchemaFilePath resolves the exact schema file consumed by project
@@ -127,7 +128,7 @@ func loadProject(schemaPath string, opts projectLoadOptions) (*loadedProject, er
 		}
 	}
 
-	resolution, err := config.ResolveLayers(schema, manifest, opts.Catalog, factMap, opts.Provenance)
+	resolution, err := config.ResolveLayersWithOptional(schema, manifest, opts.Catalog, factMap, opts.Provenance, opts.OptionalSelection)
 	if err != nil {
 		return nil, err
 	}

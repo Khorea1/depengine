@@ -12,21 +12,12 @@ import (
 const CurrentVersion = 2
 
 // NewUniversal constructs a v2 lock envelope from a validated universal
-// projection and requested-intent metadata. Existing v1 pins may be carried
-// unchanged as compatibility payload; they are never resolved here.
-func NewUniversal(document plan.LockDocument, methodsHash, sourceHash map[string]string, legacyPins ...map[string]ToolPin) (*Lock, error) {
-	if len(legacyPins) > 1 {
-		return nil, fmt.Errorf("lock: NewUniversal accepts at most one legacy pin map")
-	}
+// projection and requested-intent metadata. Legacy pins are readable but
+// never copied into a newly generated v2 lock.
+func NewUniversal(document plan.LockDocument, methodsHash, sourceHash map[string]string) (*Lock, error) {
 	l := &Lock{
-		Tools:       make(map[string]ToolPin),
 		MethodsHash: cloneStringMap(methodsHash),
 		SourceHash:  cloneStringMap(sourceHash),
-	}
-	if len(legacyPins) == 1 {
-		for key, pin := range legacyPins[0] {
-			l.Tools[key] = pin
-		}
 	}
 	if err := l.SetProjection(document); err != nil {
 		return nil, err
@@ -45,7 +36,7 @@ func cloneStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-// SetRecipeDigests attaches catalog recipe content digests to a v2 lock. Keys
+// SetRecipeDigests attaches catalog recipe content digests to a lock. Keys
 // are tool names; schema-only tools are omitted because they have no recipe
 // content to verify. A recipe may also supply a virtual dependency-group tool
 // with no methods, so a digest is not required to have a projection entry.
@@ -53,8 +44,8 @@ func (l *Lock) SetRecipeDigests(digests map[string]string) error {
 	if l == nil {
 		return fmt.Errorf("lock: cannot set recipe digests on nil lock")
 	}
-	if l.Version != CurrentVersion {
-		return fmt.Errorf("lock: recipe digests require lock v%d (found v%d)", CurrentVersion, l.Version)
+	if l.Version != 1 && l.Version != CurrentVersion {
+		return fmt.Errorf("lock: unsupported version %d", l.Version)
 	}
 	if len(digests) == 0 {
 		l.RecipeDigest = nil

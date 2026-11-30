@@ -9,13 +9,11 @@ import (
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
-	"github.com/Khorea1/depengine/internal/containerregistry"
 	"github.com/Khorea1/depengine/internal/ecosystem"
 	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/planner"
 	"github.com/Khorea1/depengine/internal/run"
-	"github.com/pelletier/go-toml/v2"
 )
 
 func TestNPMLatestLockReplaysConcretePackageVersion(t *testing.T) {
@@ -24,14 +22,9 @@ func TestNPMLatestLockReplaysConcretePackageVersion(t *testing.T) {
 	}}
 	tool := &config.Tool{Name: "tool", Methods: []*config.MethodCandidate{method}}
 	schema := &config.Schema{Tools: map[string]*config.Tool{"tool": tool}}
-	resolver := &run.FakeRunner{Stdout: `"1.2.3"`}
-	fresh, err := ResolveLegacyV1(context.Background(), schema, resolver)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(resolver.Calls) != 1 || resolver.Calls[0].Name != "npm" || strings.Join(resolver.Calls[0].Args, " ") != "view @example/tool dist-tags.latest --json --registry https://registry.example.test" {
-		t.Fatalf("resolution calls = %#v", resolver.Calls)
-	}
+	fresh := frozenTestLock(schema, map[string]ToolPin{
+		"tool/npm/0": {PackageVersion: "1.2.3", PackageSelector: "b86725114916cf18f6732ddea543758f11b0dc3f03649b4450dcc3f4b665605d"},
+	})
 	path := filepath.Join(t.TempDir(), "depengine.lock")
 	if err := Save(path, fresh); err != nil {
 		t.Fatal(err)
@@ -75,7 +68,7 @@ func TestNPMLatestLockReplaysConcretePackageVersion(t *testing.T) {
 		}
 	}
 	last := runner.Calls[len(runner.Calls)-1]
-	if last.Name != "npm" || strings.Join(last.Args, " ") != "install -g @example/tool@1.2.3 --registry https://registry.example.test" {
+	if last.Name != "npm" || strings.Join(last.Args, " ") != "install -g @example/tool@1.2.3 --registry https://registry.example.test --allow-scripts=@example/tool" {
 		t.Fatalf("install = %#v", last)
 	}
 	method.Config["registry"] = "https://other.example.test"
@@ -97,14 +90,9 @@ func TestPNPMLatestLockReplaysConcretePackageVersion(t *testing.T) {
 	method := &config.MethodCandidate{Kind: "pnpm", Config: map[string]any{"pkg": "@example/tool"}}
 	tool := &config.Tool{Name: "tool", Methods: []*config.MethodCandidate{method}}
 	schema := &config.Schema{Tools: map[string]*config.Tool{"tool": tool}}
-	resolver := &run.FakeRunner{Stdout: `"2.3.4"`}
-	locked, err := ResolveLegacyV1(context.Background(), schema, resolver)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(resolver.Calls) != 1 || resolver.Calls[0].Name != "pnpm" || strings.Join(resolver.Calls[0].Args, " ") != "view @example/tool dist-tags.latest --json" {
-		t.Fatalf("resolution calls = %#v", resolver.Calls)
-	}
+	locked := frozenTestLock(schema, map[string]ToolPin{
+		"tool/pnpm/0": {PackageVersion: "2.3.4", PackageSelector: "675e2a21e96e91b44722e599a786f87a96ceb94340d78d7d1020ca9c8d05dc4d"},
+	})
 	if err := ValidateFrozen(schema, locked); err != nil {
 		t.Fatalf("frozen validation: %v", err)
 	}
@@ -138,14 +126,9 @@ func TestYarnLatestLockReplaysConcretePackageVersion(t *testing.T) {
 	method := &config.MethodCandidate{Kind: "yarn", Config: map[string]any{"pkg": "@example/tool"}}
 	tool := &config.Tool{Name: "tool", Methods: []*config.MethodCandidate{method}}
 	schema := &config.Schema{Tools: map[string]*config.Tool{"tool": tool}}
-	resolver := &run.FakeRunner{Stdout: `{"type":"inspect","data":"3.4.5"}`}
-	locked, err := ResolveLegacyV1(context.Background(), schema, resolver)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(resolver.Calls) != 1 || resolver.Calls[0].Name != "yarn" || strings.Join(resolver.Calls[0].Args, " ") != "info @example/tool version --json" {
-		t.Fatalf("resolution calls = %#v", resolver.Calls)
-	}
+	locked := frozenTestLock(schema, map[string]ToolPin{
+		"tool/yarn/0": {PackageVersion: "3.4.5", PackageSelector: "675e2a21e96e91b44722e599a786f87a96ceb94340d78d7d1020ca9c8d05dc4d"},
+	})
 	if err := ValidateFrozen(schema, locked); err != nil {
 		t.Fatalf("frozen validation: %v", err)
 	}
@@ -299,113 +282,16 @@ func TestLoadRejectsNonCanonicalKeys(t *testing.T) {
 	}
 }
 
-func TestResolveLegacyV1NoLatest(t *testing.T) {
-	// Schema with no {latest} URLs — captures concrete checksums only.
-	s := &config.Schema{
-		Tools: map[string]*config.Tool{
-			"zsh": {
-				Name: "zsh",
-				Methods: []*config.MethodCandidate{
-					{Kind: "native", Config: map[string]any{"pkg": "zsh"}},
-				},
-			},
-			"ctpv": {
-				Name: "ctpv",
-				Methods: []*config.MethodCandidate{
-					{Kind: "git", Config: map[string]any{"url": "https://github.com/user/repo.git"}},
-				},
-			},
-			"tool-with-checksum": {
-				Name: "tool-with-checksum",
-				Methods: []*config.MethodCandidate{
-					{
-						Kind: "http",
-						Config: map[string]any{
-							"url":      "https://example.com/tool.tar.gz",
-							"checksum": "sha256:def456",
-						},
-					},
-				},
-			},
-		},
-	}
-
-	l, err := ResolveLegacyV1(context.Background(), s, run.OSExecRunner{})
-	if err != nil {
-		t.Fatalf("ResolveLegacyV1: %v", err)
-	}
-	if l == nil || l.Version != 1 {
-		t.Fatalf("expected valid lock, got %+v", l)
-	}
-
-	// No {latest} URLs, but tool-with-checksum has a concrete checksum.
-	if got := len(l.Tools); got != 1 {
-		t.Errorf("expected 1 pinned tool (checksum), got %d", got)
-	}
-
-	pin, ok := l.Tools["tool-with-checksum/http/0"]
-	if !ok {
-		t.Fatal("expected tool-with-checksum/http/0 to have a pin")
-	}
-	if pin.Checksum != "sha256:def456" {
-		t.Errorf("tool-with-checksum/http/0.Checksum = %q, want sha256:def456", pin.Checksum)
-	}
-	if pin.Latest != "" {
-		t.Errorf("expected no Latest, got %q", pin.Latest)
-	}
-}
-
-func TestResolveLegacyV1PinsGitHubLatestReleases(t *testing.T) {
-	original := resolveLatestReleaseTag
-	resolveLatestReleaseTag = func(_ context.Context, repo string, _ run.Runner) (string, error) {
-		return "v1.2.3-" + filepath.Base(repo), nil
-	}
-	t.Cleanup(func() { resolveLatestReleaseTag = original })
-
-	s := &config.Schema{Tools: map[string]*config.Tool{
-		"implicit": {Name: "implicit", Methods: []*config.MethodCandidate{{Kind: "github", Config: map[string]any{"repo": "owner/implicit", "asset": "tool-{arch_any}"}}}},
-		"latest":   {Name: "latest", Methods: []*config.MethodCandidate{{Kind: "github", Config: map[string]any{"repo": "owner/latest", "asset": "tool-{arch_any}", "release": "latest"}}}},
-		"release":  {Name: "release", Methods: []*config.MethodCandidate{{Kind: "github", Config: map[string]any{"repo": "owner/release", "asset": "tool-{arch_any}", "release": "nightly"}}}},
-		"branch":   {Name: "branch", Methods: []*config.MethodCandidate{{Kind: "github", Config: map[string]any{"repo": "owner/branch", "asset": "tool-{arch_any}", "branch": "edge"}}}},
-	}}
-
-	l, err := ResolveLegacyV1(context.Background(), s, &run.FakeRunner{})
-	if err != nil {
-		t.Fatalf("ResolveLegacyV1: %v", err)
-	}
-	if got := l.Tools["implicit/github/0"].Latest; got != "v1.2.3-implicit" {
-		t.Errorf("implicit latest pin = %q", got)
-	}
-	if got := l.Tools["latest/github/0"].Latest; got != "v1.2.3-latest" {
-		t.Errorf("explicit latest pin = %q", got)
-	}
-	if _, ok := l.Tools["release/github/0"]; ok {
-		t.Error("named release must not be pinned as latest")
-	}
-	if _, ok := l.Tools["branch/github/0"]; ok {
-		t.Error("named branch must not be pinned as latest")
-	}
-}
-
 func TestReleasePinDispatchIsKindAgnostic(t *testing.T) {
-	original := resolveLatestReleaseTag
-	resolveLatestReleaseTag = func(_ context.Context, repo string, _ run.Runner) (string, error) {
-		return "v9.9.9-" + filepath.Base(repo), nil
-	}
-	t.Cleanup(func() { resolveLatestReleaseTag = original })
-
 	// An http method addressing its asset by repo must pin through the same
 	// GitHub release path as a github method: dispatch keys on the repo
 	// reference, never on the method kind.
 	s := &config.Schema{Tools: map[string]*config.Tool{
 		"httprepo": {Name: "httprepo", Methods: []*config.MethodCandidate{{Kind: "http", Config: map[string]any{"repo": "owner/httprepo", "asset": "tool.tar.gz"}}}},
 	}}
-	l, err := ResolveLegacyV1(context.Background(), s, &run.FakeRunner{})
-	if err != nil {
-		t.Fatalf("ResolveLegacyV1: %v", err)
-	}
-	if got := l.Tools["httprepo/http/0"].Latest; got != "v9.9.9-httprepo" {
-		t.Fatalf("repo-backed http pin = %q, want v9.9.9-httprepo", got)
+	l := frozenTestLock(s, map[string]ToolPin{"httprepo/http/0": {Latest: "v9.9.9-httprepo"}})
+	if err := ValidateFrozen(s, l); err != nil {
+		t.Fatal(err)
 	}
 	ApplyLegacyV1(s, l)
 	if got := s.Tools["httprepo"].Methods[0].Config["release"]; got != "v9.9.9-httprepo" {
@@ -577,72 +463,6 @@ func TestSaveLoadFile(t *testing.T) {
 	}
 }
 
-func TestResolveLegacyV1CapturesChecksumResolved(t *testing.T) {
-	s := &config.Schema{
-		Tools: map[string]*config.Tool{
-			"tool": {
-				Name: "tool",
-				Methods: []*config.MethodCandidate{
-					{
-						Kind:             "http",
-						ResolvedChecksum: "sha256:resolved123",
-						Config: map[string]any{
-							"url":      "https://example.com/tool.tar.gz",
-							"checksum": "sha256:auto",
-						},
-					},
-				},
-			},
-		},
-	}
-
-	l, err := ResolveLegacyV1(context.Background(), s, run.OSExecRunner{})
-	if err != nil {
-		t.Fatalf("ResolveLegacyV1: %v", err)
-	}
-	if l == nil {
-		t.Fatal("expected non-nil lock")
-	}
-
-	pin, ok := l.Tools["tool/http/0"]
-	if !ok {
-		t.Fatal("expected tool/http/0 to have a pin")
-	}
-	// Resolved runtime checksum takes precedence over the mutable :auto request.
-	if pin.Checksum != "sha256:resolved123" {
-		t.Errorf("Checksum = %q, want sha256:resolved123", pin.Checksum)
-	}
-}
-
-func TestResolveLegacyV1SkipsAutoChecksum(t *testing.T) {
-	s := &config.Schema{
-		Tools: map[string]*config.Tool{
-			"tool": {
-				Name: "tool",
-				Methods: []*config.MethodCandidate{
-					{
-						Kind: "http",
-						Config: map[string]any{
-							"url":      "https://example.com/tool.tar.gz",
-							"checksum": "sha256:auto",
-						},
-					},
-				},
-			},
-		},
-	}
-
-	l, err := ResolveLegacyV1(context.Background(), s, run.OSExecRunner{})
-	if err != nil {
-		t.Fatalf("ResolveLegacyV1: %v", err)
-	}
-
-	// :auto checksums should NOT be captured as pins.
-	if _, ok := l.Tools["tool/http/0"]; ok {
-		t.Error("tool/http/0 should not have a pin when checksum is :auto")
-	}
-}
-
 func TestChecksumPinRoundTrip(t *testing.T) {
 	// Start with :auto checksum, apply a lock with concrete checksum,
 	// verify the schema now holds the concrete hash.
@@ -777,61 +597,8 @@ func TestApplyDuplicateMethodKinds(t *testing.T) {
 	}
 }
 
-func TestResolveLegacyV1DuplicateMethodKinds(t *testing.T) {
-	s := &config.Schema{
-		Tools: map[string]*config.Tool{
-			"tool": {
-				Name: "tool",
-				Methods: []*config.MethodCandidate{
-					{
-						Kind: "http",
-						Config: map[string]any{
-							"url":      "https://example.com/tool-a.tar.gz",
-							"checksum": "sha256:aaaa1111",
-						},
-					},
-					{
-						Kind: "http",
-						Config: map[string]any{
-							"url":      "https://example.com/tool-b.tar.gz",
-							"checksum": "sha256:bbbb2222",
-						},
-					},
-				},
-			},
-		},
-	}
-
-	l, err := ResolveLegacyV1(context.Background(), s, run.OSExecRunner{})
-	if err != nil {
-		t.Fatalf("ResolveLegacyV1: %v", err)
-	}
-
-	// Both methods should have distinct lock entries.
-	pin0, ok0 := l.Tools["tool/http/0"]
-	if !ok0 {
-		t.Fatal("expected pin for tool/http/0")
-	}
-	if pin0.Checksum != "sha256:aaaa1111" {
-		t.Errorf("pin0.Checksum = %q, want sha256:aaaa1111", pin0.Checksum)
-	}
-
-	pin1, ok1 := l.Tools["tool/http/1"]
-	if !ok1 {
-		t.Fatal("expected pin for tool/http/1")
-	}
-	if pin1.Checksum != "sha256:bbbb2222" {
-		t.Errorf("pin1.Checksum = %q, want sha256:bbbb2222", pin1.Checksum)
-	}
-
-	// Verify they are different entries.
-	if pin0.Checksum == pin1.Checksum {
-		t.Error("both methods got the same checksum; expected different values")
-	}
-}
-
 func TestMethodHashRoundTrip(t *testing.T) {
-	// Verify that ResolveLegacyV1 populates MethodsHash for tools with methods,
+	// Verify that the intent snapshot populates MethodsHash for tools with methods,
 	// and that ApplyLegacyV1 can read it without warning when the hash matches.
 	s := &config.Schema{
 		Tools: map[string]*config.Tool{
@@ -845,15 +612,16 @@ func TestMethodHashRoundTrip(t *testing.T) {
 		},
 	}
 
-	l, err := ResolveLegacyV1(context.Background(), s, run.OSExecRunner{})
+	methods, sources, err := SnapshotIntentMetadata(s)
 	if err != nil {
-		t.Fatalf("ResolveLegacyV1: %v", err)
+		t.Fatal(err)
 	}
+	l := &Lock{Version: 1, MethodsHash: methods, SourceHash: sources}
 
 	// MethodsHash should be populated.
 	h := l.MethodsHash["tool"]
 	if h == "" {
-		t.Fatal("MethodsHash should not be empty after ResolveLegacyV1")
+		t.Fatal("MethodsHash should not be empty after SnapshotIntentMetadata")
 	}
 
 	// Verify hash is deterministic.
@@ -885,10 +653,11 @@ func TestSourceHashRoundTripAndFrozenDriftDetection(t *testing.T) {
 	s := &config.Schema{Tools: map[string]*config.Tool{
 		"demo": {Name: "demo", Methods: []*config.MethodCandidate{method}},
 	}}
-	l, err := ResolveLegacyV1(context.Background(), s, &run.FakeRunner{})
+	methods, sources, err := SnapshotIntentMetadata(s)
 	if err != nil {
 		t.Fatal(err)
 	}
+	l := &Lock{Version: 1, MethodsHash: methods, SourceHash: sources}
 	key := "demo/native/0"
 	if l.SourceHash[key] == "" {
 		t.Fatalf("SourceHash[%q] is empty", key)
@@ -961,10 +730,11 @@ func TestApplyMethodReorderingWarning(t *testing.T) {
 		},
 	}
 
-	l, err := ResolveLegacyV1(context.Background(), s, run.OSExecRunner{})
+	methods, sources, err := SnapshotIntentMetadata(s)
 	if err != nil {
-		t.Fatalf("ResolveLegacyV1: %v", err)
+		t.Fatal(err)
 	}
+	l := &Lock{Version: 1, MethodsHash: methods, SourceHash: sources}
 
 	s.Tools["tool"].Methods[0], s.Tools["tool"].Methods[1] = s.Tools["tool"].Methods[1], s.Tools["tool"].Methods[0]
 
@@ -1035,44 +805,29 @@ func TestMethodHashDetectsSameKindReordering(t *testing.T) {
 	}
 }
 
-func TestResolveLegacyV1PinsLocalArtifactContentWithoutAbsolutePath(t *testing.T) {
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "vendor"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "vendor", "demo"), []byte("payload"), 0o700); err != nil { // #nosec G306 -- executable test fixture requires owner execute permission.
-		t.Fatal(err)
-	}
+func TestApplyLegacyV1LocalArtifactPin(t *testing.T) {
 	s := &config.Schema{
-		ProjectRoot: root,
 		Tools: map[string]*config.Tool{
 			"demo": {
 				Name: "demo",
 				Methods: []*config.MethodCandidate{{
-					Kind:        "local",
-					ProjectRoot: root,
-					Config:      map[string]any{"local_path": "vendor/demo"},
+					Kind:   "local",
+					Config: map[string]any{"local_path": "vendor/demo"},
 				}},
 			},
 		},
 	}
 
-	l, err := ResolveLegacyV1(context.Background(), s, &run.FakeRunner{})
-	if err != nil {
+	const checksum = "sha256:239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5"
+	l := frozenTestLock(s, map[string]ToolPin{"demo/local/0": {Checksum: checksum}})
+	if err := ValidateFrozen(s, l); err != nil {
 		t.Fatal(err)
-	}
-	pin, ok := l.Tools["demo/local/0"]
-	if !ok || pin.Checksum == "" {
-		t.Fatalf("local pin = %#v, present=%t", pin, ok)
-	}
-	if filepath.IsAbs(pin.Checksum) || bytes.Contains([]byte(pin.Checksum), []byte(root)) {
-		t.Fatalf("local pin leaked project root: %#v", pin)
 	}
 
 	ApplyLegacyV1(s, l)
 	got, _ := s.Tools["demo"].Methods[0].Config["checksum"].(string)
-	if got != pin.Checksum {
-		t.Fatalf("applied checksum = %q, want %q", got, pin.Checksum)
+	if got != checksum {
+		t.Fatalf("applied checksum = %q, want %q", got, checksum)
 	}
 }
 
@@ -1457,229 +1212,6 @@ func TestValidateFrozenV2AllowsExtraProjectionEntries(t *testing.T) {
 	}
 }
 
-func TestMergeNilInputs(t *testing.T) {
-	if got := Merge(nil, nil); got != nil {
-		t.Fatalf("Merge(nil, nil) = %#v, want nil", got)
-	}
-
-	existing := &Lock{
-		Version:     1,
-		Tools:       map[string]ToolPin{"a/http/0": {Latest: "v1.0.0"}},
-		MethodsHash: map[string]string{"a": "hash-a"},
-	}
-	if got := Merge(existing, nil); got != existing {
-		t.Fatalf("Merge(existing, nil) = %#v, want existing unchanged", got)
-	}
-
-	fresh := &Lock{
-		Version:     1,
-		Tools:       map[string]ToolPin{"b/http/0": {Latest: "v2.0.0"}},
-		MethodsHash: map[string]string{"b": "hash-b"},
-	}
-	if got := Merge(nil, fresh); got != fresh {
-		t.Fatalf("Merge(nil, fresh) = %#v, want fresh unchanged", got)
-	}
-}
-
-func TestMergeFreshValueWins(t *testing.T) {
-	existing := &Lock{Version: 1, Tools: map[string]ToolPin{
-		"tool/http/0": {Latest: "v1.0.0", Checksum: "sha256:" + strings.Repeat("a", 64)},
-	}}
-	fresh := &Lock{Version: 1, Tools: map[string]ToolPin{
-		"tool/http/0": {Latest: "v2.0.0", Checksum: "sha256:" + strings.Repeat("b", 64)},
-	}, MethodsHash: map[string]string{"tool": "fresh-hash"}}
-
-	got := Merge(existing, fresh)
-	if got != fresh {
-		t.Fatalf("Merge returned %p, want fresh %p", got, fresh)
-	}
-	pin := got.Tools["tool/http/0"]
-	if pin.Latest != "v2.0.0" {
-		t.Fatalf("Latest = %q, want fresh v2.0.0", pin.Latest)
-	}
-	if want := "sha256:" + strings.Repeat("b", 64); pin.Checksum != want {
-		t.Fatalf("Checksum = %q, want fresh %q", pin.Checksum, want)
-	}
-	if old := existing.Tools["tool/http/0"]; old.Latest != "v1.0.0" || old.Checksum != "sha256:"+strings.Repeat("a", 64) {
-		t.Fatalf("Merge mutated existing: %#v", old)
-	}
-	if _, ok := got.MethodsHash["tool"]; !ok || got.MethodsHash["tool"] != "fresh-hash" {
-		t.Fatalf("MethodsHash = %v, want fresh map passed through untouched", got.MethodsHash)
-	}
-}
-
-func TestMergeKeepsExistingFieldWhenFreshEmpty(t *testing.T) {
-	materialized := "sha256:" + strings.Repeat("c", 64)
-	cases := []struct {
-		name     string
-		existing ToolPin
-		fresh    ToolPin
-		want     ToolPin
-	}{
-		{
-			// The `:auto` regression: fresh re-resolves Latest but skips the
-			// materialized checksum, so the old checksum must survive.
-			name:     "fresh latest-only keeps materialized checksum",
-			existing: ToolPin{Latest: "v1.2.3", Checksum: materialized},
-			fresh:    ToolPin{Latest: "v2.0.0"},
-			want:     ToolPin{Latest: "v2.0.0", Checksum: materialized},
-		},
-		{
-			name:     "fresh checksum-only keeps existing latest",
-			existing: ToolPin{Latest: "v1.2.3", Checksum: materialized},
-			fresh:    ToolPin{Checksum: "sha256:" + strings.Repeat("d", 64)},
-			want:     ToolPin{Latest: "v1.2.3", Checksum: "sha256:" + strings.Repeat("d", 64)},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			existing := &Lock{Version: 1, Tools: map[string]ToolPin{"tool/http/0": tc.existing}}
-			fresh := &Lock{Version: 1, Tools: map[string]ToolPin{"tool/http/0": tc.fresh}}
-
-			got := Merge(existing, fresh)
-			if pin := got.Tools["tool/http/0"]; pin != tc.want {
-				t.Fatalf("merged pin = %#v, want %#v", pin, tc.want)
-			}
-		})
-	}
-}
-
-func TestMergeCarriesToolsAbsentFromFresh(t *testing.T) {
-	materialized := "sha256:" + strings.Repeat("c", 64)
-	existing := &Lock{Version: 1,
-		Tools: map[string]ToolPin{
-			"outside/http/0": {Latest: "v9.9.9", Checksum: materialized},
-			"auto/http/0":    {Checksum: materialized},
-		},
-		MethodsHash: map[string]string{"outside": "outside-hash"},
-	}
-	fresh := &Lock{Version: 1,
-		Tools:       map[string]ToolPin{"profiled/http/0": {Checksum: "sha256:" + strings.Repeat("b", 64)}},
-		MethodsHash: map[string]string{"profiled": "profiled-hash"},
-	}
-
-	got := Merge(existing, fresh)
-	if pin := got.Tools["outside/http/0"]; pin != (ToolPin{Latest: "v9.9.9", Checksum: materialized}) {
-		t.Fatalf("outside pin = %#v, want preserved wholesale", pin)
-	}
-	if pin := got.Tools["auto/http/0"]; pin != (ToolPin{Checksum: materialized}) {
-		t.Fatalf("auto pin = %#v, want preserved wholesale", pin)
-	}
-	if _, ok := got.Tools["profiled/http/0"]; !ok {
-		t.Fatal("fresh pin dropped by merge")
-	}
-	// MethodsHash is not merged: the old hash for the absent tool must be
-	// carried by the caller's identity policy, never by Merge itself.
-	if _, ok := got.MethodsHash["outside"]; ok {
-		t.Fatalf("Merge leaked existing MethodsHash entries: %v", got.MethodsHash)
-	}
-}
-
-func v2TestLockWithProjection(t *testing.T, tools map[string]ToolPin) *Lock {
-	t.Helper()
-	p := plan.New("demo", "http", true)
-	p.Identity.RequestedVersion = &plan.VersionIntent{Mode: plan.VersionExact, Value: "1.2.3"}
-	p.Identity.Version = "1.2.3"
-	doc, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{p})
-	if err != nil {
-		t.Fatal(err)
-	}
-	l := &Lock{Version: 1, Tools: tools, MethodsHash: map[string]string{}, SourceHash: map[string]string{}}
-	if err := l.SetProjection(doc); err != nil {
-		t.Fatal(err)
-	}
-	return l
-}
-
-func TestMergePreservesV2UniversalProjection(t *testing.T) {
-	existing := v2TestLockWithProjection(t, map[string]ToolPin{
-		"outside/http/0": {Latest: "v9.9.9"},
-	})
-	wantProjection := existing.UniversalProjection
-	fresh := &Lock{
-		Version:     1,
-		Tools:       map[string]ToolPin{"profiled/http/0": {Latest: "v2.0.0"}},
-		MethodsHash: map[string]string{"profiled": "fresh-hash"},
-	}
-
-	got := Merge(existing, fresh)
-	if got.Version != CurrentVersion {
-		t.Fatalf("merged version = %d, want %d (v2 downgrade)", got.Version, CurrentVersion)
-	}
-	if got.UniversalProjection != wantProjection {
-		t.Fatal("merged universal projection was regenerated or dropped; want verbatim preservation")
-	}
-	if pin := got.Tools["outside/http/0"]; pin.Latest != "v9.9.9" {
-		t.Fatalf("outside pin = %#v, want preserved for partial/profile scope", pin)
-	}
-	if pin := got.Tools["profiled/http/0"]; pin.Latest != "v2.0.0" {
-		t.Fatalf("fresh pin = %#v, want kept", pin)
-	}
-}
-
-func TestMergeKeepsFreshProjectionWhenPresent(t *testing.T) {
-	existing := v2TestLockWithProjection(t, nil)
-	fresh := v2TestLockWithProjection(t, nil)
-	other := plan.New("other", "http", true)
-	other.Identity.RequestedVersion = &plan.VersionIntent{Mode: plan.VersionExact, Value: "9.9.9"}
-	other.Identity.Version = "9.9.9"
-	otherDoc, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{other})
-	if err != nil {
-		t.Fatal(err)
-	}
-	otherData, err := plan.EncodeLockDocument(otherDoc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fresh.UniversalProjection = string(otherData)
-
-	got := Merge(existing, fresh)
-	if got.UniversalProjection != fresh.UniversalProjection {
-		t.Fatal("Merge overwrote a fresh v2 projection with the existing one")
-	}
-	if got.Version != CurrentVersion {
-		t.Fatalf("merged version = %d, want %d", got.Version, CurrentVersion)
-	}
-}
-
-func TestResolveLegacyV1PinsMutableGitSelectors(t *testing.T) {
-	const commit = "0123456789abcdef0123456789abcdef01234567"
-	cases := []struct {
-		name   string
-		method *config.MethodCandidate
-		want   string
-		stdout string
-	}{
-		{
-			name:   "direct branch",
-			method: &config.MethodCandidate{Kind: "git", Config: map[string]any{"url": "https://example.test/tool.git", "branch": "main"}},
-			want:   "branch:main",
-			stdout: commit + "\trefs/heads/main\n",
-		},
-		{
-			name:   "cargo annotated tag",
-			method: &config.MethodCandidate{Kind: "cargo", Config: map[string]any{"git": "https://example.test/tool.git", "tag": "v1"}},
-			want:   "tag:v1",
-			stdout: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\trefs/tags/v1\n" + commit + "\trefs/tags/v1^{}\n",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			schema := &config.Schema{Tools: map[string]*config.Tool{
-				"tool": {Name: "tool", Methods: []*config.MethodCandidate{tc.method}},
-			}}
-			lk, err := ResolveLegacyV1(context.Background(), schema, &run.FakeRunner{Stdout: tc.stdout})
-			if err != nil {
-				t.Fatal(err)
-			}
-			pin := lk.Tools["tool/"+tc.method.Kind+"/0"]
-			if pin.Selector != tc.want || pin.Revision != commit {
-				t.Fatalf("pin = %+v, want selector %q revision %s", pin, tc.want, commit)
-			}
-		})
-	}
-}
-
 func TestApplyMutableGitPinReusesCommitWithoutChangingSelector(t *testing.T) {
 	const commit = "0123456789abcdef0123456789abcdef01234567"
 	method := &config.MethodCandidate{Kind: "git", Config: map[string]any{"url": "https://example.test/tool.git", "branch": "main"}}
@@ -1707,19 +1239,6 @@ func TestValidateFrozenRejectsMutableGitSelectorDrift(t *testing.T) {
 	}
 }
 
-func TestMergeClearsRemovedMutableGitPin(t *testing.T) {
-	const commit = "0123456789abcdef0123456789abcdef01234567"
-	existing := &Lock{Version: 1, Tools: map[string]ToolPin{
-		"tool/git/0": {Selector: "branch:main", Revision: commit, Checksum: "sha256:abc"},
-	}}
-	fresh := &Lock{Version: 1, Tools: map[string]ToolPin{}, clearGitRevision: map[string]struct{}{"tool/git/0": {}}}
-	merged := Merge(existing, fresh)
-	pin := merged.Tools["tool/git/0"]
-	if pin.Revision != "" || pin.Selector != "" || pin.Checksum != "sha256:abc" {
-		t.Fatalf("merged pin = %+v, want only non-Git fields retained", pin)
-	}
-}
-
 func TestLoadRejectsMalformedGitPin(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "depengine.lock")
 	data := []byte("version = 1\n[tools.'tool/git/0']\nselector = 'branch:main'\nrevision = 'main'\n")
@@ -1728,56 +1247,6 @@ func TestLoadRejectsMalformedGitPin(t *testing.T) {
 	}
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "40- or 64-hex") {
 		t.Fatalf("Load() error = %v, want malformed revision rejection", err)
-	}
-}
-
-func TestResolveLegacyV1PinsMutableContainerTag(t *testing.T) {
-	const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	original := resolveContainerTagDigest
-	resolveContainerTagDigest = func(_ context.Context, source, tag string, credentials *containerregistry.Credentials) (string, error) {
-		if source != "registry.example.test/team/tool" || tag != "stable" {
-			t.Fatalf("resolve args = (%q, %q)", source, tag)
-		}
-		if credentials != nil {
-			t.Fatalf("unexpected credentials: %+v", credentials)
-		}
-		return digest, nil
-	}
-	t.Cleanup(func() { resolveContainerTagDigest = original })
-
-	method := &config.MethodCandidate{Kind: "container", Config: map[string]any{
-		"manager": "docker", "source": "registry.example.test/team/tool", "tag": "stable",
-	}}
-	schema := &config.Schema{Tools: map[string]*config.Tool{"tool": {Name: "tool", Methods: []*config.MethodCandidate{method}}}}
-	lk, err := ResolveLegacyV1(context.Background(), schema, &run.FakeRunner{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	pin := lk.Tools["tool/container/0"]
-	if pin.ContainerTag != "stable" || pin.ContainerDigest != digest {
-		t.Fatalf("pin = %+v", pin)
-	}
-}
-
-func TestResolveLegacyV1PinsImplicitLatestContainerTag(t *testing.T) {
-	const digest = "sha256:1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	original := resolveContainerTagDigest
-	resolveContainerTagDigest = func(_ context.Context, _, tag string, _ *containerregistry.Credentials) (string, error) {
-		if tag != "latest" {
-			t.Fatalf("tag = %q, want latest", tag)
-		}
-		return digest, nil
-	}
-	t.Cleanup(func() { resolveContainerTagDigest = original })
-
-	method := &config.MethodCandidate{Kind: "container", Config: map[string]any{"manager": "podman", "source": "redis"}}
-	schema := &config.Schema{Tools: map[string]*config.Tool{"redis": {Name: "redis", Methods: []*config.MethodCandidate{method}}}}
-	lk, err := ResolveLegacyV1(context.Background(), schema, &run.FakeRunner{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pin := lk.Tools["redis/container/0"]; pin.ContainerTag != "latest" || pin.ContainerDigest != digest {
-		t.Fatalf("pin = %+v", pin)
 	}
 }
 
@@ -1830,19 +1299,6 @@ func TestValidateFrozenRequiresMutableContainerDigestPin(t *testing.T) {
 	}
 }
 
-func TestMergeClearsRemovedMutableContainerPin(t *testing.T) {
-	const digest = "sha256:4123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	existing := &Lock{Version: 1, Tools: map[string]ToolPin{
-		"tool/container/0": {ContainerTag: "latest", ContainerDigest: digest, Checksum: "sha256:abc"},
-	}}
-	fresh := &Lock{Version: 1, Tools: map[string]ToolPin{}, clearContainerDigest: map[string]struct{}{"tool/container/0": {}}}
-	merged := Merge(existing, fresh)
-	pin := merged.Tools["tool/container/0"]
-	if pin.ContainerTag != "" || pin.ContainerDigest != "" || pin.Checksum != "sha256:abc" {
-		t.Fatalf("merged pin = %+v, want only non-container fields retained", pin)
-	}
-}
-
 func TestLoadRejectsMalformedContainerPin(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "depengine.lock")
 	data := []byte("version = 1\n[tools.'tool/container/0']\ncontainer_tag = 'latest'\ncontainer_digest = 'sha256:nope'\n")
@@ -1851,49 +1307,6 @@ func TestLoadRejectsMalformedContainerPin(t *testing.T) {
 	}
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "container digest") {
 		t.Fatalf("Load() error = %v, want malformed container digest rejection", err)
-	}
-}
-
-func TestResolveLegacyV1ContainerTagPassesEnvCredentialWithoutPersistingSecret(t *testing.T) {
-	const (
-		digest      = "sha256:5123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-		secretValue = "registry-secret-value"
-	)
-	t.Setenv("DEPENGINE_CONTAINER_TEST_PASSWORD", secretValue)
-	original := resolveContainerTagDigest
-	resolveContainerTagDigest = func(_ context.Context, source, tag string, credentials *containerregistry.Credentials) (string, error) {
-		if source != "registry.example.test/team/tool" || tag != "stable" {
-			t.Fatalf("resolve args = (%q, %q)", source, tag)
-		}
-		if credentials == nil || credentials.Username != "ci-user" || credentials.Secret != secretValue {
-			t.Fatalf("credentials = %#v", credentials)
-		}
-		return digest, nil
-	}
-	t.Cleanup(func() { resolveContainerTagDigest = original })
-
-	method := &config.MethodCandidate{
-		Kind: "container",
-		Config: map[string]any{
-			"manager": "docker", "source": "registry.example.test/team/tool", "tag": "stable", "auth_username": "ci-user",
-		},
-		SecretRef: &config.SecretReference{Provider: "env", Name: "DEPENGINE_CONTAINER_TEST_PASSWORD"},
-	}
-	schema := &config.Schema{Tools: map[string]*config.Tool{"tool": {Name: "tool", Methods: []*config.MethodCandidate{method}}}}
-	lk, err := ResolveLegacyV1(context.Background(), schema, &run.FakeRunner{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	pin := lk.Tools["tool/container/0"]
-	if pin.ContainerTag != "stable" || pin.ContainerDigest != digest {
-		t.Fatalf("pin = %+v", pin)
-	}
-	encoded, err := toml.Marshal(lk)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(encoded), secretValue) {
-		t.Fatal("lock serialization leaked registry secret")
 	}
 }
 

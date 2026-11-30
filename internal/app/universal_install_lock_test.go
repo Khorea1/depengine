@@ -10,7 +10,6 @@ import (
 	"github.com/Khorea1/depengine/internal/lock"
 	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/plan"
-	"github.com/Khorea1/depengine/internal/run"
 	"github.com/Khorea1/depengine/internal/state"
 )
 
@@ -25,12 +24,13 @@ func TestResolveInstallLockUsesV2ProjectionWithoutLegacyResolution(t *testing.T)
 	if err != nil {
 		t.Fatalf("BuildLockDocument() error: %v", err)
 	}
-	lk, err := lock.NewUniversal(document, nil, nil, map[string]lock.ToolPin{
-		"tool/git/0": {Selector: "branch:main", Revision: staleRevision},
-	})
+	lk, err := lock.NewUniversal(document, nil, nil)
 	if err != nil {
 		t.Fatalf("NewUniversal() error: %v", err)
 	}
+
+	// Simulate a v2 file written by an older client.
+	lk.Tools = map[string]lock.ToolPin{"tool/git/0": {Selector: "branch:main", Revision: staleRevision}}
 
 	schemaPath := filepath.Join(t.TempDir(), "schema.toml")
 	if err := lock.Save(lock.DefaultPath(schemaPath), lk); err != nil {
@@ -43,17 +43,12 @@ func TestResolveInstallLockUsesV2ProjectionWithoutLegacyResolution(t *testing.T)
 	schema := &config.Schema{Tools: map[string]*config.Tool{
 		"tool": {Name: "tool", Methods: []*config.MethodCandidate{method}},
 	}}
-	runner := &run.FakeRunner{Stdout: revision + "\trefs/heads/main\n"}
-
-	got, err := resolveInstallLock(context.Background(), installPlan{schema: schemaPath}, schema, log.Default, runner)
+	got, err := resolveInstallLock(installPlan{schema: schemaPath}, schema, log.Default)
 	if err != nil {
 		t.Fatalf("resolveInstallLock() error: %v", err)
 	}
 	if got == nil || got.Version != lock.CurrentVersion {
 		t.Fatalf("resolved lock = %#v, want v2 lock", got)
-	}
-	if len(runner.Calls) != 0 {
-		t.Fatalf("legacy selector resolver ran %d commands, want none", len(runner.Calls))
 	}
 	if method.LockedRevision != "" {
 		t.Fatalf("v2 legacy pin mutated schema LockedRevision to %q", method.LockedRevision)

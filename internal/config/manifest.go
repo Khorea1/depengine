@@ -100,7 +100,15 @@ func ResolveSchemaFromFiles(schemaPath string, manifestPaths ...string) (*Schema
 	}
 	layers = append(layers, s)
 
-	return MergeLayers(layers...), nil
+	merged := MergeLayers(layers...)
+	var preference *Schema
+	for _, layer := range layers[:len(layers)-1] {
+		if layer.defaultsPresence["OptionalDependencies"] {
+			preference = layer
+		}
+	}
+	applyOptionalSelection(merged, resolveOptionalSelection(s, preference, nil))
+	return merged, nil
 }
 
 // MergeLayers merges an ordered list of Schema pointers, from least specific
@@ -202,6 +210,7 @@ func MergeLayersWithOpts(opts *mergeConfig, layers ...*Schema) *Schema {
 	// schema directory, even when a lower-priority personal manifest supplied
 	// the field.
 	bindProjectRoot(result.Tools, result.ProjectRoot)
+	selectOptionalDependencies(result.Tools, result.Defaults.OptionalDependencies)
 	return result
 }
 
@@ -226,6 +235,8 @@ func mergeDefaultsInto(result, layer *Schema) {
 			result.Defaults.Manager = layer.Defaults.Manager
 		case "AurHelper":
 			result.Defaults.AurHelper = layer.Defaults.AurHelper
+		case "OptionalDependencies":
+			result.Defaults.OptionalDependencies = append([]string(nil), layer.Defaults.OptionalDependencies...)
 		case "MethodOrder":
 			result.Defaults.MethodOrder = append([]string(nil), layer.Defaults.MethodOrder...)
 		case "ArchMap":

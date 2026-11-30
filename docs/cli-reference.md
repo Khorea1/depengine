@@ -39,6 +39,8 @@ Examples:
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--schema <string>` | local | `` | path to schema.toml (default: the path recorded in state) |
 | `--strict` | local | `false` | treat warnings as errors |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine bundle [flags]`
 
@@ -140,22 +142,24 @@ Examples:
 
 ## `depengine catalog new <name> [flags]`
 
-Scaffold a declarative recipe for mise's Aqua backend. Without --output, print TOML for review. --latest queries the version through mise and pins it in the recipe; never installs tools or changes global mise configuration.
+Scaffold a declarative recipe from operator-supplied method:package identifiers or an Aqua entry. Without --output, print TOML for review. --latest is Aqua-only. Never install tools or verify package availability.
 
 Examples:
 
 ```sh
   depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --version 14.1.1
   depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --latest --output recipes/ripgrep.toml
+  depengine catalog new fd --from pacman:fd --from apt:fd-find --from cargo:fd-find
 ```
 
 | Flag | Scope | Default | Description |
 |---|---|---|---|
-| `--from <string>` | local | `` | Aqua registry package: aqua:owner/repo |
+| `--description <string>` | local | `` | literal tool description |
+| `--from <stringArray>` | local | `[]` | method:package (repeatable), or aqua:owner/repo[/tool] |
 | `-h, --help` | local | `false` | help for new |
-| `--latest` | local | `false` | query mise latest and record the resulting concrete version |
+| `--latest` | local | `false` | query mise latest and record the resulting concrete Aqua version |
 | `--output <string>` | local | `` | new <name>.toml path; never overwrite an existing file |
-| `--version <string>` | local | `` | exact publisher version to record in the recipe |
+| `--version <string>` | local | `` | exact Aqua publisher version to record in the recipe |
 
 ## `depengine check <tool> [flags]`
 
@@ -179,6 +183,8 @@ Examples:
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine completion [flags]`
 
@@ -265,6 +271,8 @@ Examples:
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | ignore the personal manifest |
 | `--schema <string>` | local | `schema.toml` | schema path to inspect |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine explain [term...] [flags]`
 
@@ -288,7 +296,7 @@ Examples:
 
 ## `depengine forget <tool> [flags]`
 
-Drop the tool's tracking and acknowledge unresolved install attempts after manual inspection; the system is untouched. For an untracked name, releases dangling shared-resource claims and drops a zero-reference prerequisite ownership record; refuses while tracked tools still require the prerequisite.
+Drop the tool's tracking and acknowledge unresolved install attempts after ensuring the previous installer and its child processes have stopped and inspecting their effects; the system is untouched. For an untracked name, releases dangling shared-resource claims and drops a zero-reference prerequisite ownership record; refuses while tracked tools still require the prerequisite. While a preparation or replacement journal is pending, tracking changes are refused; if the name has an unresolved ordinary install attempt, only that attempt is acknowledged, preserving tracking and ownership for recovery.
 
 Examples:
 
@@ -331,6 +339,8 @@ Examples:
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
 | `--view <string>` | local | `declared` | graph projection: declared, effective, resolved |
 | `--width <int>` | local | `0` | terminal width for --format graph (0 = detect terminal width) |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine help [command] [flags]`
 
@@ -417,7 +427,7 @@ Examples:
 | `-h, --help` | local | `false` | help for install |
 | `--jobs <int>` | local | `1` | max concurrent installations (default 1 = sequential) |
 | `--json` | local | `false` | shorthand for --format=json |
-| `--lock <string>` | local | `` | lockfile to read and update (default: derived from schema path) |
+| `--lock <string>` | local | `` | lockfile to read (default: derived from schema path) |
 | `--log-level <string>` | local | `` | log level: debug, info, warn, error |
 | `--manifest <string>` | local | `` | path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml) |
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
@@ -429,6 +439,8 @@ Examples:
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
 | `--sort-by <string>` | local | `` | sort output by: name, status, method |
 | `--verbose` | local | `false` | deprecated compatibility flag; detailed output is already the default |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine journal [flags]`
 
@@ -456,7 +468,7 @@ Examples:
 
 ## `depengine remove [tool...] [flags]`
 
-Observes the tracked target before removal. Proven-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually.  When another tracked tool declares the same method kind and package, removal is refused so a possibly shared package is preserved. With --all, refused tools do not abort the run: unrelated tools are still removed, the refused records stay intact, and the command exits non-zero.  With --schema, --all only releases records that schema created; records from other projects and legacy records without a recorded owner are preserved and reported. An explicit single-tool removal under a schema refuses a record owned by a different schema unless that schema declares the tool, and legacy records without an owner keep their previous behavior.
+Observes the tracked target before removal. Proven-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually.  When another tracked tool declares the same method kind and package, removal is refused so a possibly shared package is preserved. With --all, refused tools do not abort the run: unrelated tools are still removed, the refused records stay intact, and the command exits non-zero.  With --schema, --all only releases records that schema created; records from other projects and legacy records without a recorded owner are preserved and reported. An explicit single-tool removal under a schema refuses a record owned by a different schema unless that schema declares the tool, and legacy records without an owner keep their previous behavior.  Refuses all removals while an install attempt or preparation or replacement journal is unresolved in this state root. --force does not bypass the guard; --dry-run remains available.
 
 Aliases: `rm`, `uninstall`.
 
@@ -558,6 +570,8 @@ Examples:
 | `--orphans` | local | `false` | show only orphaned tools |
 | `--quiet` | local | `false` | suppress layer and manifest header lines |
 | `--schema <string>` | local | `` | override schema path |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine tutorial [flags]`
 
@@ -580,7 +594,7 @@ Examples:
 
 ## `depengine undo [flags]`
 
-Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail.
+Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail. Refuses mutations while an install attempt or preparation or replacement journal is unresolved in this state root; --list remains available.
 
 Aliases: `rollback`.
 
@@ -610,8 +624,8 @@ Examples:
 ```sh
   depengine update                    # resolve mutable references; write depengine.lock
   depengine update --dry-run -v       # show the pins without writing
-  depengine update --profile desktop  # re-resolve only tagged tools; keep other pins
-  depengine update --prune             # remove metadata for deleted tools
+  depengine update --profile desktop  # refresh tagged tools (requires a v2 lock)
+  depengine update --prune             # report metadata removed for deleted tools
 ```
 
 | Flag | Scope | Default | Description |
@@ -626,11 +640,13 @@ Examples:
 | `--manifest <string>` | local | `` | path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml) |
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
-| `--profile <string>` | local | `` | only re-resolve tools with any matching tag (comma-separated list); other pins from a readable lock are preserved |
-| `--prune` | local | `false` | remove obsolete lock metadata for tools absent from the full effective schema |
+| `--profile <string>` | local | `` | re-resolve tools with matching tags (comma-separated list); requires a v2 lock |
+| `--prune` | local | `false` | report obsolete lock metadata removed for tools absent from the full effective schema |
 | `--quiet` | local | `false` | suppress progress and the Next hint |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
 | `-v, --verbose` | local | `false` | include the resolved lock projection in the output |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine upgrade [flags]`
 
@@ -661,6 +677,8 @@ Examples:
 | `--quiet` | local | `false` | suppress per-tool status lines |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine validate [flags]`
 
@@ -688,6 +706,8 @@ Examples:
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
 | `--strict` | local | `false` | treat warnings as errors |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine version [flags]`
 
@@ -723,12 +743,14 @@ Examples:
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
+| `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
+| `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 <!-- END GENERATED CLI REFERENCE -->
 
 `status` and `sbom` accept a missing `depengine.lock` as normal, but fail with a runtime error when an existing lockfile cannot be read or is invalid. `status` still degrades to state-only reporting when the schema cannot be loaded, provided its lockfile is readable.
 
-For non-frozen installs using a missing or v1 lockfile, depengine resolves and validates the legacy lock before executing tools. If resolution fails, installation stops; the successful preflight identity is the one saved after execution.
+`update` is the only project-lock writer. Non-frozen installs without a lock resolve only reached candidates using the current policy. Existing v1 pins are applied where available, but no new pins or recipe digests are written. An existing invalid or unreadable lock fails closed. Non-frozen installs without a current v2 lock refuse implicit replacement of a drifted target; run `depengine update` and `depengine upgrade` instead. Local recovery barriers remain in force. Unlocked installs do not promise cross-run reproducibility; delegated selectors may be resolved by the selected manager. Frozen validation still rejects a missing required pin.
 
 ## Mutation journal
 
@@ -809,6 +831,7 @@ stable keys:
 | `catalog_update` | object or absent | `affects_tool`, `fields`, `overridden_fields` |
 | `candidates` | array | `kind`, `label`, `candidate`, `candidate_known`, `status`, `reason_code`, `detail`, `intent`, `plan_intent` |
 | `selected` | object or absent | `kind`, `label`, `candidate`, `status`, `reason` |
+| `recovery` | array or absent | Pending state-root recovery boundaries: `reason_code`, `tool` (when known), `message`, `remediation` |
 
 `reason_code` is the machine-readable class of a candidate outcome and is never
 derived from `detail` text: `when_not_matched`, `no_distribution`,
@@ -818,9 +841,18 @@ derived from `detail` text: `when_not_matched`, `no_distribution`,
 `source_resolution_failed`, `source_probe_failed`,
 `blocked_by_terminal_error`, `tracked_method_conflict`,
 `shared_declared_target`, `artifact_provenance_conflict`, `externally_observed`,
-`install_attempt_unresolved`, `method_only` and `virtual`.
+`install_attempt_unresolved`, `replacement_recovery_pending`,
+`preparation_recovery_pending`, `method_only` and `virtual`.
 Secret references are reported as `<secret reference>` and credential-bearing
 values stay redacted.
+
+If recovery is pending anywhere in the current state root, `why` does not
+probe or select new installation candidates. It reports every pending boundary
+in recovery order (ordinary attempts, replacements, preparations; sorted within
+each kind). Candidates selected by policy report `failed` with the first
+recovery reason, and `selected` is absent. Virtual groups remain virtual but
+also report recovery. This is a persisted-state diagnosis, not a prediction of
+whether recovery will succeed. `why` remains read-only and exits normally.
 
 `why --all` runs the same audit for every tool in the effective schema and
 prints one line per tool: the selected candidate, the reason it won, and how
@@ -888,8 +920,17 @@ remediation:
 | `schema` | The effective schema parses and validates |
 | `layers` | Manifest/catalog merge facts and layer warnings |
 | `lock` | `depengine.lock` is readable, decodable, and still matches the schema; a method, package-source, or recipe change reports `E_LOCK_STALE` |
-| `state` | Tracked tools are installed, not outdated, and their host identity is verifiable; state entries missing from the schema are reported |
+| `state` | Tracked tools are installed, not outdated, and their host identity is verifiable; state entries missing from the schema and pending recovery boundaries are reported |
 | `ownership` | Retained zero-ref prerequisite records and dangling dependent claims whose tool is no longer tracked are reported with the `depengine forget <tool>` repair command |
+
+Pending ordinary attempts, replacement WALs and preparation WALs are error
+findings (`E_INSTALL_ATTEMPT_UNRESOLVED`, `E_REPLACEMENT_RECOVERY_PENDING`,
+`E_PREPARATION_RECOVERY_PENDING`). They are reported even for tools outside the
+current schema, with phase/status and recovery guidance. Recovery findings
+remain visible if the schema cannot be loaded; schema/runtime exit codes retain
+precedence. Remediation directs the operator to the first recovery boundary
+before starting new work and avoids discarding tracking or regenerating a lock
+while a WAL is pending. No recovery is executed by `audit`.
 
 Exit codes aggregate the checks: `0` without errors (warnings alone do not
 fail), `1` with at least one error, and `--strict` promotes warnings to

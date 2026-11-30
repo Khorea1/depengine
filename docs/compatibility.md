@@ -29,14 +29,18 @@ A whole-schema `depengine update` writes lock v2 when every non-virtual tool in
 the install closure has either an immutable resolved identity or a delegated
 entry. Delegated entries do not pin versions. If a selected tool has neither,
 the update fails closed and leaves an existing lock unchanged. An existing v2
-lock is never downgraded, and a profiled update without an existing v2 lock
-keeps the v1 path.
+lock is never downgraded. A profiled update requires a readable v2 lock and
+otherwise fails with exit 2; a whole-schema update is the migration step.
+Successful full and profiled updates omit redundant v1 pins from v2 files.
+Existing v2 files containing those pins remain readable. `--prune` now
+reports obsolete metadata removed by normal regeneration.
 
 ADR-008 (accepted 2026-10-25) adds a catalog layer that supplies recipes by
 name. The lookup backend, CLI flags, and lock v2 recipe digests are implemented.
 A catalog-sourced tool pins a canonical digest of its recipe. Frozen validation
-fails closed when that digest is missing or changed, and a catalog-sourced tool
-with a v1 lock is rejected until a whole-schema update writes the v2 projection.
+fails closed when that digest is missing or changed. V1 also accepts and checks
+recipe digests in existing v1 locks; a whole-schema update writes
+the v2 projection. Older clients do not accept the extended v1 envelope.
 
 ADR-009 fixes the storage layout: one TOML recipe per name under the platform
 config directory, with `--catalog`/`DEPENGINE_CATALOG` overrides and
@@ -88,7 +92,7 @@ are consumed.
 Reading a lock never rewrites it. `depengine update` is the only operation
 that promotes a version `1` lock to version `2`; a whole-schema run must cover
 every tool with either an immutable pin or a delegated entry. Delegated entries
-do not pin versions. An install that rewrites the lock keeps the version it read.
+do not pin versions. Install does not rewrite either lock version.
 Older v2 readers reject delegated entries; frozen operations fail closed, while
 older non-frozen commands may ignore or regenerate the unreadable lock.
 
@@ -97,18 +101,23 @@ mutable dependencies. Re-resolution is an update, not a format migration.
 
 #### Legacy v1 retirement gate
 
-A format-v1 freeze review does not by itself retire lock v1. `ResolveLegacyV1`,
-`ApplyLegacyV1`, and v1 frozen validation remain supported until the project
+A format-v1 freeze review does not by itself retire lock v1. `ApplyLegacyV1`
+and v1 frozen validation remain supported until the project
 explicitly adopts a compatibility policy that drops v1 lock inputs for a
 designated incompatible release and documents a deprecation window; removal is
 permitted only after that window ends. Until then, lock v1 retains its existing
 method-specific read, application, and frozen-validation behavior.
 
-The legacy writer/preservation path has a separate gate: profiled updates may
-continue emitting v1 only while they cannot prove a complete v2 projection. Retire
-that path once each such update either writes a complete v2 projection or fails
-and requires a whole-schema `depengine update`. Do not extend v1 selector
-coverage. Ordinary reads, frozen validation, install, and status do not migrate a
+The maintainer decided on 2026-11-29 to retain v1 reading for now, without
+selecting an incompatible release or deprecation window. Removing it still
+requires both decisions and the end of the announced window.
+
+The profiled-update v1 writer is retired: every successful `update` writes a
+complete v2 projection. The install v1 writer is also retired. Without a
+lock, non-frozen install resolves reached candidates without persisting shared
+pins; existing v1 locks apply their available pins without adding new ones.
+Existing unreadable locks fail closed. Non-frozen installs with no lock or v1
+do not implicitly replace drifted targets. Do not extend v1 selector coverage. Ordinary reads, frozen validation, install, and status do not migrate a
 lock. Any future format-only migration must be representation-only; the current
 whole-schema `depengine update` is an explicit resolution operation, not a silent
 format migration. See [the lock v1 lifecycle](support-boundary.md#legacy-lock-v1-lifecycle).

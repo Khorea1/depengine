@@ -330,8 +330,18 @@ func TestWhyReportsUnresolvedInstallAttemptAsBlocked(t *testing.T) {
 		if candidate.Status != "failed" || candidate.ReasonCode != exec.ReasonInstallAttemptUnresolved {
 			t.Fatalf("candidate = %+v, want failed/%s", candidate, exec.ReasonInstallAttemptUnresolved)
 		}
+		if !strings.Contains(candidate.Detail, "child processes have stopped") {
+			t.Fatalf("candidate detail omits process termination prerequisite: %+v", candidate)
+		}
 		if !strings.Contains(candidate.Detail, "forget demo") {
 			t.Fatalf("candidate detail does not name the release command: %+v", candidate)
 		}
+	}
+}
+
+func TestWhyReportDescription(t *testing.T) {
+	report := buildWhyReport("demo", &config.Tool{Name: "demo", Description: "A descriptive tool"}, nil, nil)
+	if report.Description != "A descriptive tool" {
+		t.Fatalf("description = %q", report.Description)
 	}
 }

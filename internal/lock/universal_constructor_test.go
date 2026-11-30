@@ -29,22 +29,20 @@ func TestNewUniversalSetsVersionAndRoundTripsProjection(t *testing.T) {
 	}
 }
 
-func TestNewUniversalCopiesMetadataAndCarriesLegacyPins(t *testing.T) {
+func TestNewUniversalCopiesMetadataWithoutLegacyPins(t *testing.T) {
 	document, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{universalTestPlan()})
 	if err != nil {
 		t.Fatalf("BuildLockDocument() error: %v", err)
 	}
 	methods := map[string]string{"tool": "method-hash"}
 	sources := map[string]string{"tool/git/0": "source-hash"}
-	legacy := map[string]ToolPin{"old/git/0": {Revision: "0123456789abcdef0123456789abcdef01234567"}}
 
-	got, err := NewUniversal(document, methods, sources, legacy)
+	got, err := NewUniversal(document, methods, sources)
 	if err != nil {
 		t.Fatalf("NewUniversal() error: %v", err)
 	}
 	methods["tool"] = "changed"
 	sources["tool/git/0"] = "changed"
-	legacy["old/git/0"] = ToolPin{}
 
 	if got.MethodsHash["tool"] != "method-hash" {
 		t.Errorf("MethodsHash[tool] = %q, want method-hash", got.MethodsHash["tool"])
@@ -52,15 +50,8 @@ func TestNewUniversalCopiesMetadataAndCarriesLegacyPins(t *testing.T) {
 	if got.SourceHash["tool/git/0"] != "source-hash" {
 		t.Errorf("SourceHash[tool/git/0] = %q, want source-hash", got.SourceHash["tool/git/0"])
 	}
-	wantPin := ToolPin{Revision: "0123456789abcdef0123456789abcdef01234567"}
-	if got.Tools["old/git/0"] != wantPin {
-		t.Errorf("legacy pin = %+v, want %+v", got.Tools["old/git/0"], wantPin)
-	}
-	if _, exists := got.Tools["tool/native/0"]; exists {
-		t.Error("constructor synthesized a legacy pin for the projected tool")
-	}
-	if len(got.Tools) != 1 {
-		t.Errorf("legacy pins count = %d, want only the carried pin", len(got.Tools))
+	if len(got.Tools) != 0 {
+		t.Errorf("constructor emitted legacy pins: %+v", got.Tools)
 	}
 }
 

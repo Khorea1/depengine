@@ -145,10 +145,11 @@ func (c *Catalog) Roots() []string {
 // CatalogListing is one effective recipe in an explicit catalog inventory.
 // Later roots with the same name are shadowed, just as in Lookup.
 type CatalogListing struct {
-	Name      string `json:"name"`
-	Path      string `json:"source"`
-	RootIndex int    `json:"root_index"` // -1 denotes the embedded builtin source.
-	Digest    string `json:"digest"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Path        string `json:"source"`
+	RootIndex   int    `json:"root_index"` // -1 denotes the embedded builtin source.
+	Digest      string `json:"digest"`
 }
 
 // List enumerates and validates the effective recipes across configured roots.
@@ -206,7 +207,8 @@ func (c *Catalog) List() ([]CatalogListing, error) {
 		}
 		result = append(result, CatalogListing{
 			Name: recipe.Name, Path: recipe.Path,
-			RootIndex: recipe.RootIndex, Digest: recipe.Digest,
+			Description: recipe.Schema.Tools[recipe.Name].Description,
+			RootIndex:   recipe.RootIndex, Digest: recipe.Digest,
 		})
 	}
 	return result, nil
@@ -441,6 +443,11 @@ type LayerWarning struct {
 // catalog recipes for project-declared names and their requires closure, and
 // merges catalog -> manifest -> project schema.
 func ResolveLayers(schema, manifest *Schema, cat *Catalog, facts map[string]string, provenance bool) (*LayerResolution, error) {
+	return ResolveLayersWithOptional(schema, manifest, cat, facts, provenance, nil)
+}
+
+// ResolveLayersWithOptional applies an explicit operator override before catalog expansion.
+func ResolveLayersWithOptional(schema, manifest *Schema, cat *Catalog, facts map[string]string, provenance bool, override *OptionalSelection) (*LayerResolution, error) {
 	if schema == nil {
 		return nil, &CatalogError{Err: errors.New("project schema is nil")}
 	}
@@ -457,7 +464,8 @@ func ResolveLayers(schema, manifest *Schema, cat *Catalog, facts map[string]stri
 		manifestCount = len(manifest.Tools)
 	}
 
-	catalogSchema, catalogCount, err := resolveCatalogLayer(schema, manifest, cat, facts)
+	selection := resolveOptionalSelection(schema, manifest, override)
+	catalogSchema, catalogCount, err := resolveCatalogLayer(schema, manifest, cat, facts, selection)
 	if err != nil {
 		return nil, err
 	}
@@ -476,7 +484,7 @@ func ResolveLayers(schema, manifest *Schema, cat *Catalog, facts map[string]stri
 	if catalogSchema != nil {
 		layers = append(layers, catalogSchema)
 	}
-	if manifestCount > 0 {
+	if manifest != nil {
 		layers = append(layers, manifest)
 	}
 	layers = append(layers, schema)
@@ -486,6 +494,10 @@ func ResolveLayers(schema, manifest *Schema, cat *Catalog, facts map[string]stri
 		merged = MergeLayersWithProvenance(layers...)
 	} else {
 		merged = MergeLayers(layers...)
+	}
+	applyOptionalSelection(merged, selection)
+	if err := validateExplicitOptionalSelection(merged, override); err != nil {
+		return nil, err
 	}
 	var catalogRoots []string
 	if cat != nil {
@@ -515,8 +527,8 @@ func inertToolWarnings(declared, merged *Schema, catalogSources []string) []Laye
 		}
 		// An explicitly empty requires/requires_when is a deliberate marker
 		// for a non-installable tool, not a missing recipe.
-		if len(tool.Requires) > 0 || len(tool.RequiresWhen) > 0 ||
-			fieldDeclared(tool, "Requires") || fieldDeclared(tool, "RequiresWhen") {
+		if len(tool.Requires) > 0 || len(tool.OptionalRequires) > 0 || len(tool.RequiresWhen) > 0 ||
+			fieldDeclared(tool, "Requires") || fieldDeclared(tool, "OptionalRequires") || fieldDeclared(tool, "RequiresWhen") {
 			continue
 		}
 		message := fmt.Sprintf("tool %q declares no install method and no requires, so it will not be installed", name)
@@ -532,7 +544,7 @@ func inertToolWarnings(declared, merged *Schema, catalogSources []string) []Laye
 	return warnings
 }
 
-func resolveCatalogLayer(schema, manifest *Schema, cat *Catalog, facts map[string]string) (*Schema, int, error) {
+func resolveCatalogLayer(schema, manifest *Schema, cat *Catalog, facts map[string]string, selection OptionalSelection) (*Schema, int, error) {
 	if !cat.HasSources() {
 		return nil, 0, nil
 	}
@@ -606,11 +618,12 @@ func resolveCatalogLayer(schema, manifest *Schema, cat *Catalog, facts map[strin
 		// schema or manifest value can override the catalog's requires.
 		catalogSchema := &Schema{Version: schema.Version, Tools: recipes, ProjectRoot: schema.ProjectRoot, layer: LayerCatalog}
 		layers := []*Schema{catalogSchema}
-		if manifest != nil && len(manifest.Tools) > 0 {
+		if manifest != nil {
 			layers = append(layers, manifest)
 		}
 		layers = append(layers, schema)
 		merged := MergeLayers(layers...)
+		applyOptionalSelection(merged, selection)
 
 		var next []string
 		for _, tool := range merged.Tools {
@@ -688,8 +701,7 @@ func toolRequires(tool *Tool) []string {
 	if tool == nil {
 		return nil
 	}
-	out := make([]string, 0, len(tool.Requires))
-	out = append(out, tool.Requires...)
+	out := append([]string(nil), tool.GraphDependencies()...)
 	for _, method := range tool.Methods {
 		if method != nil {
 			out = append(out, method.Requires...)

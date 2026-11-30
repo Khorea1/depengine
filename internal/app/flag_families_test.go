@@ -24,7 +24,7 @@ func TestCommandFlagFamilies(t *testing.T) {
 		"depengine audit", "depengine check", "depengine doctor", "depengine graph", "depengine install",
 		"depengine status", "depengine update", "depengine upgrade",
 		"depengine validate", "depengine why",
-	}, "manifest", "no-manifest", "catalog", "no-catalog")
+	}, "manifest", "no-manifest", "catalog", "no-catalog", "with-optional", "without-optional")
 
 	// Commands that emit progress accept --quiet.
 	requireFlags(t, docs, []string{

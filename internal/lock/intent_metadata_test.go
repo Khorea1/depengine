@@ -1,14 +1,13 @@
 package lock
 
 import (
-	"context"
 	"reflect"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
 )
 
-func TestSnapshotIntentMetadataMatchesLegacyResolver(t *testing.T) {
+func TestSnapshotIntentMetadataStableLegacyHashes(t *testing.T) {
 	schema := &config.Schema{Tools: map[string]*config.Tool{
 		"demo": {
 			Name: "demo",
@@ -35,15 +34,15 @@ func TestSnapshotIntentMetadataMatchesLegacyResolver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := ResolveLegacyV1(context.Background(), schema, nil)
-	if err != nil {
-		t.Fatal(err)
+	// These are the on-disk v1 hash encodings; retain compatibility without
+	// calling the retired resolver.
+	wantMethods := map[string]string{"demo": "e55e3375074ed9bc92ae7e023757bab2e32aab65c8f630b38a238169af25d58f"}
+	wantSources := map[string]string{
+		"demo/http/0": "70b5c34b6d7c8a92f5a6e317a47c009e891eda4d9c5f952d5d7ad768f0973f7f",
+		"demo/http/1": "ab7a19e3b359ec2a81e3809a107745e8bf71c1b79845964c2677a61622bdbeee",
 	}
-	if !reflect.DeepEqual(methods, legacy.MethodsHash) {
-		t.Fatalf("method metadata = %#v, legacy resolver produced %#v", methods, legacy.MethodsHash)
-	}
-	if !reflect.DeepEqual(sources, legacy.SourceHash) {
-		t.Fatalf("source metadata = %#v, legacy resolver produced %#v", sources, legacy.SourceHash)
+	if !reflect.DeepEqual(methods, wantMethods) || !reflect.DeepEqual(sources, wantSources) {
+		t.Fatalf("legacy metadata changed: methods %v, sources %v", methods, sources)
 	}
 	if len(sources) != 2 || sources["demo/http/0"] == sources["demo/http/1"] {
 		t.Fatalf("same-kind source keys are not distinct: %#v", sources)

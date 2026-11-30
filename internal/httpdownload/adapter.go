@@ -307,12 +307,58 @@ func (a *HTTPAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.T
 	if err := a.rejectUntrackedDebLifecycle(mc, nil, ""); err != nil {
 		return plan.Observation{}, err
 	}
-	if observed, handled := observeExplicitHTTPFile(tool, mc); handled {
+	var placement plan.ScopePlacement
+	if scopeConfigured(mc) {
+		var err error
+		placement, err = ArtifactPlacement(tool, mc, "/usr/local/bin", "")
+		if err != nil {
+			return plan.Observation{}, err
+		}
+	}
+	if len(entrypoints(mc)) > 0 {
+		payload := archiveTarget(tool, mc)
+		info, err := os.Lstat(payload)
+		if errors.Is(err, os.ErrNotExist) {
+			return observeMissingHTTPFileParent(payload), nil
+		}
+		if err != nil {
+			return plan.Observation{Presence: plan.PresenceUnknown, Detail: "cannot inspect archive payload: " + err.Error()}, nil
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return plan.Observation{Presence: plan.PresenceBroken, Detail: "archive payload is not a real directory"}, nil
+		}
+		if ownsArchivePayload(mc) || scopeConfigured(mc) {
+			owner, err := expectedArchiveOwnership(tool, mc)
+			if err != nil {
+				return plan.Observation{}, err
+			}
+			if err := verifyArchiveOwnership(payload, owner); err != nil {
+				return plan.Observation{Presence: plan.PresenceBroken, Detail: err.Error()}, nil
+			}
+		}
+		for name, relative := range entrypoints(mc) {
+			if err := requirePayloadFile(payload, relative); err != nil {
+				return plan.Observation{Presence: plan.PresenceBroken, Detail: "invalid archive entrypoint: " + err.Error()}, nil
+			}
+			if !launcherValid(payload, linkTargetDir(mc, payload, tool), name, relative) {
+				return plan.Observation{Presence: plan.PresenceBroken, Detail: "archive launcher is missing or invalid: " + name}, nil
+			}
+		}
+	} else if observed, handled := observeExplicitHTTPFile(tool, mc); handled {
 		if observed.Presence != plan.PresencePresent {
 			return observed, nil
 		}
 	} else if !a.Check(ctx, rn, tool, mc) {
 		return plan.Observation{Presence: plan.PresenceAbsent}, nil
+	}
+	if len(entrypoints(mc)) == 0 && scopeConfigured(mc) {
+		name, _ := mc.Config["binary"].(string)
+		if name == "" {
+			name = tool.Name
+		}
+		if placement.LinkDir != "" && !launcherValid(placement.InstallRoot, placement.LinkDir, name, name) {
+			return plan.Observation{Presence: plan.PresenceBroken, Detail: "artifact launcher is missing or invalid: " + name}, nil
+		}
 	}
 	// Presence is not sufficient evidence of an installed raw artifact when
 	// the recipe pins its exact bytes. Verify the file that was installed,

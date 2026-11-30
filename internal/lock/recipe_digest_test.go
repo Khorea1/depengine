@@ -168,19 +168,32 @@ func TestValidateCatalogLockVersion(t *testing.T) {
 func TestValidateFrozenV1RejectsCatalogTools(t *testing.T) {
 	schema := recipeDigestSchema("sha256:" + strings.Repeat("a", 64))
 	err := ValidateFrozen(schema, &Lock{Version: 1})
-	if err == nil || !strings.Contains(err.Error(), "catalog-sourced tools require lock v2") {
-		t.Fatalf("ValidateFrozen(v1 + catalog) error = %v, want v2 requirement", err)
+	if err == nil || !strings.Contains(err.Error(), "missing or changed recipe digest") {
+		t.Fatalf("ValidateFrozen(v1 + catalog) error = %v, want missing digest rejection", err)
 	}
 }
 
-func TestLoadRejectsRecipeDigestInV1(t *testing.T) {
+func TestLoadRecipeDigestInV1(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "depengine.lock")
 	body := "version = 1\n\n[recipe_digest]\ntool = \"sha256:" + strings.Repeat("a", 64) + "\"\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "version 1 cannot contain recipe digests") {
-		t.Fatalf("Load(v1 with digest) error = %v, want rejection", err)
+	lk, err := Load(path)
+	if err != nil || lk.RecipeDigest["tool"] != "sha256:"+strings.Repeat("a", 64) {
+		t.Fatalf("Load(v1 with digest) = %+v, %v", lk, err)
+	}
+	if err := ValidateCatalogLockVersion(recipeDigestSchema("sha256:"+strings.Repeat("b", 64)), lk); err == nil {
+		t.Fatal("v1 accepted changed recipe digest")
+	}
+	if err := ValidateCatalogLockVersion(recipeDigestSchema(lk.RecipeDigest["tool"]), lk); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("version = 1\n[recipe_digest]\ntool = \"bad\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("accepted malformed v1 recipe digest")
 	}
 }
 
@@ -191,8 +204,8 @@ func TestSetRecipeDigestsValidatesSyntax(t *testing.T) {
 	if err := frozen.SetRecipeDigests(map[string]string{"tool": "sha256:not-hex"}); err == nil || !strings.Contains(err.Error(), "hexadecimal") {
 		t.Fatalf("SetRecipeDigests(malformed) error = %v, want syntax failure", err)
 	}
-	if err := (&Lock{Version: 1}).SetRecipeDigests(map[string]string{"tool": "sha256:" + strings.Repeat("a", 64)}); err == nil {
-		t.Fatal("SetRecipeDigests accepted a v1 lock")
+	if err := (&Lock{Version: 1}).SetRecipeDigests(map[string]string{"tool": "sha256:" + strings.Repeat("a", 64)}); err != nil {
+		t.Fatal(err)
 	}
 	// A virtual dependency-group recipe has no projection entry but still
 	// carries content that must be pinned.
@@ -219,23 +232,5 @@ func TestSnapshotRecipeDigests(t *testing.T) {
 	schema.Tools["tool"].Recipe = &config.RecipeOrigin{Digest: "sha256:xyz"}
 	if _, err := SnapshotRecipeDigests(schema); err == nil {
 		t.Fatal("SnapshotRecipeDigests accepted a malformed digest")
-	}
-}
-
-func TestMergePreservesRecipeDigestForV2(t *testing.T) {
-	digest := "sha256:" + strings.Repeat("a", 64)
-	schema := recipeDigestSchema(digest)
-	existing := frozenV2TestLock(t, schema, "tool")
-	if err := existing.SetRecipeDigests(map[string]string{"tool": digest}); err != nil {
-		t.Fatal(err)
-	}
-	fresh := &Lock{Version: 1, Tools: map[string]ToolPin{}}
-
-	merged := Merge(existing, fresh)
-	if merged.Version != CurrentVersion {
-		t.Fatalf("merged version = %d, want %d", merged.Version, CurrentVersion)
-	}
-	if merged.RecipeDigest["tool"] != digest {
-		t.Fatalf("merged recipe digest = %q, want %q", merged.RecipeDigest["tool"], digest)
 	}
 }

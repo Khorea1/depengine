@@ -5,178 +5,17 @@ package lock
 // anything here.
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
-	"unicode"
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/containerref"
-	"github.com/Khorea1/depengine/internal/containerregistry"
 	"github.com/Khorea1/depengine/internal/ecosystem"
-	"github.com/Khorea1/depengine/internal/exec"
-	"github.com/Khorea1/depengine/internal/ghrelease"
-	gitadapter "github.com/Khorea1/depengine/internal/git"
-	"github.com/Khorea1/depengine/internal/localartifact"
 	"github.com/Khorea1/depengine/internal/log"
-	"github.com/Khorea1/depengine/internal/plan"
-	"github.com/Khorea1/depengine/internal/run"
-	"github.com/Khorea1/depengine/internal/secret"
 )
-
-var (
-	resolveLatestReleaseTag   = ghrelease.ResolveLatestReleaseTag
-	resolveContainerTagDigest = containerregistry.ResolveTagDigest
-)
-
-// ResolveLegacyV1 resolves every selector class supported by legacy lock v1 and
-// returns their immutable pins plus method/source identity hashes. Empty lock
-// (no tools needing resolution) is still valid.
-// This compatibility resolver is for lock envelope v1 only. New v2 code must
-// resolve through internal/exec AdapterV2.ResolvePlan.
-//
-// Compatibility-only: do not extend lock v1 with new selector classes.
-func ResolveLegacyV1(ctx context.Context, s *config.Schema, rn run.Runner) (*Lock, error) {
-	methodsHash, sourceHash, err := SnapshotIntentMetadata(s)
-	if err != nil {
-		return nil, err
-	}
-	l := &Lock{
-		Version:              1,
-		Tools:                make(map[string]ToolPin),
-		MethodsHash:          methodsHash,
-		SourceHash:           sourceHash,
-		clearGitRevision:     make(map[string]struct{}),
-		clearContainerDigest: make(map[string]struct{}),
-		clearPackageVersion:  make(map[string]struct{}),
-	}
-
-	for name, tool := range s.Tools {
-		kindCount := make(map[string]int)
-		for _, method := range tool.Methods {
-			idx := kindCount[method.Kind]
-			kindCount[method.Kind] = idx + 1
-			key := toolKey(name, method.Kind, idx)
-			pin := ToolPin{}
-
-			// Resolve {latest} in URL fields (git and http methods only).
-			// Pin the bare version tag, not a fully-baked URL — see the
-			// ToolPin.Latest doc comment for why.
-			if urlRaw, ok := method.Config["url"].(string); ok && strings.Contains(urlRaw, "{latest}") {
-				tag, err := ghrelease.ResolveLatestTag(ctx, urlRaw, rn)
-				if err != nil {
-					return nil, fmt.Errorf("lock: resolve %s/%s: %w", name, method.Kind, err)
-				}
-				pin.Latest = tag
-			}
-			if usesGitHubReleasePin(method) && githubUsesLatest(method.Config) {
-				repo, _ := method.Config["repo"].(string)
-				tag, err := resolveLatestReleaseTag(ctx, repo, rn)
-				if err != nil {
-					return nil, fmt.Errorf("lock: resolve %s/%s release: %w", name, method.Kind, err)
-				}
-				pin.Latest = tag
-			}
-
-			// Capture concrete checksum (prefer adapter-resolved hash over manual pin).
-			if method.ResolvedChecksum != "" {
-				pin.Checksum = method.ResolvedChecksum
-			} else if checksum, ok := method.Config["checksum"].(string); ok && checksum != "" && !strings.HasSuffix(checksum, ":auto") {
-				pin.Checksum = checksum
-			}
-
-			// Local artifacts are content-addressed during lock resolution even when
-			// the schema omitted an explicit checksum. The absolute project root is
-			// execution-local and never enters the lock; only the resulting digest
-			// is persisted.
-			if localPath, ok := method.Config["local_path"].(string); ok && localPath != "" {
-				expected, _ := method.Config["checksum"].(string)
-				resolved, err := localartifact.Resolve(method.ProjectRoot, localPath, expected)
-				if err != nil {
-					return nil, fmt.Errorf("lock: resolve %s/local artifact: %w", name, err)
-				}
-				pin.Checksum = resolved.Artifact.Checksum
-			}
-
-			if selector, mutable := gitMutableSelector(method); mutable {
-				pin.Selector = selector
-				if method.LockedRevision != "" {
-					pin.Revision = method.LockedRevision
-				} else {
-					resolveCtx, err := gitLockResolutionContext(ctx, method)
-					if err != nil {
-						return nil, fmt.Errorf("lock: resolve %s/%s credential: %w", name, method.Kind, err)
-					}
-					revision, err := resolveMutableGitRevision(resolveCtx, rn, tool, method)
-					if err != nil {
-						return nil, fmt.Errorf("lock: resolve %s/%s selector: %w", name, method.Kind, err)
-					}
-					pin.Revision = revision
-				}
-			} else if method.Kind == "git" || method.Kind == "cargo" {
-				l.clearGitRevision[key] = struct{}{}
-			}
-
-			if tag, mutable := containerMutableTag(method); mutable {
-				pin.ContainerTag = tag
-				if method.LockedDigest != "" {
-					pin.ContainerDigest = strings.ToLower(method.LockedDigest)
-				} else {
-					credentials, err := containerLockCredentials(ctx, method)
-					if err != nil {
-						return nil, fmt.Errorf("lock: resolve %s/container credential: %w", name, err)
-					}
-					source, _ := method.Config["source"].(string)
-					digest, err := resolveContainerTagDigest(ctx, source, tag, credentials)
-					if err != nil {
-						return nil, fmt.Errorf("lock: resolve %s/container tag: %w", name, err)
-					}
-					pin.ContainerDigest = digest
-				}
-			} else if method.Kind == "container" {
-				l.clearContainerDigest[key] = struct{}{}
-			}
-
-			if selector, mutable := packageMutableSelector(name, method); mutable && tool.Version == "" {
-				pin.PackageSelector = selector
-				if method.LockedVersion != "" {
-					pin.PackageVersion = method.LockedVersion
-				} else {
-					pkg, _ := method.Config["pkg"].(string)
-					if pkg == "" {
-						pkg = name
-					}
-					registry, _ := method.Config["registry"].(string)
-					var version string
-					var err error
-					switch method.Kind {
-					case "pnpm":
-						version, err = ecosystem.ResolveLatestPNPMVersion(ctx, rn, pkg)
-					case "yarn":
-						version, err = ecosystem.ResolveLatestYarnVersion(ctx, rn, pkg)
-					default:
-						version, err = ecosystem.ResolveLatestNPMVersion(ctx, rn, pkg, registry)
-					}
-					if err != nil {
-						return nil, fmt.Errorf("lock: resolve %s/%s latest: %w", name, method.Kind, err)
-					}
-					pin.PackageVersion = version
-				}
-			} else if method.Kind == "npm" || method.Kind == "pnpm" || method.Kind == "yarn" {
-				l.clearPackageVersion[key] = struct{}{}
-			}
-
-			if !toolPinEmpty(pin) {
-				l.Tools[key] = pin
-			}
-		}
-	}
-
-	return l, nil
-}
 
 func validateFrozenV1(s *config.Schema, l *Lock) error {
 	names := make([]string, 0, len(s.Tools))
@@ -231,7 +70,7 @@ func validateFrozenV1(s *config.Schema, l *Lock) error {
 			if requiresChecksumPin(method) && pin.Checksum == "" {
 				checksum, _ := method.Config["checksum"].(string)
 				if strings.HasSuffix(checksum, ":auto") {
-					return fmt.Errorf("lock: frozen lock needs update: missing resolved checksum pin for %q (materialize the auto checksum with a non-frozen install first)", key)
+					return fmt.Errorf("lock: frozen lock needs update: missing resolved checksum pin for %q (declare a trusted concrete checksum and run depengine update to migrate to v2)", key)
 				}
 				return fmt.Errorf("lock: frozen lock needs update: missing resolved checksum pin for %q", key)
 			}
@@ -442,22 +281,6 @@ func MatchesPackagePin(toolName string, method *config.MethodCandidate, pin Tool
 	return ok && pin.PackageVersion != "" && pin.PackageSelector == selector
 }
 
-func containerLockCredentials(ctx context.Context, method *config.MethodCandidate) (*containerregistry.Credentials, error) {
-	if method == nil || method.SecretRef == nil {
-		return nil, nil
-	}
-	username, _ := method.Config["auth_username"].(string)
-	if username == "" || username != strings.TrimSpace(username) || strings.ContainsRune(username, ':') || strings.IndexFunc(username, unicode.IsControl) >= 0 {
-		return nil, fmt.Errorf("container secret_ref requires a valid auth_username without colons or control characters")
-	}
-	ref := plan.SecretReference{Provider: method.SecretRef.Provider, Name: method.SecretRef.Name}
-	credential, err := (secret.EnvResolver{}).Resolve(ctx, ref)
-	if err != nil || credential == "" {
-		return nil, fmt.Errorf("declared registry credential is unavailable")
-	}
-	return &containerregistry.Credentials{Username: username, Secret: credential}, nil
-}
-
 func gitMutableSelector(method *config.MethodCandidate) (string, bool) {
 	if method == nil || (method.Kind != "git" && method.Kind != "cargo") {
 		return "", false
@@ -475,47 +298,6 @@ func gitMutableSelector(method *config.MethodCandidate) (string, bool) {
 		return "tag:" + tag, true
 	}
 	return "", false
-}
-
-func resolveMutableGitRevision(ctx context.Context, rn run.Runner, tool *config.Tool, method *config.MethodCandidate) (string, error) {
-	if method.Kind == "git" {
-		return gitadapter.ResolveMutableRevision(ctx, rn, tool, method)
-	}
-	if method.Kind != "cargo" {
-		return "", fmt.Errorf("method %q is not Git-backed", method.Kind)
-	}
-	source, _ := method.Config["git"].(string)
-	if source == "" {
-		return "", fmt.Errorf("cargo git source is required")
-	}
-	gitMethod := &config.MethodCandidate{
-		Kind:           "git",
-		LockedRevision: method.LockedRevision,
-		SecretRef:      method.SecretRef,
-		Config:         map[string]any{"url": source},
-	}
-	if branch, _ := method.Config["branch"].(string); branch != "" {
-		gitMethod.Config["branch"] = branch
-	}
-	if tag, _ := method.Config["tag"].(string); tag != "" {
-		gitMethod.Config["tag"] = tag
-	}
-	return gitadapter.ResolveMutableRevision(ctx, rn, tool, gitMethod)
-}
-
-func gitLockResolutionContext(ctx context.Context, method *config.MethodCandidate) (context.Context, error) {
-	if method == nil || method.SecretRef == nil {
-		return ctx, nil
-	}
-	ref := plan.SecretReference{Provider: method.SecretRef.Provider, Name: method.SecretRef.Name}
-	credential, err := (secret.EnvResolver{}).Resolve(ctx, ref)
-	if err != nil || credential == "" {
-		return nil, fmt.Errorf("declared git credential is unavailable")
-	}
-	if ref.Provider == "env" && ref.Name != "" {
-		ctx = run.WithOmittedEnv(ctx, ref.Name)
-	}
-	return exec.WithGitCredential(ctx, credential), nil
 }
 
 func githubUsesLatest(cfg map[string]any) bool {
@@ -596,8 +378,4 @@ func validateGitPin(pin ToolPin) error {
 		return fmt.Errorf("git revision must be hexadecimal")
 	}
 	return nil
-}
-
-func toolPinEmpty(pin ToolPin) bool {
-	return pin.Latest == "" && pin.Checksum == "" && pin.Revision == "" && pin.Selector == "" && pin.ContainerTag == "" && pin.ContainerDigest == "" && pin.PackageVersion == "" && pin.PackageSelector == ""
 }

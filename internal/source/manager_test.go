@@ -23,6 +23,52 @@ func (r *scriptedRunner) Run(_ context.Context, name string, args ...string) run
 	return result
 }
 
+func TestManagerProbesDnfCoprWithCurrentPluginSyntax(t *testing.T) {
+	runner := &scriptedRunner{outputs: []run.Result{{Stdout: []byte("copr.fedorainfracloud.org/vendor/tools\n")}}}
+	present, err := NewManager(runner, false).present(context.Background(), config.Source{Kind: "dnf-copr", Name: "vendor/tools"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !present {
+		t.Fatal("enabled copr repository was not detected")
+	}
+	if len(runner.calls) != 1 {
+		t.Fatalf("calls = %v", runner.calls)
+	}
+	if got := strings.Join(append([]string{runner.calls[0].Name}, runner.calls[0].Args...), " "); got != "dnf copr list" {
+		t.Fatalf("probe = %q, want dnf copr list without the dnf4-only --enabled flag", got)
+	}
+}
+
+func TestManagerDnfCoprPresenceRequiresEnabledRepository(t *testing.T) {
+	cases := []struct {
+		name   string
+		output string
+		want   bool
+	}{
+		{"dnf5 enabled", "copr.fedorainfracloud.org/vendor/tools\n", true},
+		{"dnf5 disabled", "copr.fedorainfracloud.org/vendor/tools (disabled)\n", false},
+		{"dnf4 old format", "copr.fedorainfracloud.org/vendor/tools *\n", true},
+		{"dnf4 old format disabled", "copr.fedorainfracloud.org/vendor/tools (disabled) *\n", false},
+		{"enabled among disabled", "copr.fedorainfracloud.org/vendor/tools (disabled)\ncopr.fedorainfracloud.org/vendor/tools\n", true},
+		{"longer project name", "copr.fedorainfracloud.org/vendor/tools-extra\n", false},
+		{"different owner", "copr.fedorainfracloud.org/other/tools\n", false},
+		{"no repositories", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &scriptedRunner{outputs: []run.Result{{Stdout: []byte(tc.output)}}}
+			present, err := NewManager(runner, false).present(context.Background(), config.Source{Kind: "dnf-copr", Name: "vendor/tools"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if present != tc.want {
+				t.Fatalf("present = %v, want %v for %q", present, tc.want, tc.output)
+			}
+		})
+	}
+}
+
 func TestManagerAddsPPAAndUpdatesOnce(t *testing.T) {
 	run.OverrideElevation("sudo")
 	t.Cleanup(func() { run.OverrideElevation("") })

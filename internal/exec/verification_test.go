@@ -102,6 +102,9 @@ func TestVerifyResolvedCandidateKeepsDeclaredVerificationDimensions(t *testing.T
 	if verification.State != plan.StateUnknown || len(verification.Unverifiable) != 1 || verification.Unverifiable[0] != plan.FieldSource {
 		t.Fatalf("verification = %+v, want unverifiable declared source identity", verification)
 	}
+	if detail := verificationDetail(verification); !strings.Contains(detail, "unverifiable: source") {
+		t.Fatalf("unknown verification detail = %q", detail)
+	}
 }
 
 func TestResolveAndVerifyCandidateAtVersionProjectsDesiredIdentity(t *testing.T) {

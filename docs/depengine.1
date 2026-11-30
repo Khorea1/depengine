@@ -81,12 +81,13 @@ Examples:
 .fi
 .TP
 .B "depengine catalog new <name> [flags]"
-Scaffold a declarative recipe for mise's Aqua backend. Without \-\-output, print TOML for review. \-\-latest queries the version through mise and pins it in the recipe; never installs tools or changes global mise configuration.
+Scaffold a declarative recipe from operator\-supplied method:package identifiers or an Aqua entry. Without \-\-output, print TOML for review. \-\-latest is Aqua\-only. Never install tools or verify package availability.
 .PP
 Examples:
 .nf
   depengine catalog new ripgrep \-\-from aqua:BurntSushi/ripgrep \-\-version 14.1.1
   depengine catalog new ripgrep \-\-from aqua:BurntSushi/ripgrep \-\-latest \-\-output recipes/ripgrep.toml
+  depengine catalog new fd \-\-from pacman:fd \-\-from apt:fd\-find \-\-from cargo:fd\-find
 .fi
 .TP
 .B "depengine check <tool> [flags]"
@@ -145,7 +146,7 @@ Examples:
 .fi
 .TP
 .B "depengine forget <tool> [flags]"
-Drop the tool's tracking and acknowledge unresolved install attempts after manual inspection; the system is untouched. For an untracked name, releases dangling shared\-resource claims and drops a zero\-reference prerequisite ownership record; refuses while tracked tools still require the prerequisite.
+Drop the tool's tracking and acknowledge unresolved install attempts after ensuring the previous installer and its child processes have stopped and inspecting their effects; the system is untouched. For an untracked name, releases dangling shared\-resource claims and drops a zero\-reference prerequisite ownership record; refuses while tracked tools still require the prerequisite. While a preparation or replacement journal is pending, tracking changes are refused; if the name has an unresolved ordinary install attempt, only that attempt is acknowledged, preserving tracking and ownership for recovery.
 .PP
 Examples:
 .nf
@@ -213,7 +214,7 @@ Examples:
 .fi
 .TP
 .B "depengine remove [tool...] [flags]"
-Observes the tracked target before removal. Proven\-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually. When another tracked tool declares the same method kind and package, removal is refused so a possibly shared package is preserved. With \-\-all, refused tools do not abort the run: unrelated tools are still removed, the refused records stay intact, and the command exits non\-zero. With \-\-schema, \-\-all only releases records that schema created; records from other projects and legacy records without a recorded owner are preserved and reported. An explicit single\-tool removal under a schema refuses a record owned by a different schema unless that schema declares the tool, and legacy records without an owner keep their previous behavior.
+Observes the tracked target before removal. Proven\-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually. When another tracked tool declares the same method kind and package, removal is refused so a possibly shared package is preserved. With \-\-all, refused tools do not abort the run: unrelated tools are still removed, the refused records stay intact, and the command exits non\-zero. With \-\-schema, \-\-all only releases records that schema created; records from other projects and legacy records without a recorded owner are preserved and reported. An explicit single\-tool removal under a schema refuses a record owned by a different schema unless that schema declares the tool, and legacy records without an owner keep their previous behavior. Refuses all removals while an install attempt or preparation or replacement journal is unresolved in this state root. \-\-force does not bypass the guard; \-\-dry\-run remains available.
 Aliases: rm, uninstall.
 .PP
 Examples:
@@ -269,7 +270,7 @@ Examples:
 .fi
 .TP
 .B "depengine undo [flags]"
-Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail.
+Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail. Refuses mutations while an install attempt or preparation or replacement journal is unresolved in this state root; \-\-list remains available.
 Aliases: rollback.
 .PP
 Examples:
@@ -286,8 +287,8 @@ Examples:
 .nf
   depengine update                    # resolve mutable references; write depengine.lock
   depengine update \-\-dry\-run \-v       # show the pins without writing
-  depengine update \-\-profile desktop  # re\-resolve only tagged tools; keep other pins
-  depengine update \-\-prune             # remove metadata for deleted tools
+  depengine update \-\-profile desktop  # refresh tagged tools (requires a v2 lock)
+  depengine update \-\-prune             # report metadata removed for deleted tools
 .fi
 .TP
 .B "depengine upgrade [flags]"
@@ -363,6 +364,12 @@ path to schema.toml (default: the path recorded in state) Scope: local. Default:
 .TP
 .B "\-\-strict"
 treat warnings as errors Scope: local. Default: false.
+.TP
+.B "\-\-with\-optional <string>"
+enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .
+.TP
+.B "\-\-without\-optional"
+disable all optional requirements, overriding the manifest Scope: local. Default: false.
 .SS "depengine bundle flags"
 .TP
 .B "\-h, \-\-help"
@@ -437,20 +444,23 @@ shorthand for \-\-format=json Scope: local. Default: false.
 disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
 .SS "depengine catalog new flags"
 .TP
-.B "\-\-from <string>"
-Aqua registry package: aqua:owner/repo Scope: local. Default: .
+.B "\-\-description <string>"
+literal tool description Scope: local. Default: .
+.TP
+.B "\-\-from <stringArray>"
+method:package (repeatable), or aqua:owner/repo[/tool] Scope: local. Default: [].
 .TP
 .B "\-h, \-\-help"
 help for new Scope: local. Default: false.
 .TP
 .B "\-\-latest"
-query mise latest and record the resulting concrete version Scope: local. Default: false.
+query mise latest and record the resulting concrete Aqua version Scope: local. Default: false.
 .TP
 .B "\-\-output <string>"
 new <name>.toml path; never overwrite an existing file Scope: local. Default: .
 .TP
 .B "\-\-version <string>"
-exact publisher version to record in the recipe Scope: local. Default: .
+exact Aqua publisher version to record in the recipe Scope: local. Default: .
 .SS "depengine check flags"
 .TP
 .B "\-\-catalog <stringArray>"
@@ -479,6 +489,12 @@ disable personal manifest (default: auto\-detect) Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
 path to schema.toml Scope: local. Default: schema.toml.
+.TP
+.B "\-\-with\-optional <string>"
+enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .
+.TP
+.B "\-\-without\-optional"
+disable all optional requirements, overriding the manifest Scope: local. Default: false.
 .SS "depengine completion flags"
 .TP
 .B "\-h, \-\-help"
@@ -552,6 +568,12 @@ ignore the personal manifest Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
 schema path to inspect Scope: local. Default: schema.toml.
+.TP
+.B "\-\-with\-optional <string>"
+enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .
+.TP
+.B "\-\-without\-optional"
+disable all optional requirements, overriding the manifest Scope: local. Default: false.
 .SS "depengine explain flags"
 .TP
 .B "\-\-format <string>"
@@ -618,6 +640,12 @@ graph projection: declared, effective, resolved Scope: local. Default: declared.
 .TP
 .B "\-\-width <int>"
 terminal width for \-\-format graph (0 = detect terminal width) Scope: local. Default: 0.
+.TP
+.B "\-\-with\-optional <string>"
+enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .
+.TP
+.B "\-\-without\-optional"
+disable all optional requirements, overriding the manifest Scope: local. Default: false.
 .SS "depengine help flags"
 .TP
 .B "\-h, \-\-help"
@@ -702,7 +730,7 @@ max concurrent installations (default 1 = sequential) Scope: local. Default: 1.
 shorthand for \-\-format=json Scope: local. Default: false.
 .TP
 .B "\-\-lock <string>"
-lockfile to read and update (default: derived from schema path) Scope: local. Default: .
+lockfile to read (default: derived from schema path) Scope: local. Default: .
 .TP
 .B "\-\-log\-level <string>"
 log level: debug, info, warn, error Scope: local. Default: .
@@ -736,6 +764,12 @@ sort output by: name, status, method Scope: local. Default: .
 .TP
 .B "\-\-verbose"
 deprecated compatibility flag; detailed output is already the default Scope: local. Default: false.
+.TP
+.B "\-\-with\-optional <string>"
+enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .
+.TP
+.B "\-\-without\-optional"
+disable all optional requirements, overriding the manifest Scope: local. Default: false.
 .SS "depengine journal flags"
 .TP
 .B "\-\-command <string>"
@@ -868,6 +902,12 @@ suppress layer and manifest header lines Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
 override schema path Scope: local. Default: .
+.TP
+.B "\-\-with\-optional <string>"
+enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .
+.TP
+.B "\-\-without\-optional"
+disable all optional requirements, overriding the manifest Scope: local. Default: false.
 .SS "depengine tutorial flags"
 .TP
 .B "\-\-format <string>"
@@ -930,10 +970,10 @@ disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
 disable personal manifest (default: auto\-detect) Scope: local. Default: false.
 .TP
 .B "\-\-profile <string>"
-only re\-resolve tools with any matching tag (comma\-separated list); other pins from a readable lock are preserved Scope: local. Default: .
+re\-resolve tools with matching tags (comma\-separated list); requires a v2 lock Scope: local. Default: .
 .TP
 .B "\-\-prune"
-remove obsolete lock metadata for tools absent from the full effective schema Scope: local. Default: false.
+report obsolete lock metadata removed for tools absent from the full effective schema Scope: local. Default: false.
 .TP
 .B "\-\-quiet"
 suppress progress and the Next hint Scope: local. Default: false.
@@ -943,6 +983,12 @@ path to schema.toml Scope: local. Default: schema.toml.
 .TP
 .B "\-v, \-\-verbose"
 include the resolved lock projection in the output Scope: local. Default: false.
+.TP
+.B "\-\-with\-optional <string>"
+enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .
+.TP
+.B "\-\-without\-optional"
+disable all optional requirements, overriding the manifest Scope: local. Default: false.
 .SS "depengine upgrade flags"
 .TP
 .B "\-\-allow\-arbitrary\-code"
@@ -989,6 +1035,12 @@ path to schema.toml Scope: local. Default: schema.toml.
 .TP
 .B "\-\-skip <string>"
 skip specific tools (comma\-separated) Scope: local. Default: .
+.TP
+.B "\-\-with\-optional <string>"
+enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .
+.TP
+.B "\-\-without\-optional"
+disable all optional requirements, overriding the manifest Scope: local. Default: false.
 .SS "depengine validate flags"
 .TP
 .B "\-\-catalog <stringArray>"
@@ -1020,6 +1072,12 @@ path to schema.toml Scope: local. Default: schema.toml.
 .TP
 .B "\-\-strict"
 treat warnings as errors Scope: local. Default: false.
+.TP
+.B "\-\-with\-optional <string>"
+enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .
+.TP
+.B "\-\-without\-optional"
+disable all optional requirements, overriding the manifest Scope: local. Default: false.
 .SS "depengine version flags"
 .TP
 .B "\-h, \-\-help"
@@ -1055,6 +1113,12 @@ disable personal manifest (default: auto\-detect) Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
 path to schema.toml Scope: local. Default: schema.toml.
+.TP
+.B "\-\-with\-optional <string>"
+enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .
+.TP
+.B "\-\-without\-optional"
+disable all optional requirements, overriding the manifest Scope: local. Default: false.
 .\" END GENERATED CLI REFERENCE
 .SS "schema-level method control"
 .TP

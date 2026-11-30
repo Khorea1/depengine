@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -281,5 +282,46 @@ func TestAsdfAdapterV2RejectsOperations(t *testing.T) {
 	err := NewAsdfAdapter().InstallResolved(context.Background(), &run.FakeRunner{}, &config.Tool{Name: "node"}, nil, &intent)
 	if err == nil || err.Error() != "asdf: resolved operations are unsupported" {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+// A plain asdf runtime cannot execute a mise-specific candidate, even though
+// the adapter itself is available. Resolution must reject it before effects.
+func TestAsdfAdapterResolveRequiresMiseForBackend(t *testing.T) {
+	for _, tc := range []struct {
+		name, pkg, backend string
+		wantError          bool
+	}{
+		{"plain plugin", "nodejs", "", false},
+		{"explicit Aqua", "owner/demo", "aqua", true},
+		{"explicit Go", "owner/demo", "go", true},
+		{"qualified package", "aqua:owner/demo", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tool, mc := asdfTool("demo", tc.pkg)
+			if tc.backend != "" {
+				mc.Config["backend"] = tc.backend
+			}
+			intent := plan.New(tool.Name, mc.Kind, true)
+			intent.Identity.Package = tc.pkg
+			runner := &run.FakeRunner{LookPaths: map[string]bool{"asdf": true, "mise": false}}
+			a := NewAsdfAdapter()
+			if !a.Available(context.Background(), runner) {
+				t.Fatal("expected asdf adapter to be available")
+			}
+			resolved, err := a.ResolvePlan(context.Background(), runner, tool, mc, &intent)
+			if tc.wantError {
+				if err == nil || resolved != nil || !strings.Contains(err.Error(), "mise is required") {
+					t.Fatalf("ResolvePlan = %+v, %v; expected missing mise error", resolved, err)
+				}
+			} else if err != nil || resolved == nil {
+				t.Fatalf("plain plugin resolution = %+v, %v", resolved, err)
+			}
+			for _, call := range runner.Calls {
+				if call.Name != "which" {
+					t.Fatalf("resolution executed a subprocess: %+v", call)
+				}
+			}
+		})
 	}
 }

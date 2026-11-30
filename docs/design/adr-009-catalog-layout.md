@@ -248,11 +248,12 @@ the layout; logs carry paths and digests, not recipe bodies.
 ### 10. Impact
 
 - `install`: resolves the catalog for schema-declared names and the transitive
-  closure; merges catalog, manifest, schema; a catalog-sourced tool in a v1 lock
-  fails closed; v2 records the recipe digest.
+  closure; merges catalog, manifest, schema; both lock versions record recipe
+  digests (ADR-008 amendment 2026-11-29); missing or changed identity in an
+  existing lock fails closed.
 - `update`: same resolution; a whole-schema update re-resolves and records
   digests; a catalog recipe change with an unchanged `MethodsHash` is caught by
-  the digest (`dep-ixd.6`); `--profile` keeps existing v1/v2 behavior.
+  the digest (`dep-ixd.6`); `--profile` requires an existing readable v2 lock.
 - `validate`: uses the same resolver with no host facts; reports missing or
   invalid catalog recipes; a schema parsed with and without facts yields the
   same candidate sequence.
@@ -313,7 +314,7 @@ Tests for `dep-ixd.3`:
 - CLI: `--catalog`, `DEPENGINE_CATALOG`, `--no-catalog`, mutual exclusion, on
   all eight commands;
 - `why --fields` provenance and no-scan;
-- lock: v1 plus catalog fails closed; v2 digest mismatch fails;
+- lock: missing or changed recipe digest fails closed in v1 and v2;
 - no-catalog golden outputs unchanged for `install`, `update`, `validate`,
   `graph` and `why`.
 

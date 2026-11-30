@@ -365,8 +365,8 @@ func exampleForField(field string) string {
 		return `tags = ["cli"]`
 	case "when":
 		return `when = { os = ["linux"] }`
-	case "requires":
-		return `requires = ["dependency"]`
+	case "requires", "optional_requires", "optional_dependencies":
+		return field + ` = ["dependency"]`
 	case "pre_install", "post_install":
 		return field + ` = { run = ["echo", "ready"] }`
 	case "method_prefer":
@@ -408,22 +408,24 @@ func docAnchorFor(path, message string) string {
 }
 
 var schemaDocAnchors = map[string]string{
-	"schema_version":  "minimal-project-schema-complete",
-	"recipe_version":  "complete-copy-paste-documents",
-	"tools":           "naming-a-tool",
-	"packages":        "personal-manifest-admitting-new-tools",
-	"defaults":        "per-tool-method-control",
-	"manifest":        "personal-manifest-admitting-new-tools",
-	"simple":          "simple-tool-name--package-everywhere",
-	"when":            "platform-conditions-when-multi-dimension-gating",
-	"pre_install":     "hooks--dependencies",
-	"post_install":    "hooks--dependencies",
-	"requires":        "tool-to-tool-dependency",
-	"requires_when":   "tool-to-tool-dependency",
-	"tags":            "per-tool-method-control",
-	"method_prefer":   "per-tool-method-control",
-	"method_only":     "per-tool-method-control",
-	"method_order":    "per-tool-method-control",
-	"sources":         "custom-sources",
-	"allow_new_tools": "personal-manifest-admitting-new-tools",
+	"schema_version":        "minimal-project-schema-complete",
+	"recipe_version":        "complete-copy-paste-documents",
+	"tools":                 "naming-a-tool",
+	"packages":              "personal-manifest-admitting-new-tools",
+	"defaults":              "per-tool-method-control",
+	"manifest":              "personal-manifest-admitting-new-tools",
+	"simple":                "simple-tool-name--package-everywhere",
+	"when":                  "platform-conditions-when-multi-dimension-gating",
+	"pre_install":           "hooks--dependencies",
+	"post_install":          "hooks--dependencies",
+	"requires":              "tool-to-tool-dependency",
+	"requires_when":         "tool-to-tool-dependency",
+	"optional_requires":     "optional-dependencies",
+	"optional_dependencies": "optional-dependencies",
+	"tags":                  "per-tool-method-control",
+	"method_prefer":         "per-tool-method-control",
+	"method_only":           "per-tool-method-control",
+	"method_order":          "per-tool-method-control",
+	"sources":               "custom-sources",
+	"allow_new_tools":       "personal-manifest-admitting-new-tools",
 }

@@ -1,5 +1,42 @@
 # Roadmap
 
+**Recovery diagnostics (2026-11-29):** `audit` reports all persisted ordinary,
+replacement and preparation recovery boundaries as errors, including tools
+outside the requested schema. `why` defers candidate selection and reports the
+ordered recovery boundaries without probing candidates. Guidance preserves WAL
+evidence and points to the first boundary before new installation work. This
+is a diagnostic improvement, not new recovery or cross-state guarantees.
+
+**Recovery fence for destructive commands (2026-11-29):** `remove` and
+`undo` now refuse to mutate the current state root while any ordinary install
+attempt is unresolved, including a different logical tool. The same recovery
+diagnostic as `install` is used; `remove --dry-run` and `undo --list` remain
+available. Real npm failure and SIGKILL probes passed 22 and 28 checks,
+respectively, with an independent HTTP installation preserved until explicit
+recovery. No cross-state fence, new format or expanded support claim. See
+[decision 050](research/2026-11-29-product-scope-050.md).
+
+**Abrupt CLI termination (2026-11-29):** Real npm recovery passes 22 checks
+with SIGKILL of depengine while a postinstall is still active. Retry refuses
+both while the orphaned installer runs and after npm reports the package
+present. Recovery requires quiescence, manual inspection/repair and `forget`;
+CLI diagnostics now say so. This is not automatic orphan detection or a proof
+of global serialization. See [decision 050](research/2026-11-29-product-scope-050.md).
+
+**Policy lifecycle evidence (2026-11-29):** A real npm 10.9.2 loopback
+registry probe on Debian 13 passes 16 checks: a failed postinstall leaves an
+unresolved attempt without a lock, retry refuses without fallback, explicit
+repair/forget permits success, and update/frozen replay/removal preserve the
+v2 lock. Incoming Mint logs also establish the one-platform kubectl pilot and
+real HTTP fallback. No recipe migration or expanded support claim; see
+[decision 050](research/2026-11-29-product-scope-050.md).
+
+**Scope decision 050 (2026-11-29):** Reduce and recompose incrementally;
+retain the policy and conservative safety core, prefer existing external
+managers, freeze catalog/adapter growth and defer the universal claim ledger.
+Both v1 CLI writers are retired: `update` alone writes project locks. Gate D remains unmet;
+see [decision 050](research/2026-11-29-product-scope-050.md).
+
 **Declared package-database families, delivery 049 (2026-11-28):** The
 cross-state registry compared the declared method kind, so a package recorded
 as `aur` was invisible to a `native` pacman operation on the same host and the
@@ -477,15 +514,14 @@ Work on the current execution model comes before adding more installer types.
 - [x] Close mutable-selector locking with the universal v2 projection.
   `depengine update` now persists the immutable projection of the selected
   `ResolvedInstallPlan`; install and upgrade materialize and verify that pinned
-  plan before observation or mutation. Generation is all-or-nothing: managers
-  that do not expose a concrete version, revision, digest, checksummed artifact,
-  or required source revision return `LockUnavailable` and no partial v2 lock is
-  written. Persisted v2 projections are checked for exact coverage of every
+  plan before observation or mutation. Generation is all-or-nothing: methods
+  promising immutable identity but unable to resolve it return `LockUnavailable`
+  and no partial v2 lock is written. Methods with a delegated contract record
+  intent without promising a version pin. Persisted v2 projections are checked for exact coverage of every
   non-virtual tool in the current whole-schema install closure, including after
   profiled updates. Legacy v1 remains readable; a whole-schema update migrates
-  it only when every tool has a stable resolved identity. Native package names
-  alone do not satisfy that requirement, so such an update can fail without
-  writing a partial v2 lock.
+  it when every applicable tool has an immutable or delegated identity. Native
+  package names can be delegated without claiming a version pin.
   Exact package pins still do not lock transitive dependency graphs. See
   [`design/adr-001-universal-lock-projection.md`](design/adr-001-universal-lock-projection.md)
   and [`support-boundary.md`](support-boundary.md).
@@ -554,13 +590,10 @@ Work on the current execution model comes before adding more installer types.
   package or the underlying managed artifact. A dedicated `script` method is
   not planned until it can declare an interpreter, a pinned script checksum,
   owned paths, and observe/remove semantics.
-- [ ] Native package version pinning for v2 locks. Whole-schema `update` now
-  keeps or refreshes the legacy v1 lock when native methods are the only
-  unpinnable tools, so native-heavy schemas are no longer blocked from
-  updating. Migrating them to v2 still requires a manager-specific resolver
-  that exposes a concrete version, revision, or digest and whose install path
-  can replay it; rolling managers that cannot replay an older package version
-  may remain v1 indefinitely. This is tracked future capability, not a blocker.
+- [ ] Native package version pinning for v2 locks (deferred under the scope
+  reduction). Native-heavy schemas already use v2 delegated entries without
+  claiming immutable versions. Manager-specific pinning is not a retirement
+  prerequisite and must not expand the frozen support surface.
 - [x] Add typed macOS PKG/DMG and Windows EXE/MSIX/AppX installers.
 - [ ] Finish lifecycle/version/source behavior for Chocolatey, Homebrew, Cargo,
   Go, Python/Node/Ruby/PHP, Conda, version managers, Snap, Flatpak, Git,
@@ -632,15 +665,20 @@ Work on the current execution model comes before adding more installer types.
 
 ## Engineering cleanup
 
-- [ ] Retire legacy lock v1 writing/preservation once a profiled update can
-  either produce a complete v2 projection or fail and require whole-schema
-  `depengine update`, and once native-only schemas have an explicit disposition
-  (native version pinning or a documented permanent-v1 boundary); do not extend
-  v1 selector coverage. A successful format-v1 freeze review alone does not
-  retire the v1 reader/application path. Keep it until the compatibility policy
-  explicitly drops v1 inputs for a designated incompatible release and its
-  documented deprecation window has ended. See `docs/compatibility.md` and
-  `docs/support-boundary.md` for the gates.
+- [x] Retire the `update` lock v1 writer. Profiled updates require a readable v2
+  projection and otherwise fail without changing the lock; native-only schemas
+  use delegated v2 entries. Do not extend v1 selector coverage.
+- [x] Retire the install v1 writer. Keep lazy policy execution and local
+  pre-effect recovery fences; shared immutable pins require explicit `update`.
+  Non-frozen installs without v2 refuse implicit replacement. No partial v2
+  projection is published.
+- [x] Remove unused legacy resolver/merge helpers and transient merge policy.
+  Preserve legacy replay and validation tests with explicit old-lock fixtures.
+- [ ] Validate the changed policy install lifecycle on real disposable hosts.
+- [ ] Retire the v1 reader/application path only after designating an
+  incompatible release and completing a documented deprecation window. A
+  successful format-v1 freeze review alone is not sufficient. See
+  `docs/compatibility.md` and `docs/support-boundary.md`.
 
 - [x] Evolve `depengine graph` around a typed graph IR before adding a terminal
   diagram renderer. Preserve declared/effective/resolved projections and keep

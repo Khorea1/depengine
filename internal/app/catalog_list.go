@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"text/tabwriter"
 
+	"github.com/Khorea1/depengine/internal/run"
 	"github.com/spf13/cobra"
 )
 
@@ -42,15 +43,18 @@ func newCatalogCmd() *cobra.Command {
 			if err != nil {
 				return catalogListFailure(cmd, format, err)
 			}
+			for i := range entries {
+				entries[i].Description = run.RedactSensitiveText(entries[i].Description)
+			}
 			if format == "json" {
 				return writeMachineOutput(cmd.OutOrStdout(), "catalog-list", entries)
 			}
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			if _, err := fmt.Fprintln(w, "NAME\tSOURCE"); err != nil {
+			if _, err := fmt.Fprintln(w, "NAME\tSOURCE\tDESCRIPTION"); err != nil {
 				return err
 			}
 			for _, entry := range entries {
-				if _, err := fmt.Fprintf(w, "%s\t%s\n", entry.Name, entry.Path); err != nil {
+				if _, err := fmt.Fprintf(w, "%s\t%s\t%s\n", entry.Name, entry.Path, entry.Description); err != nil {
 					return err
 				}
 			}

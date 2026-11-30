@@ -182,9 +182,21 @@ func archiveDirectoryMode(mode os.FileMode) os.FileMode {
 	return mode
 }
 
-func tarArchiveMode(mode int64) (os.FileMode, error) {
-	if mode < 0 || mode > 0o7777 {
+func tarArchiveMode(mode int64, typeflag byte) (os.FileMode, error) {
+	if mode < 0 || mode&^int64(0o177777) != 0 {
 		return 0, fmt.Errorf("mode %d is outside the supported permission range", mode)
+	}
+	var expected int64
+	switch typeflag {
+	case tar.TypeDir:
+		expected = 0o040000
+	case tar.TypeReg, 0, tar.TypeLink: // A NUL typeflag is a legacy regular file.
+		expected = 0o100000
+	case tar.TypeSymlink:
+		expected = 0o120000
+	}
+	if kind := mode & 0o170000; kind != 0 && kind != expected {
+		return 0, fmt.Errorf("mode %o does not match archive entry type %d", mode, typeflag)
 	}
 	return os.FileMode(mode & 0o777), nil
 }
@@ -423,23 +435,19 @@ func extractTarStream(ctx context.Context, r io.Reader, dest string) (retErr err
 		if err != nil {
 			return fmt.Errorf("unsafe tar entry: %w", err)
 		}
+		mode, err := tarArchiveMode(hdr.Mode, hdr.Typeflag)
+		if err != nil {
+			return fmt.Errorf("tar entry %q: %w", hdr.Name, err)
+		}
 
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			mode, err := tarArchiveMode(hdr.Mode)
-			if err != nil {
-				return fmt.Errorf("tar directory %q: %w", hdr.Name, err)
-			}
 			if err := m.mkdir(target, mode); err != nil {
 				return fmt.Errorf("tar: create directory %q: %w", hdr.Name, err)
 			}
 		case tar.TypeReg, 0:
 			if hdr.Size < 0 {
 				return fmt.Errorf("tar entry %q has negative size", hdr.Name)
-			}
-			mode, err := tarArchiveMode(hdr.Mode)
-			if err != nil {
-				return fmt.Errorf("tar file %q: %w", hdr.Name, err)
 			}
 			if err := m.writeFile(ctx, target, mode, tr, hdr.Size); err != nil {
 				return fmt.Errorf("tar: extract entry %q: %w", hdr.Name, err)

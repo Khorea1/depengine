@@ -320,7 +320,7 @@ func (r *selfRecipeFile) parse(facts map[string]string) (*config.MethodCandidate
 	if tool == nil {
 		return nil, fmt.Errorf("self-update: recipe %s must declare [tools.%s]", r.Path, selfToolName)
 	}
-	if len(tool.Requires) > 0 || len(tool.RequiresWhen) > 0 || len(tool.PreInstall) > 0 || len(tool.PostInstall) > 0 {
+	if len(tool.Requires) > 0 || len(tool.OptionalRequires) > 0 || len(tool.RequiresWhen) > 0 || len(tool.PreInstall) > 0 || len(tool.PostInstall) > 0 {
 		return nil, fmt.Errorf("self-update: recipe %s must not declare dependencies or tool hooks", r.Path)
 	}
 	if len(tool.Methods) != 1 || tool.Methods[0] == nil || tool.Methods[0].Kind != "git" {

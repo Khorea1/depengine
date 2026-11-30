@@ -68,19 +68,11 @@ type Lock struct {
 	MethodsHash map[string]string  `toml:"methods_hash,omitempty" json:"methods_hash,omitempty"`
 	SourceHash  map[string]string  `toml:"source_hash,omitempty" json:"source_hash,omitempty"`
 	// RecipeDigest pins the canonical content digest of the catalog recipe that
-	// supplied each tool. Keys are tool names. It is present in v2 lockfiles
-	// only: lock v1 has no catalog identity and remains byte-compatible.
+	// supplied each tool. Keys are tool names. Both lock versions can carry it.
 	RecipeDigest map[string]string `toml:"recipe_digest,omitempty" json:"recipe_digest,omitempty"`
 	// UniversalProjection is the adapter-neutral plan.LockDocument encoded as JSON.
 	// It is present in v2 lockfiles; v1 remains readable for migration.
 	UniversalProjection string `toml:"universal_projection,omitempty"`
-
-	// clearGitRevision/clearContainerDigest are transient merge policy populated
-	// by ResolveLegacyV1 when a previously lockable mutable selector has been removed.
-	// They are never persisted.
-	clearGitRevision     map[string]struct{} `toml:"-" json:"-"`
-	clearContainerDigest map[string]struct{} `toml:"-" json:"-"`
-	clearPackageVersion  map[string]struct{} `toml:"-" json:"-"`
 }
 
 // ToolPin captures resolved values for legacy lock v1 compatibility. If a v2
@@ -140,20 +132,17 @@ func Load(path string) (*Lock, error) {
 	if l.Version == 1 && l.UniversalProjection != "" {
 		return nil, fmt.Errorf("lock: version 1 cannot contain a universal projection")
 	}
-	if l.Version == 1 && len(l.RecipeDigest) > 0 {
-		return nil, fmt.Errorf("lock: version 1 cannot contain recipe digests")
-	}
 	if l.Version == CurrentVersion {
 		if _, err := l.ProjectionDocument(); err != nil {
 			return nil, err
 		}
-		for name, digest := range l.RecipeDigest {
-			if strings.TrimSpace(name) != name || name == "" || strings.ContainsRune(name, '\x00') {
-				return nil, fmt.Errorf("lock: invalid recipe digest tool name %q", name)
-			}
-			if err := validateRecipeDigest(digest); err != nil {
-				return nil, fmt.Errorf("lock: invalid recipe digest for tool %q: %w", name, err)
-			}
+	}
+	for name, digest := range l.RecipeDigest {
+		if strings.TrimSpace(name) != name || name == "" || strings.ContainsRune(name, '\x00') {
+			return nil, fmt.Errorf("lock: invalid recipe digest tool name %q", name)
+		}
+		if err := validateRecipeDigest(digest); err != nil {
+			return nil, fmt.Errorf("lock: invalid recipe digest for tool %q: %w", name, err)
 		}
 	}
 	for key, pin := range l.Tools {
@@ -366,26 +355,34 @@ func CatalogToolNames(s *config.Schema) []string {
 	return names
 }
 
-// ValidateCatalogLockVersion enforces that catalog-sourced identity is only
-// persisted in lock v2. A catalog layer combined with a missing or v1 lock
-// fails closed: recipe content cannot be pinned by the legacy index-keyed
-// format, so accepting it would silently drop the verification.
+// ValidateCatalogLockVersion rejects catalog-backed legacy locks without the
+// exact recipe identity. V2 retains its projection-specific validation.
 func ValidateCatalogLockVersion(s *config.Schema, l *Lock) error {
-	names := CatalogToolNames(s)
-	if len(names) == 0 {
-		return nil
-	}
 	if l != nil && l.Version == CurrentVersion {
 		return nil
 	}
-	version := "missing"
-	if l != nil {
-		version = fmt.Sprintf("v%d", l.Version)
+	return ValidateRecipeDigests(s, l)
+}
+
+// ValidateRecipeDigests checks the selected tools against the stored catalog
+// identities, including tools that are no longer supplied by a catalog.
+func ValidateRecipeDigests(s *config.Schema, l *Lock) error {
+	current, err := SnapshotRecipeDigests(s)
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf(
-		"lock: catalog-sourced tools require lock v%d (found %s): %s; run 'depengine update' without --profile to write a complete v2 projection",
-		CurrentVersion, version, strings.Join(names, ", "),
-	)
+	if l == nil {
+		if len(current) == 0 {
+			return nil
+		}
+		return fmt.Errorf("lock: catalog-sourced tools require recipe digests (found missing); run 'depengine update'")
+	}
+	for name := range s.Tools {
+		if current[name] != l.RecipeDigest[name] {
+			return fmt.Errorf("lock: missing or changed recipe digest for tool %q (found v%d); run 'depengine update'", name, l.Version)
+		}
+	}
+	return nil
 }
 
 func validateRecipeDigest(value string) error {
@@ -440,107 +437,6 @@ func SnapshotIntentMetadata(s *config.Schema) (map[string]string, map[string]str
 		}
 	}
 	return methods, sources, nil
-}
-
-// Merge folds the pins of an existing lock (typically the lock already on
-// disk) into fresh (typically a lock just produced by ResolveLegacyV1) and returns
-// the result that callers save.
-//
-// Tool pins merge field by field. For a pin key present in both locks, a
-// non-empty field in fresh wins and an empty field in fresh keeps the value
-// from existing. This matters for composite pins: ResolveLegacyV1 may rediscover
-// only one field of an existing identity (lock.ApplyLegacyV1 concretizes release and
-// checksum selectors before execution, and `:auto` checksums are skipped
-// until materialized), so replacing a pin wholesale would silently drop the
-// half it did not re-resolve. Pin keys only present in existing are carried
-// over wholesale — they cover pins ResolveLegacyV1 deliberately skips and tools
-// the fresh resolution did not cover (e.g. filtered out by --profile). Pin
-// keys only present in fresh are kept as resolved.
-//
-// Ownership and nil behavior: when fresh is non-nil, Merge mutates fresh's
-// Tools map and returns fresh; existing is never modified, and its pin values
-// are copied rather than aliased. When fresh is nil, existing is returned
-// unchanged (nil when both are nil).
-//
-// MethodsHash and SourceHash are intentionally not merged — fresh's maps pass
-// through untouched (or existing's, in the fresh-nil case above). Callers
-// apply their own identity policy: a regular install must not bless changed
-// method/source identity, while `depengine update` accepts freshly resolved
-// identity. That policy belongs to each caller, not to the pin merge.
-//
-// Version and UniversalProjection are preserved: when the existing lock is v2
-// and the fresh resolution carries no projection (ResolveLegacyV1 only produces
-// legacy v1 pins; promotion to v2 happens via SetProjection in update), the
-// merged result keeps the existing v2 version and projection verbatim.
-// Install must not regenerate or drop the universal projection — update is
-// the operation that accepts/recalculates identity. When fresh already
-// carries a projection, it wins.
-func Merge(existing, fresh *Lock) *Lock {
-	if fresh == nil {
-		return existing
-	}
-	if existing == nil {
-		return fresh
-	}
-	if fresh.Tools == nil {
-		fresh.Tools = make(map[string]ToolPin, len(existing.Tools))
-	}
-	for key, oldPin := range existing.Tools {
-		newPin, ok := fresh.Tools[key]
-		_, clearRevision := fresh.clearGitRevision[key]
-		_, clearContainer := fresh.clearContainerDigest[key]
-		_, clearPackage := fresh.clearPackageVersion[key]
-		if !ok && !clearRevision && !clearContainer && !clearPackage {
-			fresh.Tools[key] = oldPin
-			continue
-		}
-		if newPin.Latest == "" {
-			newPin.Latest = oldPin.Latest
-		}
-		if newPin.Checksum == "" {
-			newPin.Checksum = oldPin.Checksum
-		}
-		if !clearRevision {
-			if newPin.Revision == "" {
-				newPin.Revision = oldPin.Revision
-			}
-			if newPin.Selector == "" {
-				newPin.Selector = oldPin.Selector
-			}
-		}
-		if !clearContainer {
-			if newPin.ContainerTag == "" {
-				newPin.ContainerTag = oldPin.ContainerTag
-			}
-			if newPin.ContainerDigest == "" {
-				newPin.ContainerDigest = oldPin.ContainerDigest
-			}
-		}
-		if !clearPackage {
-			if newPin.PackageVersion == "" {
-				newPin.PackageVersion = oldPin.PackageVersion
-			}
-			if newPin.PackageSelector == "" {
-				newPin.PackageSelector = oldPin.PackageSelector
-			}
-		}
-		if toolPinEmpty(newPin) {
-			delete(fresh.Tools, key)
-		} else {
-			fresh.Tools[key] = newPin
-		}
-	}
-	if existing.Version == CurrentVersion && existing.UniversalProjection != "" && fresh.UniversalProjection == "" {
-		fresh.Version = CurrentVersion
-		fresh.UniversalProjection = existing.UniversalProjection
-	}
-	// Recipe digests belong to the v2 projection. Install never re-resolves
-	// catalog content, so the existing map is preserved verbatim; update
-	// supplies a fresh map and wins.
-	if existing.Version == CurrentVersion && len(existing.RecipeDigest) > 0 && len(fresh.RecipeDigest) == 0 {
-		fresh.RecipeDigest = cloneStringMap(existing.RecipeDigest)
-	}
-	return fresh
 }
 
 // ValidateFrozen dispatches frozen validation by lock envelope version.

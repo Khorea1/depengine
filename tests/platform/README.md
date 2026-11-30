@@ -28,9 +28,8 @@ disposable environments.
 
 The integration Docker Compose suite runs the same harness against real Fedora
 dnf5 and Alpine apk through its `fedora-native` and `alpine-native` services.
-Those services copy the fixture to `/tmp/schema.toml` first because install
-writes `depengine.lock` beside the schema, and the mounted repository is
-read-only.
+Those services copy the fixture to `/tmp/schema.toml` first because update and non-dry-run install use a transaction sidecar beside the
+selected lockfile, and the mounted repository is read-only.
 
 The `termux-native` service runs the same lifecycle against real Termux `pkg`
 in the published `termux/termux-docker` rootfs. The Termux image has no `/tmp`,
@@ -96,3 +95,107 @@ through the same production adapter used by default native and explicit dnf /
 zypper methods. Container results currently establish Fedora RPM 6.0.2 with
 SQLite and openSUSE Leap 15.6 RPM 4.14.3 with NDB; they do not imply conformance
 for unprobed RPM releases or other distributions.
+
+## Real npm recovery without a project lock
+
+`npm-recovery.py` exercises the policy/reproducibility separation from
+[decision 050](../../docs/research/2026-11-29-product-scope-050.md) with real
+npm and a dependency-free fixture served by a loopback registry. Run on a
+disposable Linux host with Python 3.11+, Node.js and npm on PATH:
+
+```sh
+go build -o /tmp/depengine-recovery .
+python3 tests/platform/npm-recovery.py /tmp/depengine-recovery
+```
+
+The probe creates a temporary HOME, XDG roots, npm prefix and cache; it does
+not use an external registry or sudo. It checks both candidates are eligible,
+then makes the npm postinstall verify the durable attempt, write an external
+marker and exit 42. The next install must refuse without re-running the hook,
+changing state or reaching the HTTP fallback. An independently installed HTTP
+tool must survive blocked `remove`, `remove --all --force` and `undo`; dry-run
+removal and snapshot listing remain available. After checking npm inventory,
+repairing the fixture effect and explicitly forgetting the attempt, the probe
+installs, repeats, generates a v2 lock through `update`, replays frozen and
+removes. It then undoes the independent HTTP installation. It checks the exact
+lock identity and unchanged lock bytes.
+
+Run the separate abrupt-termination scenario (also requires procps `ps`):
+
+```sh
+python3 tests/platform/npm-recovery.py /tmp/depengine-recovery --interrupt
+```
+
+The fixture pauses inside the real npm postinstall after writing its marker.
+The harness sends SIGKILL only to depengine and confirms the hook is still
+running. A fresh install must refuse while the manager is active. After the
+harness releases the hook and the isolated process session has no live members,
+real npm inventory must show the package present; another install must still
+refuse without adoption or fallback. The harness manually removes the package
+and repairs the marker before `forget`, then repeats the successful lifecycle.
+It kills remaining fixture processes on failure. The two modes cover real npm
+on Linux, not power loss, native-manager recovery or other platforms.
+
+Run the replacement crash-recovery scenario:
+
+```sh
+python3 tests/platform/npm-recovery.py /tmp/depengine-recovery --replace
+```
+
+The fixture builds three versions of the same package. Each postinstall inspects
+`state.json` and exits 91 unless the boundary it expects is present: an ordinary
+`install_attempts` entry for the baseline install, a
+`replacement_transactions` entry without an attempt for upgrade installs. The
+probe installs and pins one version, retargets the v2 lock to the next, then
+pauses the replacement postinstall and SIGKILLs only depengine. The WAL must
+record the `installing` phase, the old tracked version must already be gone, the
+lock must be unchanged, and each hook must have run exactly once. While the
+hook survives, `why --json` reports `replacement_recovery_pending`, and
+`remove`, `remove --all --force` and `forget` must all refuse with exit 3;
+`undo --list` stays available. After the orphaned hook completes, the next
+install records the externally completed install without replaying it. The
+probe then retargets the lock again, makes the replacement hook fail with exit
+42, and confirms that the failed upgrade keeps the WAL and leaves no installed
+identity. Recovery retries the install, re-runs the failed hook, and still
+refuses with exit 3 while the recorded failure remains; once the fixture is
+repaired the retry commits the exact pinned target, preserves the lock, and
+removal releases the package and tracking. No fallback source is ever used.
+
+npm 12 blocks install-time lifecycle scripts by default and still exits 0, so a
+silently incomplete install would be possible. depengine therefore passes
+`--allow-scripts=<requested dependency>` on global installs. The flag is
+accepted by npm 10 and 11 and only authorizes the requested package's scripts;
+`--ignore-scripts` and a user's stricter `allowScripts` policy still take
+precedence. The harness requires a current npm and fails if the fixture hook
+does not run.
+
+## Real dnf-copr preparation crash recovery
+
+`preparation-recovery.sh` covers the other durable WAL: a source-preparation
+journal left in the `applying` phase by an abrupt exit. It runs one disposable
+Fedora container against a real Copr project, so it needs Docker or Podman and
+network access:
+
+```sh
+go build -o /tmp/depengine .
+DEPENGINE_BIN=/tmp/depengine tests/platform/preparation-recovery.sh
+```
+
+The script builds a static binary unless `DEPENGINE_BIN` is set; `IMAGE`, `COPR`
+(default `seaweed/starship`) and `PACKAGE` (default `starship`) may be
+overridden. Inside the container a pass-through `dnf` wrapper performs the real
+`dnf copr enable`, records it, and pauses, so depengine is killed after the host
+mutation but before the journal is confirmed. The harness asserts that the real
+manager process survives, that state records `applying` for `source-0` with no
+installed tool, that `why` reports `preparation_recovery_pending` and `audit`
+reports `E_PREPARATION_RECOVERY_PENDING`, and that `remove` refuses with exit 3.
+Recovery then rolls back the unclaimed source and the resumed install prepares
+it again (the observed mutation sequence is enable, remove, enable), installs
+the package, claims the source, and reports `already installed` on a repeat.
+Removal releases both the package and the depengine-owned Copr repository.
+
+This exercises Fedora's dnf5 copr plugin, which rejects `dnf copr list --enabled`;
+the source manager probes with `dnf copr list` and accepts only repositories that
+are not reported as disabled. The harness covers one manager on one image, not
+power loss, apt/dnf-copr/brew/scoop preparation recovery on other hosts, or other
+platforms.

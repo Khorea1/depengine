@@ -274,6 +274,14 @@ its own embedded recipe (public copy:
 [`recipes/depengine.toml.example`](recipes/depengine.toml.example)), to install
 or update the binary from source.
 
+Declare additional tool requirements once with `optional_requires`, then choose
+which to include per machine in the local manifest's
+`[defaults].optional_dependencies` (`[]`, `["*"]`, or a list of tool names).
+The CLI overrides that choice with `--with-optional`,
+`--with-optional=fd,ripgrep`, or `--without-optional`. When sharing lockfiles,
+use a separate `--lock` path for each selection. See
+[optional dependencies](docs/schema-reference.md#optional-dependencies).
+
 depengine can merge these layers:
 
 | Layer | Purpose | Commit it? |
@@ -300,9 +308,10 @@ The catalog lives under `$XDG_CONFIG_HOME/depengine/catalog` on Linux,
 `DEPENGINE_CATALOG` to replace those roots; the embedded fallback still
 participates. Use `--no-catalog` to disable both.
 
-Lock v2 pins each catalog recipe's content digest. `--frozen-lockfile` fails
-when a pinned recipe changes, and catalog-sourced tools require a v2 lock
-written by a whole-schema `depengine update`.
+Both lock versions record the catalog recipe's content digest. Install rejects
+missing or changed recipe identity in an existing lock. A non-frozen install without a lock executes the current policy without
+creating shared pins. Run a whole-schema `depengine update` to produce a
+complete v2 projection. Existing v1 locks are read-only.
 
 `depengine import <recipe.toml>` validates a recipe before writing it into the
 first catalog root. It rejects hooks, command-typed fields, and plans that
@@ -345,6 +354,23 @@ is **not** a depengine lock pin for the mise artifact, registry revision,
 transitive dependencies or verification policy; review the source and see
 [support boundaries](docs/support-boundary.md).
 
+For ordinary package identifiers, the same command can generate explicit
+candidates without writing TOML by hand:
+
+```sh
+depengine catalog new fd --description "Fast file finder" \
+  --from pacman:fd --from apt:fd-find --from cargo:fd-find
+```
+
+Use `--output recipes/fd.toml` to create a new recipe after review. Sources are
+explicit, ordered and not discovered; native manager candidates have a host
+family gate derived from the existing native registry. Unsupported or ambiguous
+sources are rejected. Complex methods, existing recipes, and platform-specific
+variants remain manually curated. `--version` and `--latest` are Aqua-only.
+The scaffold validates the recipe, not actual package availability. On each
+machine, use `depengine why --all --json` and `depengine validate --check-env`
+with the intended project schema and catalog to inspect current-host coverage.
+
 Run `depengine catalog audit --catalog "$(pwd)/recipes"` before publishing or
 adopting a catalog directory. It validates all local TOML recipes (including
 shadowed ones) without executing methods or contacting upstreams. See the
@@ -375,17 +401,17 @@ behavior.
 | `depengine import <recipe.toml>` | Validate and add a recipe to the catalog |
 | `depengine catalog list` | List effective catalog recipes and their sources |
 | `depengine catalog audit` | Audit all local catalog recipes, including shadowed files |
-| `depengine catalog new` | Scaffold a reviewable Aqua-backed recipe, optionally consulting mise for the latest version |
+| `depengine catalog new` | Scaffold a reviewable recipe from explicit package identifiers or Aqua |
 | `depengine catalog check-updates` | Compare Aqua-backed recipes with upstream version metadata without installing |
 | `depengine validate` | Validate configuration without installing |
 | `depengine install` | Install declared tools |
 | `depengine check <tool>` | Check one tool |
 | `depengine status` | Show recorded install state |
 | `depengine doctor` | Diagnose the host, layers, managers, elevation, and lock |
-| `depengine why <tool>` | Show which method would be chosen and why |
+| `depengine why <tool>` | Show which method would be chosen and why, or pending state-root recovery |
 | `depengine explain <term>` | Look up a schema field, method, or error code offline |
 | `depengine diff` | Compare two state files |
-| `depengine audit` | Reconcile schema, lock, state, and host identity |
+| `depengine audit` | Reconcile schema, lock, state, and host identity; report pending recovery |
 | `depengine remove <tool>` | Remove a tool |
 | `depengine forget <tool>` | Remove tracked state or explicitly release an unresolved install attempt after inspecting the host; does not uninstall |
 
@@ -471,7 +497,7 @@ share the same explicit `--lock`.
 
 Lockfile isolation does not arbitrate conflicting global installs. Concurrent
 `update` and non-dry-run `install` operations that use the same lock path are
-serialized for the full read/resolve/write operation by an OS file lock. A
+serialized for the full read/resolve/execute or update operation by an OS file lock. A
 hidden sidecar, `.<lockfile-name>.depengine-txn`, is created next to the lock.
 Leave it in place; add `.*.depengine-txn` to your Git ignore rules if you want it
 ignored. A crash releases the OS lock, and a second invocation may wait for an
@@ -479,13 +505,12 @@ active installation. Separate lock paths are independent.
 
 ### What gets pinned
 
-`depengine.lock` v2 stores the immutable projection of each selected resolved
-install plan. `depengine update` fails instead of writing a partial lock when a
-non-native manager cannot expose a concrete version, revision, digest,
-checksummed artifact, or required Git-backed source revision. A native package
-name and presence-only check are not a version pin, so when native methods are
-the only unpinnable tools the update keeps or refreshes the legacy v1 lock and
-warns which tools blocked v2; it never downgrades an existing v2 lock.
+`depengine.lock` v2 stores an immutable or explicitly delegated projection of
+each selected resolved install plan. `depengine update` is the only lockfile
+writer and fails instead of writing a partial lock if any tool cannot be
+represented by a supported immutable or delegated entry. Delegated entries do
+not pin versions. Without a current lock, non-frozen installs do not implicitly
+replace a drifted target.
 `install --frozen-lockfile` and
 `upgrade` replay that pinned plan and reject schema intent or resolved identity
 drift; they do not re-resolve mutable selectors to fill gaps. For tracked tools
@@ -495,9 +520,9 @@ adapter can only observe that the target is present, not verify its version.
 Legacy v1 lockfiles remain readable with their method-specific guarantees
 (resolved checksums/releases, Git commits, container digests, and supported
 npm/pnpm/Yarn Classic package versions). A successful whole-schema update
-rewrites them as v2; `depengine update --profile` only refreshes that profile's
-v1 pins, because a partial resolution cannot prove a projection for the tools it
-left out. On an existing v2 lock, a profiled update carries forward omitted
+rewrites them as v2. `depengine update --profile` requires a readable v2 lock;
+without one it fails before candidate resolution and leaves the lock unchanged.
+On an existing v2 lock, a profiled update carries forward omitted
 entries only when the resulting projection still exactly covers every
 non-virtual tool in the current whole-schema install closure; otherwise it
 fails and requires a whole-schema
@@ -648,7 +673,8 @@ layers, available managers, elevation, and lock state without changing anything.
 | `schema.toml` is rejected | Run `depengine validate`. The error includes `line:column`, a minimal example, and a docs link. Use `depengine explain <term>` for field help. |
 | One tool fails while others install | Run `depengine why <tool>` to see candidate selection and `depengine doctor` to check manager availability. |
 | `--frozen-lockfile` rejects the lock | Run `depengine update`, review the change, and commit the refreshed lock. |
-| An install is blocked by an `unresolved install attempt` | An earlier installer may have been interrupted after changing the host. Inspect package inventory and external side effects; clean up manually if needed, then explicitly `depengine forget <tool>` to acknowledge the uncertainty. This does not uninstall packages. |
+| `install`, `remove` or `undo` is blocked by an `unresolved install attempt` | An earlier installer may have been interrupted after changing the host. Ensure the previous installer and its child processes have stopped. Inspect package inventory and external side effects; clean up manually if needed, then explicitly `depengine forget <tool>` to acknowledge the uncertainty. This does not uninstall packages. |
+| `remove`, `undo` or `forget` is blocked by an unresolved preparation or replacement transaction | Stop previous installers and their descendants, inspect the host, then resume recovery with `install` using the original schema and matching lockfile when applicable. `--force` does not bypass the guard. If an ordinary attempt coexists with a WAL, `forget <tool>` acknowledges only that attempt; tracking and ownership remain until recovery. Inspect with `depengine audit` or `depengine why <tool>`. |
 | A hook or build command is blocked | Review the code, then rerun with `--allow-arbitrary-code`. |
 | Windows refuses to replace the executable | Use a release artifact or rerun the bootstrap script; Windows cannot swap a running binary. |
 

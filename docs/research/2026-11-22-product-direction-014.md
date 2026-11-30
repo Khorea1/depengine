@@ -2,6 +2,10 @@
 
 Date: 2026-11-22. Baseline: `7bc616ab` (delivery 013). This is a **decision under uncertainty**, not a claim of competitive superiority or production readiness. **No production behavior is changed.**
 
+> **Scope revised:** [decision 050](2026-11-29-product-scope-050.md) retains
+> the policy-first purpose but replaces the continuation of the current scope
+> with a bounded reduction/recomposition trial, following Gate D.
+
 ## Decision (replaces the default-abandonment inference of 012)
 
 **Continue depengine as an independent, policy-first manager-of-managers, with a bounded correctness mandate. Do not rewrite it as a thin wrapper, do not add package-manager backends or catalogs, and do not attempt to out-feature mise/Aqua/mpm.** An independently useful product need not implement an unprecedented primitive; it must offer a coherent choice for its intended user. Existing alternatives do not prove that the desired experience is redundant. Conversely, overlap does not prove depengine is better.

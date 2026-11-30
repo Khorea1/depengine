@@ -30,6 +30,14 @@ schema_version = 1
 # the full merge-precedence breakdown.
 
 # ==============================================================================
+# [defaults] — local optional dependency preferences
+# ==============================================================================
+# Overrides the shared schema selection, even in a defaults-only manifest.
+# Omit to inherit; use [] for none, ["*"] for all, or name the extras.
+# [defaults]
+# optional_dependencies = ["fd", "rg"]
+
+# ==============================================================================
 # [packages] — installation knowledge
 # ==============================================================================
 # Same grammar as schema.toml: `simple = [...]`, inline tables, blocks.

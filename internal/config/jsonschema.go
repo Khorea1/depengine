@@ -72,24 +72,33 @@ func documentJSONSchema(section string, manifest bool) map[string]any {
 	if manifest {
 		properties["manifest"] = map[string]any{"$ref": "#/definitions/manifestOptions", "description": "Operator-local controls for treating this file as a personal manifest."}
 	}
-	return map[string]any{
+	document := map[string]any{
 		"type":                 "object",
 		"required":             []string{"schema_version", section},
 		"properties":           properties,
 		"additionalProperties": false,
 	}
+	if manifest {
+		document["required"] = []string{"schema_version"}
+		document["anyOf"] = []any{
+			map[string]any{"required": []string{section}},
+			map[string]any{"required": []string{"defaults"}},
+		}
+	}
+	return document
 }
 
 func defaultsJSONSchema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"manager":       map[string]any{"type": "string", "minLength": 1, "default": "native", "description": "Native package manager used when the native method is selected (default native)."},
-			"aur_helper":    map[string]any{"type": "string", "minLength": 1, "default": "paru", "description": "AUR helper the aur method drives (default paru)."},
-			"method_prefer": map[string]any{"type": "array", "description": "Global method priority prefix; methods not listed stay available as fallbacks.", "items": map[string]any{"type": "string"}},
-			"method_order":  map[string]any{"type": "array", "description": "Compatibility alias for method_prefer; set only one of the two.", "items": map[string]any{"type": "string"}}, // compatibility alias
-			"arch_map":      map[string]any{"type": "object", "description": "Map host architecture to the package or asset architecture name.", "additionalProperties": map[string]any{"type": "string"}},
-			"os_map":        map[string]any{"type": "object", "description": "Map host operating system to the package or asset OS name.", "additionalProperties": map[string]any{"type": "string"}},
+			"manager":               map[string]any{"type": "string", "minLength": 1, "default": "native", "description": "Native package manager used when the native method is selected (default native)."},
+			"aur_helper":            map[string]any{"type": "string", "minLength": 1, "default": "paru", "description": "AUR helper the aur method drives (default paru)."},
+			"method_prefer":         map[string]any{"type": "array", "description": "Global method priority prefix; methods not listed stay available as fallbacks.", "items": map[string]any{"type": "string"}},
+			"method_order":          map[string]any{"type": "array", "description": "Compatibility alias for method_prefer; set only one of the two.", "items": map[string]any{"type": "string"}}, // compatibility alias
+			"optional_dependencies": optionalSelectionJSONSchema(),
+			"arch_map":              map[string]any{"type": "object", "description": "Map host architecture to the package or asset architecture name.", "additionalProperties": map[string]any{"type": "string"}},
+			"os_map":                map[string]any{"type": "object", "description": "Map host operating system to the package or asset OS name.", "additionalProperties": map[string]any{"type": "string"}},
 		},
 		"allOf": []any{
 			map[string]any{"not": map[string]any{"required": []string{"method_prefer", "method_order"}}},
@@ -108,17 +117,31 @@ func manifestOptionsJSONSchema() map[string]any {
 	}
 }
 
+func optionalSelectionJSONSchema() map[string]any {
+	names := optionalNamesJSONSchema("Select optional tool requirements by name; an empty list disables all.")
+	return map[string]any{"description": "Select optional requirements by name, or [\"*\"] for all. An empty list disables all.", "oneOf": []any{names, map[string]any{"type": "array", "minItems": 1, "maxItems": 1, "items": map[string]any{"const": "*"}}}}
+}
+
+func optionalNamesJSONSchema(description string) map[string]any {
+	return map[string]any{
+		"type": "array", "description": description, "uniqueItems": true,
+		"items": map[string]any{"type": "string", "minLength": 1, "not": map[string]any{"pattern": `^\s|\s$|[{}]|^\*$`}},
+	}
+}
+
 func toolJSONSchema() map[string]any {
 	properties := map[string]any{
-		"version":         map[string]any{"type": "string", "minLength": 1, "description": "Exact version required across all eligible installation methods. Unsupported candidates are skipped; method-local versions remain independent when this field is absent."},
-		"requires":        map[string]any{"type": "array", "description": "Tools that must be installed before this one; each name must also be declared.", "items": map[string]any{"type": "string"}},
-		"requires_when":   map[string]any{"type": "object", "description": "Per-dependency conditions: install the named dependency only when its condition matches.", "additionalProperties": map[string]any{"$ref": "#/definitions/condition"}},
-		"pre_install":     map[string]any{"$ref": "#/definitions/hook", "description": "Command that runs before the selected method is executed."},
-		"post_install":    map[string]any{"$ref": "#/definitions/hook", "description": "Command that runs after the selected method succeeds."},
-		"tags":            map[string]any{"type": "array", "description": "Labels selected by `depengine install --tag`.", "items": map[string]any{"type": "string"}},
-		"method_prefer":   map[string]any{"type": "array", "description": "Per-tool method priority prefix; methods not listed stay available.", "items": map[string]any{"type": "string"}},
-		"method_only":     map[string]any{"type": "array", "description": "Exclusive method list: only these methods are considered, in this order.", "items": map[string]any{"type": "string"}},
-		"dependency_only": map[string]any{"type": "boolean", "default": false, "description": "Declare a virtual tool that groups dependencies and has no install method."},
+		"description":       map[string]any{"type": "string", "description": "Literal human-facing description, without control characters. An empty string clears a lower-layer description.", "not": map[string]any{"pattern": `[\u0000-\u001f\u007f-\u009f]`}},
+		"version":           map[string]any{"type": "string", "minLength": 1, "description": "Exact version required across all eligible installation methods. Unsupported candidates are skipped; method-local versions remain independent when this field is absent."},
+		"requires":          map[string]any{"type": "array", "description": "Tools that must be installed before this one; each name must also be declared.", "items": map[string]any{"type": "string"}},
+		"optional_requires": optionalNamesJSONSchema("Additional tool requirements enabled only when their names appear in defaults.optional_dependencies."),
+		"requires_when":     map[string]any{"type": "object", "description": "Per-dependency conditions: install the named dependency only when its condition matches.", "additionalProperties": map[string]any{"$ref": "#/definitions/condition"}},
+		"pre_install":       map[string]any{"$ref": "#/definitions/hook", "description": "Command that runs before the selected method is executed."},
+		"post_install":      map[string]any{"$ref": "#/definitions/hook", "description": "Command that runs after the selected method succeeds."},
+		"tags":              map[string]any{"type": "array", "description": "Labels selected by `depengine install --tag`.", "items": map[string]any{"type": "string"}},
+		"method_prefer":     map[string]any{"type": "array", "description": "Per-tool method priority prefix; methods not listed stay available.", "items": map[string]any{"type": "string"}},
+		"method_only":       map[string]any{"type": "array", "description": "Exclusive method list: only these methods are considered, in this order.", "items": map[string]any{"type": "string"}},
+		"dependency_only":   map[string]any{"type": "boolean", "default": false, "description": "Declare a virtual tool that groups dependencies and has no install method."},
 	}
 	for _, kind := range methodkind.KnownKinds() {
 		contract, ok := methodkind.Lookup(kind)

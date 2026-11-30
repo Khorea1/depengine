@@ -54,6 +54,8 @@ type Defaults struct {
 	Manager     string
 	AurHelper   string
 	MethodOrder []string
+	// OptionalDependencies opts in to optional tool requirements by name.
+	OptionalDependencies []string `json:",omitempty"`
 	// ArchMap/OSMap override the built-in {arch}/{os} spelling table for
 	// every method unless the method declares its own map.
 	ArchMap map[string]string
@@ -66,19 +68,25 @@ var DefaultBuckets = methodkind.DefaultBuckets
 // Tool is one entry under [tools].
 type Tool struct {
 	Name string `merge:"overwrite"`
+	// Description is literal, human-facing metadata, not installation intent.
+	Description string `merge:"overwrite" json:"-"`
 	// Version is an exact, tool-wide version obligation. Unlike a method-local
 	// version, it may never be weakened when choosing another method.
-	Version        string                `merge:"overwrite"`
-	PreInstall     []Hook                `merge:"overwrite"`
-	PostInstall    []Hook                `merge:"overwrite"`
-	RequiresWhen   map[string]*Condition `merge:"map"`
-	Requires       []string              `merge:"overwrite"`
-	Methods        []*MethodCandidate    `merge:"methods"`
-	MethodPrefer   []string              `merge:"overwrite"`
-	MethodOnly     []string              `merge:"overwrite"`
-	IsSimple       bool                  `merge:"overwrite"`
-	Tags           []string              `merge:"union"`
-	DependencyOnly bool                  `merge:"overwrite"`
+	Version          string                `merge:"overwrite"`
+	PreInstall       []Hook                `merge:"overwrite"`
+	PostInstall      []Hook                `merge:"overwrite"`
+	RequiresWhen     map[string]*Condition `merge:"map"`
+	Requires         []string              `merge:"overwrite"`
+	OptionalRequires []string              `merge:"overwrite" json:",omitempty"`
+	Methods          []*MethodCandidate    `merge:"methods"`
+	MethodPrefer     []string              `merge:"overwrite"`
+	MethodOnly       []string              `merge:"overwrite"`
+	IsSimple         bool                  `merge:"overwrite"`
+	Tags             []string              `merge:"union"`
+	DependencyOnly   bool                  `merge:"overwrite"`
+
+	// enabledOptionalRequires is derived from the merged defaults, never merged itself.
+	enabledOptionalRequires []string
 
 	// Recipe is the catalog recipe that supplied this tool: winning root,
 	// canonical file path and content digest. It is transient metadata: never
@@ -123,7 +131,8 @@ func FilteredTools(tools map[string]*Tool, facts *platform.Facts) map[string]*To
 			continue
 		}
 		clone := cloneTool(tool)
-		clone.Requires = tool.EffectiveRequires(facts)
+		clone.Requires = matchingRequires(tool.Requires, tool.RequiresWhen, facts)
+		clone.enabledOptionalRequires = matchingRequires(tool.enabledOptionalRequires, tool.RequiresWhen, facts)
 		out[name] = clone
 	}
 	return out
@@ -132,12 +141,17 @@ func FilteredTools(tools map[string]*Tool, facts *platform.Facts) map[string]*To
 // EffectiveRequires returns dependencies whose conditions match facts. Nil
 // facts disable filtering.
 func (t *Tool) EffectiveRequires(facts *platform.Facts) []string {
+	requires := t.GraphDependencies()
 	if facts == nil || len(t.RequiresWhen) == 0 {
-		return t.Requires
+		return requires
 	}
-	out := make([]string, 0, len(t.Requires))
-	for _, dependency := range t.Requires {
-		if condition, gated := t.RequiresWhen[dependency]; gated && !condition.Match(facts) {
+	return matchingRequires(requires, t.RequiresWhen, facts)
+}
+
+func matchingRequires(requires []string, guards map[string]*Condition, facts *platform.Facts) []string {
+	out := make([]string, 0, len(requires))
+	for _, dependency := range requires {
+		if condition, gated := guards[dependency]; gated && !condition.Match(facts) {
 			continue
 		}
 		out = append(out, dependency)
@@ -158,6 +172,8 @@ func cloneTool(tool *Tool) *Tool {
 	out.PreInstall = cloneHooks(tool.PreInstall)
 	out.PostInstall = cloneHooks(tool.PostInstall)
 	out.Requires = append([]string(nil), tool.Requires...)
+	out.OptionalRequires = append([]string(nil), tool.OptionalRequires...)
+	out.enabledOptionalRequires = append([]string(nil), tool.enabledOptionalRequires...)
 	if tool.RequiresWhen != nil {
 		out.RequiresWhen = make(map[string]*Condition, len(tool.RequiresWhen))
 		for dependency, condition := range tool.RequiresWhen {
@@ -448,7 +464,50 @@ type SecretReference struct {
 	Name     string
 }
 
-func (t *Tool) GraphDependencies() []string { return t.Requires }
+// GraphDependencies returns mandatory and opted-in optional requirements,
+// before platform conditions are evaluated. Mandatory requirements win.
+func (t *Tool) GraphDependencies() []string {
+	if len(t.enabledOptionalRequires) == 0 {
+		return t.Requires
+	}
+	out := make([]string, 0, len(t.Requires)+len(t.enabledOptionalRequires))
+	out = append(out, t.Requires...)
+	return append(out, t.enabledOptionalRequires...)
+}
+
+// WithGraphDependencies returns a graph-only copy with exactly the supplied
+// edges, preventing derived optional edges from reappearing after filtering.
+func (t *Tool) WithGraphDependencies(dependencies []string) *Tool {
+	out := *t
+	out.Requires = append([]string(nil), dependencies...)
+	out.enabledOptionalRequires = nil
+	return &out
+}
+
+// selectOptionalDependencies recomputes the effective edges from declarations
+// after parsing or merging. Never mutate the mandatory Requires list.
+func selectOptionalDependencies(tools map[string]*Tool, selected []string) {
+	enabled := make(map[string]bool, len(selected))
+	for _, name := range selected {
+		enabled[name] = true
+	}
+	for _, tool := range tools {
+		tool.enabledOptionalRequires = nil
+		if len(enabled) == 0 || len(tool.OptionalRequires) == 0 {
+			continue
+		}
+		seen := make(map[string]bool, len(tool.Requires)+len(tool.OptionalRequires))
+		for _, name := range tool.Requires {
+			seen[name] = true
+		}
+		for _, name := range tool.OptionalRequires {
+			if (enabled["*"] || enabled[name]) && !seen[name] {
+				tool.enabledOptionalRequires = append(tool.enabledOptionalRequires, name)
+				seen[name] = true
+			}
+		}
+	}
+}
 
 func (t *Tool) GraphTags() []string { return t.Tags }
 
@@ -457,7 +516,7 @@ func (t *Tool) GraphDependencyOnly() bool { return t.DependencyOnly }
 // GraphWalkDependencies exposes tool-level requirements and their declared
 // conditions without importing the graph package into config.
 func (t *Tool) GraphWalkDependencies(yield func(dependency string, guard fmt.Stringer)) {
-	for _, dependency := range t.Requires {
+	for _, dependency := range t.GraphDependencies() {
 		var guard fmt.Stringer
 		if condition := t.RequiresWhen[dependency]; condition != nil {
 			guard = condition
