@@ -184,6 +184,31 @@ func TestLifecycleDeprecationNotice(t *testing.T) {
 	}
 }
 
+func TestUndoRejectsMissingSnapshotWithoutChangingState(t *testing.T) {
+	home := t.TempDir()
+	tool := goToolState()
+	tool.ObservedOnly = true
+	writeTestState(t, home, map[string]state.ToolState{"gostr": tool})
+	statePath := filepath.Join(home, "depengine", "state.json")
+	before, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := runCommandStreams(t, "undo",
+		[]string{"HOME=" + home, "XDG_STATE_HOME=" + home, "XDG_CONFIG_HOME=" + home},
+		"--snapshot", filepath.Join(home, "missing.json"), "--json")
+	if code != 3 {
+		t.Fatalf("undo exit = %d, want 3; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	after, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("undo changed state for a missing snapshot")
+	}
+}
+
 func writeTestState(t *testing.T, stateHome string, tools map[string]state.ToolState) {
 	t.Helper()
 	writeTestFullState(t, stateHome, state.State{Version: state.CurrentVersion, Tools: tools})

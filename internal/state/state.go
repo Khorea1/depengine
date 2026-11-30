@@ -329,12 +329,16 @@ func SaveLockedContext(ctx context.Context, st *State) error {
 // LoadFrom reads a state file from an arbitrary path (not DefaultPath).
 // If the file does not exist, it returns an empty-but-valid State ready for first use.
 func LoadFrom(path string) (*State, error) {
+	return loadFrom(path, true)
+}
+
+func loadFrom(path string, allowMissing bool) (*State, error) {
 	if path == "" {
 		return nil, fmt.Errorf("state path is empty")
 	}
 	data, err := os.ReadFile(path) // #nosec G304 -- LoadFrom intentionally reads an explicitly selected state file path.
 	if err != nil {
-		if os.IsNotExist(err) {
+		if allowMissing && os.IsNotExist(err) {
 			return &State{
 				Version:                 currentStateVersion,
 				Tools:                   make(map[string]ToolState),

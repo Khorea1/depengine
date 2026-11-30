@@ -1,11 +1,23 @@
 package state
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 )
+
+func TestLoadSnapshotRejectsMissingFile(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.json")
+	if _, err := LoadSnapshot(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("LoadSnapshot(%q) error = %v, want not-exist", missing, err)
+	}
+	if st, err := LoadFrom(missing); err != nil || len(st.Tools) != 0 {
+		t.Fatalf("LoadFrom(%q) = %v, %v; want empty state", missing, st, err)
+	}
+}
 
 func TestSaveSnapshotCreatesFile(t *testing.T) {
 	td := t.TempDir()

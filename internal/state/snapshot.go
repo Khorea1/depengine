@@ -121,7 +121,7 @@ func ListSnapshots() ([]SnapshotInfo, error) {
 
 // LoadSnapshot reads a snapshot file into a State.
 func LoadSnapshot(path string) (*State, error) {
-	s, err := LoadFrom(path)
+	s, err := loadFrom(path, false)
 	if err != nil {
 		return nil, fmt.Errorf("load snapshot: %w", err)
 	}
