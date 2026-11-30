@@ -146,9 +146,8 @@ clients that only use the state root. All precede actionable state reads and
 schema lockfile transactions. `update` participates because refreshing the
 desired lockfile while `upgrade` executes a physical replacement could change
 the target during reconciliation.
-If the config-root lock cannot be established, the mutation proceeds under the
-temp/state locks and logs a degraded-coordination warning; it does not block an
-operation that previously worked. Both host locks and the state lock remain
+If any lock cannot be established, the mutation fails before host changes.
+Both host locks and the state lock remain
 held through physical operations, final persistence, and journal reporting. The
 lock order is **config-root host → temp-root host → state-root mutation →
 lockfile/state**; short-lived state locks and write-ahead recovery still
@@ -160,9 +159,9 @@ non-regular targets before tightening permissions; an unexpected pathname
 change during acquisition fails rather than proceeding on a stale inode.
 The private per-user and state directories and their lock pathnames must
 not be replaced while a mutation is active. The OS releases both locks on
-process exit; the per-user location must resolve consistently across
-processes (e.g. identical temp-root configuration). Neither lock constrains
-other programs that do not cooperate with this protocol.
+process exit. Cooperating current clients must share the same configuration
+directory; coordination with older clients also requires the same temp root.
+Neither lock constrains other programs that do not cooperate with this protocol.
 
 Cross-process regression coverage exercises the vulnerable upgrade-style gap
 between an initial state read and a later state commit, with a controlled
