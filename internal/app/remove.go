@@ -786,6 +786,9 @@ func crossStateRemovalConflict(toolName string, tracked state.ToolState, clan st
 		kind = tracked.Method
 	}
 	pkg, _ := tracked.Config["pkg"].(string)
+	if strings.TrimSpace(pkg) == "" {
+		pkg = toolName
+	}
 	if strings.TrimSpace(kind) == "" || strings.TrimSpace(pkg) == "" {
 		return "", nil
 	}
