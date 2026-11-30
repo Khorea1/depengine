@@ -82,8 +82,8 @@ func newUndoCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "undo",
 		Aliases: []string{"rollback"},
-		Short:   ifPT("Reverter para um snapshot anterior do estado", "Revert to a previous state snapshot"),
-		Long:    ifPT("Reverte para um snapshot anterior do estado. A remoção de ferramentas adicionadas depois do snapshot verifica o alvo registrado antes de agir; ferramentas apenas observadas externamente e observações drifted, unknown ou broken preservam o state e falham. Recusa mutações enquanto houver uma tentativa de instalação ou journal de preparação ou substituição pendente neste state root; --list permanece disponível.", "Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail. Refuses mutations while an install attempt or preparation or replacement journal is unresolved in this state root; --list remains available."),
+		Short:   ifPT("Obsoleto: reverter para um snapshot anterior do estado", "Deprecated: revert to a previous state snapshot"),
+		Long:    ifPT("Obsoleto: use o gerenciador responsável para reverter ferramentas individualmente após verificar o estado. Reverte para um snapshot anterior do estado. A remoção de ferramentas adicionadas depois do snapshot verifica o alvo registrado antes de agir; ferramentas apenas observadas externamente e observações drifted, unknown ou broken preservam o state e falham. Recusa mutações enquanto houver uma tentativa de instalação ou journal de preparação ou substituição pendente neste state root; --list permanece disponível.", "Deprecated: use the responsible package manager to revert tools individually after inspecting their state. Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail. Refuses mutations while an install attempt or preparation or replacement journal is unresolved in this state root; --list remains available."),
 		Example: `  depengine undo --list                # list available snapshots
   depengine undo --snapshot <path>     # restore one snapshot`,
 		GroupID: groupManage,
@@ -92,6 +92,9 @@ func newUndoCmd() *cobra.Command {
 			if err := normalizeOutputFormat(undoFormat, undoJSON); err != nil {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
+			}
+			if *undoFormat != "json" {
+				fmt.Fprintln(os.Stderr, "warning: depengine undo is deprecated; inspect state and use the responsible package manager to revert tools individually")
 			}
 			return runUndo(cmd.Context(), undoList, undoSpecific, undoJSON)
 		},

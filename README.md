@@ -417,11 +417,22 @@ behavior.
 
 | `depengine update` | Resolve lockable mutable references and write `depengine.lock` |
 | `depengine self update` | Rebuild and atomically replace the running executable from source |
-| `depengine upgrade` | Upgrade using the lockfile where supported |
+| `depengine upgrade` | Deprecated: upgrade using the lockfile where supported |
 | `depengine graph` | Show tool dependencies |
-| `depengine undo` | Restore a previous install snapshot |
+| `depengine undo` | Deprecated: restore a previous install snapshot |
 | `depengine sbom` | Export CycloneDX or SPDX SBOM data |
 | `depengine completion <shell>` | Print a completion script for bash, zsh, fish, or PowerShell |
+
+**Lifecycle deprecation:** `upgrade` and `undo` (including `rollback`) remain
+available with their existing safety checks during a compatibility window of at
+least six months after the first release announcing this deprecation. Removal
+requires a separately announced release; no removal date is set. For updates,
+inspect `depengine status` and `why`, then use the responsible package manager
+and check the resulting state. To revert a change, inspect `undo --list` and the
+host, then use the responsible manager's version or rollback mechanism for each
+tool. Backend operations may not restore depengine's recorded state or provide
+an equivalent rollback; inspect with `status` and `audit` afterwards. Never
+assume a snapshot authorizes removal of externally installed or shared tools.
 
 **Externally present packages are not automatically owned.** If an install
 finds a previously untracked package already satisfied, depengine records it
