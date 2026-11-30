@@ -116,7 +116,7 @@ case "$1" in
       printf '%s\n' '{"name":"global","dependencies":{}}'
     fi ;;
   install)
-    test "$*" = 'install -g probe' || exit 90
+    test "$*" = 'install -g probe --allow-scripts=probe' || exit 90
     test ! -e "$FIXTURE_ROOT/depengine.lock" || exit 91
     /bin/grep -q '"install_attempts"' "$XDG_STATE_HOME/depengine/state.json" || exit 92
     /bin/grep -q '"probe"' "$XDG_STATE_HOME/depengine/state.json" || exit 93

@@ -21,7 +21,7 @@ func TestRegistryAliasLifecycleUsesAliasForObserveAndRemoval(t *testing.T) {
 		remove    []string
 	}{
 		{kind: "bun", inventory: "/tmp/bun/global/node_modules (1 installed)\n└── omp@18.8.9\n", install: []string{"add", "-g", installSpec}, remove: []string{"remove", "-g", "omp"}},
-		{kind: "npm", inventory: "{\"dependencies\":{\"omp\":{\"version\":\"18.8.9\"}}}", install: []string{"install", "-g", installSpec}, remove: []string{"uninstall", "-g", "omp"}},
+		{kind: "npm", inventory: "{\"dependencies\":{\"omp\":{\"version\":\"18.8.9\"}}}", install: []string{"install", "-g", installSpec, "--allow-scripts=omp"}, remove: []string{"uninstall", "-g", "omp"}},
 		{kind: "pnpm", inventory: "[{\"dependencies\":{\"omp\":{\"version\":\"18.8.9\"}}}]", install: []string{"add", "-g", installSpec}, remove: []string{"remove", "-g", "omp"}},
 		{kind: "yarn", inventory: "yarn global v1.22.22\ninfo \"omp@18.8.9\" has binaries:\nDone in 0.1s.\n", install: []string{"global", "add", installSpec}, remove: []string{"global", "remove", "omp"}},
 	} {

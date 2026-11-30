@@ -68,7 +68,7 @@ func TestNPMLatestLockReplaysConcretePackageVersion(t *testing.T) {
 		}
 	}
 	last := runner.Calls[len(runner.Calls)-1]
-	if last.Name != "npm" || strings.Join(last.Args, " ") != "install -g @example/tool@1.2.3 --registry https://registry.example.test" {
+	if last.Name != "npm" || strings.Join(last.Args, " ") != "install -g @example/tool@1.2.3 --registry https://registry.example.test --allow-scripts=@example/tool" {
 		t.Fatalf("install = %#v", last)
 	}
 	method.Config["registry"] = "https://other.example.test"

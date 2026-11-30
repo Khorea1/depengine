@@ -921,7 +921,7 @@ func TestNPMExactVersionInstallAndCheck(t *testing.T) {
 		t.Fatalf("Install: %v", err)
 	}
 	last := installRunner.Calls[len(installRunner.Calls)-1]
-	if got := strings.Join(append([]string{last.Name}, last.Args...), " "); got != "npm install -g typescript@5.9.2" {
+	if got := strings.Join(append([]string{last.Name}, last.Args...), " "); got != "npm install -g typescript@5.9.2 --allow-scripts=typescript" {
 		t.Fatalf("install argv = %q", got)
 	}
 
@@ -932,6 +932,27 @@ func TestNPMExactVersionInstallAndCheck(t *testing.T) {
 	checkRunner.Stdout = `{"dependencies":{"typescript":{"version":"5.8.0"}}}`
 	if adapter.Check(context.Background(), checkRunner, tool, mc) {
 		t.Fatal("Check should reject version drift")
+	}
+}
+
+func TestNPMInstallAllowsOnlyRequestedPackageScripts(t *testing.T) {
+	for _, tc := range []struct{ pkg, version, want string }{
+		{"@scope/cli", "1.2.3", "npm install -g @scope/cli@1.2.3 --allow-scripts=@scope/cli"},
+		{"omp@npm:@oh-my-pi/pi-coding-agent", "", "npm install -g omp@npm:@oh-my-pi/pi-coding-agent --allow-scripts=omp"},
+	} {
+		adapter := NewBaseAdapter(Configs["npm"])
+		runner := &run.FakeRunner{LookPaths: map[string]bool{"npm": true}}
+		cfg := map[string]any{"pkg": tc.pkg}
+		if tc.version != "" {
+			cfg["version"] = tc.version
+		}
+		if err := adapter.Install(context.Background(), runner, &config.Tool{Name: "tool"}, &config.MethodCandidate{Kind: "npm", Config: cfg}); err != nil {
+			t.Fatalf("%s: Install: %v", tc.pkg, err)
+		}
+		last := runner.Calls[len(runner.Calls)-1]
+		if got := strings.Join(append([]string{last.Name}, last.Args...), " "); got != tc.want {
+			t.Fatalf("%s: install argv = %q, want %q", tc.pkg, got, tc.want)
+		}
 	}
 }
 
@@ -1068,7 +1089,7 @@ func TestNPMTypedRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(fr.Calls[len(fr.Calls)-1].Args, " ")
-	want := "install -g typescript@5.8.2 --registry https://registry.example"
+	want := "install -g typescript@5.8.2 --registry https://registry.example --allow-scripts=typescript"
 	if got != want {
 		t.Fatalf("argv=%q want %q", got, want)
 	}

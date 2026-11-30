@@ -669,6 +669,12 @@ func (a *BaseAdapter) buildCmd(tmpl []string, tool *config.Tool, mc *config.Meth
 			if registry, _ := mc.Config["registry"].(string); registry != "" {
 				cmd = append(cmd, "--registry", registry)
 			}
+			// npm 12 blocks install-time lifecycle scripts unless the package
+			// is explicitly allowed. The requested package's own scripts are
+			// part of installing it, so scope the allowance to that dependency
+			// identity; npm 10/11 accept the unknown config without a warning.
+			// --ignore-scripts and strict user policy still take precedence.
+			cmd = append(cmd, "--allow-scripts="+registryInventoryName(pkg))
 		case "uninstall":
 			for i := range cmd {
 				if cmd[i] == pkg {
