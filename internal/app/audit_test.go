@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/state"
 )
@@ -244,7 +245,7 @@ func TestAuditTransitionRemediationRespectsUnresolvedAttempt(t *testing.T) {
 		}
 		for _, action := range []string{"install --only demo", "upgrade --only demo"} {
 			defaultRemediation := "run 'depengine " + action + "'"
-			got := auditTransitionRemediation("demo", defaultRemediation, pending)
+			got := auditTransitionRemediation(defaultRemediation, exec.PendingRecoveries(&state.State{InstallAttempts: pending}))
 			if blocked {
 				if strings.Contains(got, action) {
 					t.Errorf("remediation = %q must not recommend %q while an attempt is unresolved", got, action)
@@ -259,9 +260,9 @@ func TestAuditTransitionRemediationRespectsUnresolvedAttempt(t *testing.T) {
 			}
 		}
 	}
-	other := auditTransitionRemediation("other", "default", attempts)
-	if other != "default" {
-		t.Errorf("an unrelated tool's remediation changed: %q", other)
+	other := auditTransitionRemediation("default", exec.PendingRecoveries(&state.State{InstallAttempts: attempts}))
+	if !strings.Contains(other, "forget demo") {
+		t.Errorf("an unrelated tool must acknowledge the state-root-wide fence: %q", other)
 	}
 }
 
@@ -290,6 +291,9 @@ func TestAuditReportsUnresolvedInstallAttempt(t *testing.T) {
 	if strings.Contains(finding.Message, "http/http") {
 		t.Errorf("message repeats the method as kind: %+v", finding)
 	}
+	if !strings.Contains(finding.Remediation, "child processes have stopped") {
+		t.Errorf("remediation omits process termination prerequisite: %+v", finding)
+	}
 	if !strings.Contains(finding.Remediation, "forget demo") {
 		t.Errorf("remediation does not name the release command: %+v", finding)
 	}
@@ -302,6 +306,9 @@ func TestAuditReportsUnresolvedInstallAttempt(t *testing.T) {
 	}
 	if strings.Contains(missing.Remediation, "install --only") {
 		t.Errorf("W_TOOL_MISSING remediation contradicts the blocked attempt: %+v", missing)
+	}
+	if !strings.Contains(missing.Remediation, "child processes have stopped") {
+		t.Errorf("remediation omits process termination prerequisite: %+v", missing)
 	}
 	if !strings.Contains(missing.Remediation, "forget demo") {
 		t.Errorf("W_TOOL_MISSING remediation does not name the release command: %+v", missing)

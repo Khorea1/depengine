@@ -29,6 +29,9 @@ func TestOrdinaryInstallAttemptBlocksRestartRegardlessOfInventory(t *testing.T) 
 	if err == nil || !strings.Contains(err.Error(), "no automatic retry or adoption") {
 		t.Fatalf("recovery = %v, want hard block", err)
 	}
+	if !strings.Contains(err.Error(), "child processes have stopped") {
+		t.Fatalf("recovery omits process termination prerequisite: %v", err)
+	}
 	if err := ex.discardUnstartedInstallAttempt(ctx, "probe"); err != nil {
 		t.Fatalf("release pre-entry failure: %v", err)
 	}

@@ -91,7 +91,27 @@ hook that can run, and before the adapter when no hook ran. A hook is arbitrary
 code, so its effects are unknown even when it succeeds. The boundary is
 released only by a committed install recorded in the same atomic save or by an
 explicit `forget`; a retry, or another method candidate, cannot silently re-run
-the hook or the installer. Once a before-hook has run, a later failure in that
+the hook or the installer. A killed depengine process can leave its installer
+and descendants running after its mutation locks are released. Before using
+`forget` to release an attempt, the operator must ensure those processes have
+stopped, inspect inventory and external effects, and repair them as needed.
+`forget` does not verify process termination or lifecycle completion. New `remove`
+and `undo` mutations are also refused while any ordinary attempt remains in
+the current state root, even for another logical tool: the unknown effects
+may overlap. Read-only removal previews and snapshot listing remain available.
+The same refusal applies to any active preparation or replacement WAL,
+including `remove --all --force`. `forget` must not drop tracking or ownership
+claims while either WAL exists: those records are recovery evidence. If an
+ordinary attempt coexists with either WAL, `forget <tool>` for that attempt
+acknowledges only the attempt, preserving every tracked tool, claim and WAL.
+This avoids deadlocking the executor's ordinary-attempt-first recovery order.
+Its JSON result adds `data.attempt_only: true`; after recovery, run `forget`
+again if dropping tracking is still needed. For WAL-only recovery, ensure
+previous installers and descendants have stopped, inspect the host and run
+`install` with the original schema and matching lockfile when applicable.
+Recovery may still refuse ambiguous outcomes; do not delete WALs to bypass it.
+This is not a cross-state or cross-user recovery fence.
+Once a before-hook has run, a later failure in that
 candidate, including a failed prerequisite, is terminal for the tool instead of
 a fallback. A before-upgrade hook gets the same marker, but the replacement WAL
 is the durable boundary once it exists: creating that WAL deletes the marker in

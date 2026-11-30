@@ -383,10 +383,10 @@ behavior.
 | `depengine check <tool>` | Check one tool |
 | `depengine status` | Show recorded install state |
 | `depengine doctor` | Diagnose the host, layers, managers, elevation, and lock |
-| `depengine why <tool>` | Show which method would be chosen and why |
+| `depengine why <tool>` | Show which method would be chosen and why, or pending state-root recovery |
 | `depengine explain <term>` | Look up a schema field, method, or error code offline |
 | `depengine diff` | Compare two state files |
-| `depengine audit` | Reconcile schema, lock, state, and host identity |
+| `depengine audit` | Reconcile schema, lock, state, and host identity; report pending recovery |
 | `depengine remove <tool>` | Remove a tool |
 | `depengine forget <tool>` | Remove tracked state or explicitly release an unresolved install attempt after inspecting the host; does not uninstall |
 
@@ -648,7 +648,8 @@ layers, available managers, elevation, and lock state without changing anything.
 | `schema.toml` is rejected | Run `depengine validate`. The error includes `line:column`, a minimal example, and a docs link. Use `depengine explain <term>` for field help. |
 | One tool fails while others install | Run `depengine why <tool>` to see candidate selection and `depengine doctor` to check manager availability. |
 | `--frozen-lockfile` rejects the lock | Run `depengine update`, review the change, and commit the refreshed lock. |
-| An install is blocked by an `unresolved install attempt` | An earlier installer may have been interrupted after changing the host. Inspect package inventory and external side effects; clean up manually if needed, then explicitly `depengine forget <tool>` to acknowledge the uncertainty. This does not uninstall packages. |
+| `install`, `remove` or `undo` is blocked by an `unresolved install attempt` | An earlier installer may have been interrupted after changing the host. Ensure the previous installer and its child processes have stopped. Inspect package inventory and external side effects; clean up manually if needed, then explicitly `depengine forget <tool>` to acknowledge the uncertainty. This does not uninstall packages. |
+| `remove`, `undo` or `forget` is blocked by an unresolved preparation or replacement transaction | Stop previous installers and their descendants, inspect the host, then resume recovery with `install` using the original schema and matching lockfile when applicable. `--force` does not bypass the guard. If an ordinary attempt coexists with a WAL, `forget <tool>` acknowledges only that attempt; tracking and ownership remain until recovery. Inspect with `depengine audit` or `depengine why <tool>`. |
 | A hook or build command is blocked | Review the code, then rerun with `--allow-arbitrary-code`. |
 | Windows refuses to replace the executable | Use a release artifact or rerun the bootstrap script; Windows cannot swap a running binary. |
 

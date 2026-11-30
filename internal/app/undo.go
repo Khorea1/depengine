@@ -83,7 +83,7 @@ func newUndoCmd() *cobra.Command {
 		Use:     "undo",
 		Aliases: []string{"rollback"},
 		Short:   ifPT("Reverter para um snapshot anterior do estado", "Revert to a previous state snapshot"),
-		Long:    ifPT("Reverte para um snapshot anterior do estado. A remoção de ferramentas adicionadas depois do snapshot verifica o alvo registrado antes de agir; ferramentas apenas observadas externamente e observações drifted, unknown ou broken preservam o state e falham.", "Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail."),
+		Long:    ifPT("Reverte para um snapshot anterior do estado. A remoção de ferramentas adicionadas depois do snapshot verifica o alvo registrado antes de agir; ferramentas apenas observadas externamente e observações drifted, unknown ou broken preservam o state e falham. Recusa mutações enquanto houver uma tentativa de instalação ou journal de preparação ou substituição pendente neste state root; --list permanece disponível.", "Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail. Refuses mutations while an install attempt or preparation or replacement journal is unresolved in this state root; --list remains available."),
 		Example: `  depengine undo --list                # list available snapshots
   depengine undo --snapshot <path>     # restore one snapshot`,
 		GroupID: groupManage,
@@ -137,6 +137,10 @@ func runUndo(ctx context.Context, undoList *bool, undoSpecific *string, undoJSON
 	defer func() { _ = ls.Close() }()
 
 	curState := ls.State()
+	if err := destructiveRecoveryError(curState); err != nil {
+		log.Default.Error("pending recovery", "error", err)
+		return exitWithCode(3)
+	}
 	added := diffUndoTools(curState.Tools, snapState.Tools)
 	if len(added) == 0 {
 		// Do not restore snapshot state here: tools the user deliberately

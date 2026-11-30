@@ -1,5 +1,36 @@
 # Roadmap
 
+**Recovery diagnostics (2026-11-29):** `audit` reports all persisted ordinary,
+replacement and preparation recovery boundaries as errors, including tools
+outside the requested schema. `why` defers candidate selection and reports the
+ordered recovery boundaries without probing candidates. Guidance preserves WAL
+evidence and points to the first boundary before new installation work. This
+is a diagnostic improvement, not new recovery or cross-state guarantees.
+
+**Recovery fence for destructive commands (2026-11-29):** `remove` and
+`undo` now refuse to mutate the current state root while any ordinary install
+attempt is unresolved, including a different logical tool. The same recovery
+diagnostic as `install` is used; `remove --dry-run` and `undo --list` remain
+available. Real npm failure and SIGKILL probes passed 22 and 28 checks,
+respectively, with an independent HTTP installation preserved until explicit
+recovery. No cross-state fence, new format or expanded support claim. See
+[decision 050](research/2026-11-29-product-scope-050.md).
+
+**Abrupt CLI termination (2026-11-29):** Real npm recovery passes 22 checks
+with SIGKILL of depengine while a postinstall is still active. Retry refuses
+both while the orphaned installer runs and after npm reports the package
+present. Recovery requires quiescence, manual inspection/repair and `forget`;
+CLI diagnostics now say so. This is not automatic orphan detection or a proof
+of global serialization. See [decision 050](research/2026-11-29-product-scope-050.md).
+
+**Policy lifecycle evidence (2026-11-29):** A real npm 10.9.2 loopback
+registry probe on Debian 13 passes 16 checks: a failed postinstall leaves an
+unresolved attempt without a lock, retry refuses without fallback, explicit
+repair/forget permits success, and update/frozen replay/removal preserve the
+v2 lock. Incoming Mint logs also establish the one-platform kubectl pilot and
+real HTTP fallback. No recipe migration or expanded support claim; see
+[decision 050](research/2026-11-29-product-scope-050.md).
+
 **Scope decision 050 (2026-11-29):** Reduce and recompose incrementally;
 retain the policy and conservative safety core, prefer existing external
 managers, freeze catalog/adapter growth and defer the universal claim ledger.

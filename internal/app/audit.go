@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/lock"
 	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/plan"
@@ -118,6 +119,8 @@ func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoMa
 	}
 	defer func() { _ = ls.Close() }()
 	st := ls.State()
+	recovery := exec.PendingRecoveries(st)
+	auditRecovery(report, recovery)
 
 	schemaPath := st.SchemaPath
 	if *auditSchema != "" {
@@ -161,13 +164,13 @@ func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoMa
 	if st.SchemaPath != "" && st.SchemaPath != project.SchemaPath {
 		report.add("state", "warning", "W_STATE_SCHEMA_PATH", "",
 			fmt.Sprintf("state was recorded against %s", st.SchemaPath),
-			"run 'depengine install' with the current schema to refresh tracked state")
+			auditTransitionRemediation("run 'depengine install' with the current schema to refresh tracked state", recovery))
 	}
 
 	lk := auditLock(report, project, lockOverride...)
-	auditState(ctx, report, project, lk, st.Tools, st.InstallAttempts)
+	auditState(ctx, report, project, lk, st.Tools, recovery)
 	auditOwnership(report, st, project.SchemaPath)
-	auditRecovery(report, st)
+	auditPreserveRecoveryEvidence(report, recovery)
 
 	code := 0
 	severity := report.summarize()
@@ -261,7 +264,7 @@ func auditLock(report *auditReport, project *loadedProject, override ...string) 
 }
 
 // auditState reconciles tracked state against schema and host identity.
-func auditState(ctx context.Context, report *auditReport, project *loadedProject, lk *lock.Lock, installed map[string]state.ToolState, attempts map[string]state.InstallAttempt) {
+func auditState(ctx context.Context, report *auditReport, project *loadedProject, lk *lock.Lock, installed map[string]state.ToolState, recovery []exec.RecoveryFinding) {
 	rows, err := statusRows(ctx, project, lk, installed, false)
 	if err != nil {
 		report.add("state", "error", "E_STATE_PROBE_FAILED", "", err.Error(),
@@ -284,15 +287,15 @@ func auditState(ctx context.Context, report *auditReport, project *loadedProject
 			// The warning above distinguishes an external observation from managed state.
 		case "missing":
 			message := "schema expects this tool but state has no installation"
-			if _, pending := attempts[row.Name]; pending {
-				message += "; an unresolved installer entry blocks reinstalling"
+			if len(recovery) != 0 {
+				message += "; new installation work awaits state-root recovery"
 			}
 			report.add("state", "warning", "W_TOOL_MISSING", row.Name, message,
-				auditTransitionRemediation(row.Name, "run 'depengine why "+row.Name+"' to confirm the host has no unresolved install, then 'depengine install --only "+row.Name+"'", attempts))
+				auditTransitionRemediation("run 'depengine why "+row.Name+"' to confirm the host has no unresolved install, then 'depengine install --only "+row.Name+"'", recovery))
 		case "outdated":
 			report.add("state", "warning", "W_TOOL_OUTDATED", row.Name,
 				"installed identity no longer matches the schema or pinned version",
-				auditTransitionRemediation(row.Name, "run 'depengine upgrade --only "+row.Name+"'", attempts))
+				auditTransitionRemediation("run 'depengine upgrade --only "+row.Name+"'", recovery))
 		case "orphaned":
 			report.add("state", "warning", "W_TOOL_ORPHANED", row.Name,
 				"tracked in state but absent from the schema",
@@ -303,7 +306,7 @@ func auditState(ctx context.Context, report *auditReport, project *loadedProject
 				detail = "installed target is broken: " + row.Verification.Detail
 			}
 			report.add("state", "error", "E_TOOL_BROKEN", row.Name, detail,
-				auditTransitionRemediation(row.Name, "run 'depengine install --only "+row.Name+"'", attempts))
+				auditTransitionRemediation("run 'depengine install --only "+row.Name+"'", recovery))
 		case "unknown":
 			detail := "host identity could not be verified"
 			if row.Verification != nil && row.Verification.Detail != "" {
@@ -315,44 +318,51 @@ func auditState(ctx context.Context, report *auditReport, project *loadedProject
 	}
 }
 
-// auditTransitionRemediation replaces an install or upgrade instruction that
-// the unresolved installer entry would refuse, so the report never asks for an
-// operation it also says is blocked.
-func auditTransitionRemediation(tool, defaultRemediation string, attempts map[string]state.InstallAttempt) string {
-	if _, pending := attempts[tool]; !pending {
+// auditTransitionRemediation directs the operator to the first recovery boundary
+// before proposing any new installation work, including unrelated tools.
+func auditTransitionRemediation(defaultRemediation string, recovery []exec.RecoveryFinding) string {
+	if len(recovery) == 0 {
 		return defaultRemediation
 	}
-	return fmt.Sprintf("inspect the physical installation and side effects, then run 'depengine forget %s' to release the blocked attempt before retrying", tool)
+	return recovery[0].Message + "; " + recovery[0].Remediation
 }
 
-// auditRecovery reports durable installer-entry boundaries left by an install
-// that may have changed the host without completing. Those attempts block
-// automatic retry and adoption, so they must be visible before the operator
-// runs install again, even when the manager inventory looks clean.
-func auditRecovery(report *auditReport, st *state.State) {
-	tools := make([]string, 0, len(st.InstallAttempts))
-	for tool := range st.InstallAttempts {
-		tools = append(tools, tool)
+// auditPreserveRecoveryEvidence suppresses advice to discard tracking or
+// regenerate the lock needed by a pending transaction. Inspection remains safe.
+func auditPreserveRecoveryEvidence(report *auditReport, recovery []exec.RecoveryFinding) {
+	hasWAL := false
+	for _, finding := range recovery {
+		if finding.ReasonCode != exec.ReasonInstallAttemptUnresolved {
+			hasWAL = true
+			break
+		}
 	}
-	sort.Strings(tools)
-	for _, tool := range tools {
-		attempt := st.InstallAttempts[tool]
-		method := attempt.Method
-		if attempt.MethodKind != "" && attempt.MethodKind != attempt.Method {
-			if method != "" {
-				method += "/"
-			}
-			method += attempt.MethodKind
+	if !hasWAL {
+		return
+	}
+	for i := range report.Findings {
+		finding := &report.Findings[i]
+		switch finding.Code {
+		case "W_OWNERSHIP_FOREIGN_SCHEMA", "I_ORPHAN_PREREQUISITE", "W_OWNERSHIP_UNTRACKED_DEPENDENT", "W_TOOL_EXTERNAL_OBSERVED", "W_TOOL_ORPHANED", "E_LOCK_UNREADABLE", "E_LOCK_INVALID", "E_LOCK_STALE", "W_LOCK_MISSING":
+			finding.Remediation = "preserve tracking, ownership and the original lockfile until recovery completes; " + auditTransitionRemediation("", recovery)
 		}
-		if method == "" {
-			method = "an unknown method"
+	}
+}
+
+// auditRecovery reports durable boundaries even if the requested schema is
+// missing or invalid, since pending recovery is a state-root-wide condition.
+func auditRecovery(report *auditReport, recovery []exec.RecoveryFinding) {
+	for _, finding := range recovery {
+		var code string
+		switch finding.ReasonCode {
+		case exec.ReasonInstallAttemptUnresolved:
+			code = "E_INSTALL_ATTEMPT_UNRESOLVED"
+		case exec.ReasonReplacementRecoveryPending:
+			code = "E_REPLACEMENT_RECOVERY_PENDING"
+		case exec.ReasonPreparationRecoveryPending:
+			code = "E_PREPARATION_RECOVERY_PENDING"
 		}
-		message := fmt.Sprintf("installer entry via %s was never confirmed to complete", method)
-		if attempt.StartedAt != "" {
-			message += " (started " + attempt.StartedAt + ")"
-		}
-		report.add("state", "error", "E_INSTALL_ATTEMPT_UNRESOLVED", tool, message,
-			fmt.Sprintf("inspect the physical installation and any side effects, then run 'depengine forget %s' to release the blocked attempt", tool))
+		report.add("state", "error", code, finding.Tool, finding.Message, finding.Remediation)
 	}
 }
 

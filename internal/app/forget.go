@@ -20,7 +20,7 @@ func newForgetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "forget <tool>",
 		Short:   ifPT("Esquecer uma ferramenta sem tentar removê-la do sistema", "Forget a tool from state without removing it from the system"),
-		Long:    ifPT("Remove o rastreamento da ferramenta e libera tentativas de instalação não resolvidas após inspeção manual; o sistema não é alterado. Para um nome não rastreado, libera reivindicações pendentes de recursos compartilhados e descarta um registro de ownership de pré-requisito com zero referências; recusa enquanto ferramentas rastreadas ainda exigirem o pré-requisito.", "Drop the tool's tracking and acknowledge unresolved install attempts after manual inspection; the system is untouched. For an untracked name, releases dangling shared-resource claims and drops a zero-reference prerequisite ownership record; refuses while tracked tools still require the prerequisite."),
+		Long:    ifPT("Remove o rastreamento da ferramenta e libera tentativas de instalação não resolvidas após confirmar que o instalador anterior e seus processos filhos terminaram e inspecionar os efeitos manualmente; o sistema não é alterado. Para um nome não rastreado, libera reivindicações pendentes de recursos compartilhados e descarta um registro de ownership de pré-requisito com zero referências; recusa enquanto ferramentas rastreadas ainda exigirem o pré-requisito. Enquanto houver um journal de preparação ou substituição pendente, recusa mudanças de rastreamento; se o nome tiver uma tentativa ordinária pendente, libera somente essa tentativa, preservando o rastreamento e ownership para recuperação.", "Drop the tool's tracking and acknowledge unresolved install attempts after ensuring the previous installer and its child processes have stopped and inspecting their effects; the system is untouched. For an untracked name, releases dangling shared-resource claims and drops a zero-reference prerequisite ownership record; refuses while tracked tools still require the prerequisite. While a preparation or replacement journal is pending, tracking changes are refused; if the name has an unresolved ordinary install attempt, only that attempt is acknowledged, preserving tracking and ownership for recovery."),
 		Example: `  depengine forget nvim   # drop install state; the system is untouched`,
 		GroupID: groupManage,
 		Args:    cobra.ExactArgs(1),
@@ -52,7 +52,17 @@ func runForgetContext(ctx context.Context, toolName string, jsonOut bool) error 
 	defer func() { _ = ls.Close() }()
 	st := ls.State()
 	_, pendingInstall := st.InstallAttempts[toolName]
-	if _, ok := st.Tools[toolName]; !ok {
+	// Recovery processes ordinary attempts before either WAL. Do not deadlock
+	// that ordering, but preserve all tracking and resource claims until the
+	// WAL has been reconciled.
+	attemptOnly := false
+	if err := pendingTransactionError(st); err != nil {
+		if !pendingInstall {
+			log.Default.Error("pending recovery", "error", err)
+			return exitWithCode(3)
+		}
+		attemptOnly = true
+	} else if _, ok := st.Tools[toolName]; !ok {
 		if !pendingInstall {
 			if err := forgetUntrackedTool(st, toolName); err != nil {
 				log.Default.Error("forget", "tool", toolName, "error", err)
@@ -79,8 +89,9 @@ func runForgetContext(ctx context.Context, toolName string, jsonOut bool) error 
 		}
 		delete(st.Tools, toolName)
 	}
-	// Explicit forget acknowledges that the operator inspected the external
-	// effects. It does not uninstall anything or verify lifecycle completion.
+	// Explicit forget acknowledges that the operator ensured the installer and
+	// its descendants stopped and inspected the effects. It does not uninstall
+	// anything or verify lifecycle completion.
 	delete(st.InstallAttempts, toolName)
 	if err := ls.Save(); err != nil {
 		log.Default.Error("save state", "error", err)
@@ -90,9 +101,17 @@ func runForgetContext(ctx context.Context, toolName string, jsonOut bool) error 
 		log.Default.Warn("host registry not updated", "error", err)
 	}
 
-	log.Default.Info("forgotten", "tool", toolName)
+	if attemptOnly {
+		log.Default.Warn("install attempt acknowledged; tracking and ownership preserved for pending transaction recovery; run forget again after recovery if needed", "tool", toolName)
+	} else {
+		log.Default.Info("forgotten", "tool", toolName)
+	}
 	if jsonOut {
-		if err := writeMachineOutput(os.Stdout, "forget", map[string]string{"tool": toolName}); err != nil {
+		payload := map[string]any{"tool": toolName}
+		if attemptOnly {
+			payload["attempt_only"] = true
+		}
+		if err := writeMachineOutput(os.Stdout, "forget", payload); err != nil {
 			return exitWithCode(3)
 		}
 	}

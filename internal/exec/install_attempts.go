@@ -64,15 +64,23 @@ func (ex *Executor) blockUnresolvedInstallAttempts(ctx context.Context) error {
 		return fmt.Errorf("load unresolved install attempts: %w", err)
 	}
 	defer func() { _ = locked.Close() }()
-	if len(locked.State().InstallAttempts) == 0 {
+	return UnresolvedInstallAttemptError(locked.State())
+}
+
+// UnresolvedInstallAttemptError checks an already loaded state snapshot before
+// host mutation. Callers performing mutations must hold the mutation lock and
+// use the state loaded under that lock. A logical name cannot bound arbitrary
+// installer effects, so any unresolved attempt blocks new mutations.
+func UnresolvedInstallAttemptError(st *depstate.State) error {
+	if len(st.InstallAttempts) == 0 {
 		return nil
 	}
-	tools := make([]string, 0, len(locked.State().InstallAttempts))
-	for tool := range locked.State().InstallAttempts {
+	tools := make([]string, 0, len(st.InstallAttempts))
+	for tool := range st.InstallAttempts {
 		tools = append(tools, tool)
 	}
 	sort.Strings(tools)
 	name := tools[0]
-	attempt := locked.State().InstallAttempts[name]
-	return fmt.Errorf("unresolved install attempt for %q via %s (kind %s): previous installer may have changed the host without completing; inspect the physical installation and side effects, clean up manually if needed, then explicitly run 'depengine forget %s' to release the blocked attempt; no automatic retry or adoption", name, attempt.Method, attempt.MethodKind, name)
+	attempt := st.InstallAttempts[name]
+	return fmt.Errorf("unresolved install attempt for %q via %s (kind %s): previous installer may have changed the host without completing; ensure the previous installer and its child processes have stopped, inspect the physical installation and side effects, clean up manually if needed, then explicitly run 'depengine forget %s' to release the blocked attempt; no automatic retry or adoption", name, attempt.Method, attempt.MethodKind, name)
 }

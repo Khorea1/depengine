@@ -211,3 +211,89 @@ asdf = { pkg = "kubernetes/kubernetes/kubectl", backend = "aqua", version = "1.3
 
 The command-double tests do not establish upstream integrity or platform parity.
 No direct distribution backend or recipe is removed in this delivery.
+
+### Lifecycle evidence (2026-11-29)
+
+The incoming `dev-notes` evidence records a real kubectl pilot on Linux Mint
+22.3 x86_64 at `07ce0d1`, with mise 2026.11.14 and isolated writable HOME/XDG
+roots in Bubblewrap. Full update, frozen install, idempotent replay, real mise
+inventory and removal passed. kubectl 1.37.2 executed and its binary SHA-256
+matched the direct recipe's Linux amd64 literal
+`c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4`.
+The lock was unchanged and inventory empty after removal. This is one
+platform and one release, not artifact or registry pinning parity. The mise
+release checksum was checked via HTTPS, not publisher signature. The
+incoming Mint evidence also records a real HTTP fallback when mise was absent,
+including frozen replay and removal. See `dev-notes:assets/voyage-mint-2026-11-29/`
+and `dev-notes:assets/voyage-real-fallback-2026-11-29/` (incoming working tree).
+These prior runs were not repeated in this session.
+
+A new [real npm recovery probe](../../tests/platform/npm-recovery.py) at the
+same code baseline passed all 16 checks on a Debian 13 (trixie) x86_64 sandbox,
+Go 1.27.4, Node 22.16.0 and npm 10.9.2. The fixture uses a local registry with
+an integrity-checked tarball, isolated npm prefix/cache and separate XDG roots.
+Both npm and HTTP are initially eligible. The first unlocked install invokes
+real npm; its postinstall reads the persisted attempt, writes a marker and
+exits 42. Depengine exits 1 without a tracked tool or project lock. Retry exits
+3 with the same state and no repeated effect or HTTP fallback. npm removed its
+own failed package; the external marker survived. After inspecting inventory,
+repairing the known effect and explicitly forgetting the attempt, installation
+and idempotent replay succeed. `update` generates a v2 exact npm identity;
+frozen replay and removal leave the lock unchanged. No HTTP fallback executes.
+
+This adds validation of the changed unlocked policy boundary, not a new
+adapter, state format, lock format or support claim. It is not a process-crash
+probe, a real native-manager recovery, a repeat on Mint, or upstream mise/Aqua
+verification. The Debian sandbox had no disposable Mint VM or mise binary;
+no external network or system package mutation was needed. Keep the three
+shipped direct distribution recipes, Gate D and the reader deprecation gate
+unchanged. The maintenance trial and remaining platform checks stay open.
+
+### Abrupt CLI termination (2026-11-29)
+
+The same npm probe now supports `--interrupt` and passed 22 checks on Debian
+13 x86_64, Go 1.27.4, Node 22.16.0 and npm 10.9.2 (code baseline `07ce0d1`
+plus recovery guidance changes). A real postinstall checks the durable entry,
+writes an external marker and pauses at a file barrier. SIGKILL targets only
+depengine; npm and the hook survive. Retry exits 3 with identical state, one
+external effect, no lock and no HTTP fallback. The orphaned manager then
+finishes with the package in real npm inventory. A second retry still exits 3
+without adopting it. After the isolated process session is quiescent, manual
+npm removal, marker repair and explicit `forget` allow the full lifecycle,
+including frozen replay/removal with an unchanged lock. The original failure
+mode was rerun and passed all 16 checks.
+
+This confirms the ordinary-install fence across abrupt CLI death, even when the
+manager later succeeds. It also exposes a recovery prerequisite: depengine's
+mutation locks do not establish that orphaned installers have stopped. Install,
+why, audit and forget help now tell operators to ensure the previous installer
+and its descendants have stopped before inspecting, repairing and forgetting.
+This is guidance, not automatic detection or containment of orphaned processes.
+Do not infer cross-state serialization, power-loss durability, Windows, Termux,
+Mint native-manager or mise recovery from this probe. No new adapter or state
+format; the scope freeze and maintenance trial remain unchanged.
+
+### Close the destructive-command bypass (2026-11-29)
+
+At `07ce0d1` plus the incoming recovery work, regression tests reproduced
+`remove` and `remove --all --force` returning success and `undo` reaching the
+removal path while an ordinary install attempt for another tool was pending.
+Both commands now reuse the executor's attempt check under their existing
+mutation and state locks. Exit 3 preserves the entire state and all tracked
+installations; read-only removal previews and snapshot listing still work.
+Unknown effects are not bounded by logical tool name. The check applies to the
+current state root only, does not detect orphaned processes and does not extend
+to other journal types or the global claim ledger.
+
+The extended npm probe on Debian 13.3 x86_64 (Go 1.27.4, Node 22.16.0, npm
+10.9.2) passed 22 failure-mode checks and 28 interruption-mode checks. An
+independent checksum-pinned HTTP tool was installed before the npm attempt.
+While the attempt remained unresolved, all three destructive CLI invocations
+refused (exit 3), preserving the HTTP bytes and state; previews and listing
+succeeded. In the interruption mode, npm's postinstall was still running.
+After quiescence, inspection, repair and `forget`, the original lifecycle
+passed and `undo` removed the HTTP tool while preserving the v2 lock. Logs:
+`dev-notes:assets/npm-recovery-fence-2026-11-29/`. Full `go test -race ./...`,
+`go vet ./...`, and `go build -o /tmp/depengine-validated .` passed. These are
+Linux loopback probes, not evidence for real Mint native-manager recovery or
+other platforms. The scope decision and Gate D remain unchanged.

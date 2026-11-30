@@ -108,6 +108,10 @@ designated incompatible release and documents a deprecation window; removal is
 permitted only after that window ends. Until then, lock v1 retains its existing
 method-specific read, application, and frozen-validation behavior.
 
+The maintainer decided on 2026-11-29 to retain v1 reading for now, without
+selecting an incompatible release or deprecation window. Removing it still
+requires both decisions and the end of the announced window.
+
 The profiled-update v1 writer is retired: every successful `update` writes a
 complete v2 projection. The install v1 writer is also retired. Without a
 lock, non-frozen install resolves reached candidates without persisting shared

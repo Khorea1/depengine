@@ -330,6 +330,9 @@ func TestWhyReportsUnresolvedInstallAttemptAsBlocked(t *testing.T) {
 		if candidate.Status != "failed" || candidate.ReasonCode != exec.ReasonInstallAttemptUnresolved {
 			t.Fatalf("candidate = %+v, want failed/%s", candidate, exec.ReasonInstallAttemptUnresolved)
 		}
+		if !strings.Contains(candidate.Detail, "child processes have stopped") {
+			t.Fatalf("candidate detail omits process termination prerequisite: %+v", candidate)
+		}
 		if !strings.Contains(candidate.Detail, "forget demo") {
 			t.Fatalf("candidate detail does not name the release command: %+v", candidate)
 		}

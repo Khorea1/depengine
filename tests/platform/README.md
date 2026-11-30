@@ -95,3 +95,43 @@ through the same production adapter used by default native and explicit dnf /
 zypper methods. Container results currently establish Fedora RPM 6.0.2 with
 SQLite and openSUSE Leap 15.6 RPM 4.14.3 with NDB; they do not imply conformance
 for unprobed RPM releases or other distributions.
+
+## Real npm recovery without a project lock
+
+`npm-recovery.py` exercises the policy/reproducibility separation from
+[decision 050](../../docs/research/2026-11-29-product-scope-050.md) with real
+npm and a dependency-free fixture served by a loopback registry. Run on a
+disposable Linux host with Python 3.11+, Node.js and npm on PATH:
+
+```sh
+go build -o /tmp/depengine-recovery .
+python3 tests/platform/npm-recovery.py /tmp/depengine-recovery
+```
+
+The probe creates a temporary HOME, XDG roots, npm prefix and cache; it does
+not use an external registry or sudo. It checks both candidates are eligible,
+then makes the npm postinstall verify the durable attempt, write an external
+marker and exit 42. The next install must refuse without re-running the hook,
+changing state or reaching the HTTP fallback. An independently installed HTTP
+tool must survive blocked `remove`, `remove --all --force` and `undo`; dry-run
+removal and snapshot listing remain available. After checking npm inventory,
+repairing the fixture effect and explicitly forgetting the attempt, the probe
+installs, repeats, generates a v2 lock through `update`, replays frozen and
+removes. It then undoes the independent HTTP installation. It checks the exact
+lock identity and unchanged lock bytes.
+
+Run the separate abrupt-termination scenario (also requires procps `ps`):
+
+```sh
+python3 tests/platform/npm-recovery.py /tmp/depengine-recovery --interrupt
+```
+
+The fixture pauses inside the real npm postinstall after writing its marker.
+The harness sends SIGKILL only to depengine and confirms the hook is still
+running. A fresh install must refuse while the manager is active. After the
+harness releases the hook and the isolated process session has no live members,
+real npm inventory must show the package present; another install must still
+refuse without adoption or fallback. The harness manually removes the package
+and repairs the marker before `forget`, then repeats the successful lifecycle.
+It kills remaining fixture processes on failure. The two modes cover real npm
+on Linux, not power loss, native-manager recovery or other platforms.
