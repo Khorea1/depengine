@@ -133,14 +133,14 @@ native = true
 	if err := execCmd(newUpdateCmd(), "--with-optional", "--lock", desktop, "--quiet"); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(desktop)
+	before, err := os.ReadFile(desktop) // #nosec G304 -- path is inside the test's temporary directory.
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := execCmd(newUpdateCmd(), "--without-optional", "--lock", server, "--quiet"); err != nil {
 		t.Fatal(err)
 	}
-	after, err := os.ReadFile(desktop)
+	after, err := os.ReadFile(desktop) // #nosec G304 -- path is inside the test's temporary directory.
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("server update changed desktop lock")
 	}
