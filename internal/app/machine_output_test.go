@@ -183,6 +183,32 @@ func TestMachineOutputEnvelope(t *testing.T) {
 			},
 		},
 		{
+			name:    "upgrade-no-changes",
+			command: "upgrade",
+			args: func(t *testing.T) ([]string, []string) {
+				dir := t.TempDir()
+				writeTestLock(t, dir, nil)
+				return []string{"XDG_STATE_HOME=" + t.TempDir()}, []string{"--schema", schemaPath, "--lock", filepath.Join(dir, "depengine.lock"), "--no-manifest", "--dry-run", "--json"}
+			},
+			assert: func(t *testing.T, data map[string]any) {
+				if data["upgraded"] != float64(0) {
+					t.Errorf("upgrade result = %v, want no upgrades", data)
+				}
+			},
+		},
+		{
+			name:    "journal",
+			command: "journal",
+			args: func(t *testing.T) ([]string, []string) {
+				return []string{"XDG_STATE_HOME=" + t.TempDir()}, []string{"--json"}
+			},
+			assert: func(t *testing.T, data map[string]any) {
+				if data["count"] != float64(0) {
+					t.Errorf("journal count = %v, want 0", data["count"])
+				}
+			},
+		},
+		{
 			name:    "forget",
 			command: "forget",
 			args: func(t *testing.T) ([]string, []string) {
@@ -254,34 +280,65 @@ func TestMachineOutputEnvelope(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			env, args := tc.args(t)
-			code, stdout, stderr := runCommandStreams(t, tc.command, env, args...)
-			if code != 0 {
-				t.Fatalf("%s exit = %d, want 0 (stdout: %q; stderr: %q)", tc.name, code, stdout, stderr)
-			}
-			envl := decodeEnvelope(t, stdout)
-			if envl.Version != machineOutputVersion {
-				t.Errorf("version = %d, want %d", envl.Version, machineOutputVersion)
-			}
-			if envl.Command != tc.command {
-				t.Errorf("command = %q, want %q", envl.Command, tc.command)
-			}
-			if len(envl.Data) == 0 || string(envl.Data) == "null" {
-				t.Fatalf("data is empty for %s", tc.name)
-			}
-			if tc.wantArray {
-				if err := decodeMachineArray(envl.Data); err != nil {
-					t.Fatalf("%s data must be an array: %v; stderr: %q", tc.name, err, stderr)
+		for _, format := range []string{"--json", "--format=json"} {
+			t.Run(tc.name+"/"+format, func(t *testing.T) {
+				env, args := tc.args(t)
+				for i, arg := range args {
+					if arg == "--json" {
+						args[i] = format
+					}
 				}
-				return
-			}
-			data, err := decodeMachineObject(envl.Data)
-			if err != nil {
-				t.Fatalf("%s data must be an object: %v; stderr: %q", tc.name, err, stderr)
-			}
-			if tc.assert != nil {
-				tc.assert(t, data)
+				code, stdout, stderr := runCommandStreams(t, tc.command, env, args...)
+				if code != 0 {
+					t.Fatalf("%s exit = %d, want 0 (stdout: %q; stderr: %q)", tc.name, code, stdout, stderr)
+				}
+				envl := decodeEnvelope(t, stdout)
+				if envl.Version != machineOutputVersion {
+					t.Errorf("version = %d, want %d", envl.Version, machineOutputVersion)
+				}
+				if envl.Command != tc.command {
+					t.Errorf("command = %q, want %q", envl.Command, tc.command)
+				}
+				if len(envl.Data) == 0 || string(envl.Data) == "null" {
+					t.Fatalf("data is empty for %s", tc.name)
+				}
+				if tc.wantArray {
+					if err := decodeMachineArray(envl.Data); err != nil {
+						t.Fatalf("%s data must be an array: %v; stderr: %q", tc.name, err, stderr)
+					}
+					return
+				}
+				data, err := decodeMachineObject(envl.Data)
+				if err != nil {
+					t.Fatalf("%s data must be an object: %v; stderr: %q", tc.name, err, stderr)
+				}
+				if tc.assert != nil {
+					tc.assert(t, data)
+				}
+			})
+		}
+	}
+}
+
+func TestLifecycleMachineFailureFormats(t *testing.T) {
+	home := t.TempDir()
+	badSnapshot := filepath.Join(home, "invalid.json")
+	if err := os.WriteFile(badSnapshot, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "XDG_STATE_HOME=" + home, "XDG_CONFIG_HOME=" + home}
+	for _, tc := range []struct {
+		command string
+		args    []string
+	}{
+		{"upgrade", []string{"--schema", filepath.Join(home, "missing.toml"), "--no-manifest"}},
+		{"undo", []string{"--snapshot", badSnapshot}},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			codeJSON, outJSON, _ := runCommandStreams(t, tc.command, env, append(tc.args, "--json")...)
+			codeFormat, outFormat, _ := runCommandStreams(t, tc.command, env, append(tc.args, "--format=json")...)
+			if codeJSON == 0 || codeJSON != codeFormat || outJSON != outFormat {
+				t.Fatalf("--json: code=%d stdout=%q; --format=json: code=%d stdout=%q", codeJSON, outJSON, codeFormat, outFormat)
 			}
 		})
 	}
