@@ -126,6 +126,42 @@ func TestCrossStateRemovalIsRefusedWhileAnotherRootTracksPackage(t *testing.T) {
 	}
 }
 
+func TestCrossStateRefusesDefaultPackageRemovalAndUndo(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state-b"))
+	other := &state.State{Version: state.CurrentVersion, Tools: map[string]state.ToolState{
+		"alias": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "shared"}},
+	}}
+	if err := state.Save(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.RecordHostRoot(other); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state-a"))
+	st := &state.State{Version: state.CurrentVersion, Tools: map[string]state.ToolState{
+		"shared": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml"},
+	}}
+	adapter := &recordingRemoveAdapter{}
+	sess := testRemoveSession(st, "shared")
+	exec.WithAdapters(adapter)(sess.executor)
+	for _, dry := range []bool{false, true} {
+		sess.dryRun = dry
+		if sess.removeSingleTool("shared") || adapter.called {
+			t.Fatalf("remove (dry=%t) bypassed the cross-root conflict", dry)
+		}
+	}
+	_, succeeded, failed := removeUndoTools(context.Background(), []string{"shared"}, st, sess.executor, "")
+	if !failed || succeeded["shared"] || adapter.called {
+		t.Fatal("undo bypassed the cross-root conflict")
+	}
+	if _, ok := st.Tools["shared"]; !ok {
+		t.Fatal("refused removal discarded tracking")
+	}
+}
+
 func TestUndoRefusesCrossStateRemoval(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
