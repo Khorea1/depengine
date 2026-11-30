@@ -168,3 +168,34 @@ accepted by npm 10 and 11 and only authorizes the requested package's scripts;
 `--ignore-scripts` and a user's stricter `allowScripts` policy still take
 precedence. The harness requires a current npm and fails if the fixture hook
 does not run.
+
+## Real dnf-copr preparation crash recovery
+
+`preparation-recovery.sh` covers the other durable WAL: a source-preparation
+journal left in the `applying` phase by an abrupt exit. It runs one disposable
+Fedora container against a real Copr project, so it needs Docker or Podman and
+network access:
+
+```sh
+go build -o /tmp/depengine .
+DEPENGINE_BIN=/tmp/depengine tests/platform/preparation-recovery.sh
+```
+
+The script builds a static binary unless `DEPENGINE_BIN` is set; `IMAGE`, `COPR`
+(default `seaweed/starship`) and `PACKAGE` (default `starship`) may be
+overridden. Inside the container a pass-through `dnf` wrapper performs the real
+`dnf copr enable`, records it, and pauses, so depengine is killed after the host
+mutation but before the journal is confirmed. The harness asserts that the real
+manager process survives, that state records `applying` for `source-0` with no
+installed tool, that `why` reports `preparation_recovery_pending` and `audit`
+reports `E_PREPARATION_RECOVERY_PENDING`, and that `remove` refuses with exit 3.
+Recovery then rolls back the unclaimed source and the resumed install prepares
+it again (the observed mutation sequence is enable, remove, enable), installs
+the package, claims the source, and reports `already installed` on a repeat.
+Removal releases both the package and the depengine-owned Copr repository.
+
+This exercises Fedora's dnf5 copr plugin, which rejects `dnf copr list --enabled`;
+the source manager probes with `dnf copr list` and accepts only repositories that
+are not reported as disabled. The harness covers one manager on one image, not
+power loss, apt/dnf-copr/brew/scoop preparation recovery on other hosts, or other
+platforms.
