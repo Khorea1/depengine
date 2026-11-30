@@ -38,6 +38,7 @@ func normalizeOutputFormat(format *string, jsonFlag *bool) error {
 		*format = "text"
 		return nil
 	case "json":
+		*jsonFlag = true
 		return nil
 	default:
 		return &outputFormatError{value: *format}

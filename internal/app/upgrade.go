@@ -364,7 +364,9 @@ func collectOutdatedTools(ctx context.Context, st *state.State, s *config.Schema
 // reportUpgradeUpToDate covers the nothing-to-do case.
 func reportUpgradeUpToDate(jsonOut bool) error {
 	if jsonOut {
-		fmt.Println(`{"upgraded":0,"skipped":0,"failed":0,"would_upgrade":0,"results":[]}`)
+		return writeMachineOutput(os.Stdout, "upgrade", map[string]any{
+			"upgraded": 0, "skipped": 0, "failed": 0, "would_upgrade": 0, "results": []upgradeResult{},
+		})
 	} else {
 		fmt.Fprintln(os.Stderr, "No upgrades to locked targets.")
 	}
