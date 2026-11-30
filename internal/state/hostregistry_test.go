@@ -95,6 +95,23 @@ func TestConflictingHostRootIgnoresAbandonedEntry(t *testing.T) {
 	}
 }
 
+func TestConflictingHostRootReportsUnreadableRegisteredState(t *testing.T) {
+	tmp := t.TempDir()
+	rootA, rootB := filepath.Join(tmp, "state-a"), filepath.Join(tmp, "state-b")
+	useRoots(t, tmp, rootB)
+	saveRoot(t, map[string]ToolState{
+		"alias": {Method: "npm", MethodKind: "npm", Config: map[string]any{"pkg": "shared"}},
+	})
+	path := DefaultPath()
+	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	useRoots(t, tmp, rootA)
+	if _, _, _, err := ConflictingHostRoot("npm", "shared"); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("unreadable registered state was not reported with its path: %v", err)
+	}
+}
+
 func TestConflictingHostRootReportsCorruptRegistry(t *testing.T) {
 	tmp := t.TempDir()
 	useRoots(t, tmp, filepath.Join(tmp, "state-a"))
@@ -226,6 +243,21 @@ func TestLoadHostRegistryFallsBackToLegacyTempFile(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("legacy temp registry was not read after the durable file disappeared")
+	}
+}
+
+func TestLoadHostRegistryReportsCorruptLegacyFile(t *testing.T) {
+	tmp := t.TempDir()
+	useRoots(t, tmp, filepath.Join(tmp, "state-a"))
+	legacy := legacyHostRegistryPath()
+	if legacy == "" {
+		t.Fatal("legacy registry path is empty")
+	}
+	if err := os.WriteFile(legacy, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := ConflictingHostRoot("npm", "shared"); err == nil {
+		t.Fatal("corrupt legacy registry was ignored")
 	}
 }
 
