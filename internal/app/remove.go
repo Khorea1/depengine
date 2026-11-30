@@ -466,16 +466,12 @@ func (s *removeSession) finalizeRemovedPrerequisite(toolName string) error {
 }
 
 // invokeRemover runs the adapter's Remove for one tool and records success.
-func (s *removeSession) invokeRemover(ctx context.Context, toolName string, toolState state.ToolState, target verifiedRemovalTarget, automatic bool) bool {
+func (s *removeSession) invokeRemover(ctx context.Context, toolName string, toolState state.ToolState, target verifiedRemovalTarget) bool {
 	if err := s.executor.RemoveResolvedCandidate(ctx, s.runner, target.tool, target.method, target.resolvedPlan); err != nil {
 		log.Default.Error("remove failed", "tool", toolName, "error", err)
 		return false
 	}
-	if automatic {
-		log.Default.Info("removed unreferenced prerequisite", "tool", toolName, "method", toolState.Method)
-	} else {
-		log.Default.Info("removed", "tool", toolName, "method", toolState.Method)
-	}
+	log.Default.Info("removed", "tool", toolName, "method", toolState.Method)
 	s.removedThisRun[toolName] = true
 	return true
 }
@@ -518,10 +514,7 @@ func (s *removeSession) reportUnimplementedResourceKinds(toolName string, releas
 	}
 }
 
-// removeTrackedTool removes one state-tracked tool plus its now-unreferenced
-// owned prerequisites. Automatic removals skip root-requested tools (they
-// stay until explicitly removed).
-func (s *removeSession) removeTrackedTool(ctx context.Context, toolName string, automatic bool) bool {
+func (s *removeSession) removeTrackedTool(ctx context.Context, toolName string) bool {
 	toolState, exists := s.state.Tools[toolName]
 	if !exists {
 		return s.removedThisRun[toolName]
@@ -537,9 +530,6 @@ func (s *removeSession) removeTrackedTool(ctx context.Context, toolName string, 
 	// A schema, when supplied, is the only source of typed reference names:
 	// persisted ownership and tool state deliberately exclude them.
 	ctx = removeToolContext(ctx, s.schemaTools[toolName])
-	if automatic && toolState.RootRequested {
-		return true
-	}
 	if toolState.OwnerSchemaPath == "" {
 		log.Default.Error("cannot remove tool without recorded installation provenance; inspect the responsible package manager and use 'depengine forget <tool>' only to drop tracking", "tool", toolName)
 		return false
@@ -560,7 +550,7 @@ func (s *removeSession) removeTrackedTool(ctx context.Context, toolName string, 
 			log.Default.Warn("manual remove required", "tool", toolName, "method", toolState.Method, "methodKind", methodKind)
 			return false
 		}
-		if !s.invokeRemover(ctx, toolName, toolState, target, automatic) {
+		if !s.invokeRemover(ctx, toolName, toolState, target) {
 			return false
 		}
 	case plan.StateAbsent:
@@ -584,7 +574,7 @@ func (s *removeSession) removeTrackedTool(ctx context.Context, toolName string, 
 		log.Default.Error("finalize prerequisite ownership", "tool", toolName, "error", err)
 		ok = false
 	}
-	if !s.cleanupReleasedPrerequisites(ctx, toolName, release) {
+	if !s.retainReleasedPrerequisites(toolName, release) {
 		ok = false
 	}
 	s.reportUnimplementedResourceKinds(toolName, release)
@@ -615,12 +605,7 @@ func removeToolContext(ctx context.Context, tool *config.Tool) context.Context {
 	return run.WithOmittedEnv(ctx, names...)
 }
 
-// cleanupReleasedPrerequisites garbage-collects depengine-owned prerequisites
-// left with zero references by a removal. Explicitly scheduled tools are
-// left for their own visit so --all ordering never reports a later explicit
-// visit as a failure; root-requested helpers are retained.
-func (s *removeSession) cleanupReleasedPrerequisites(ctx context.Context, ownerName string, release plan.ResourceReleaseDecision) bool {
-	ok := true
+func (s *removeSession) retainReleasedPrerequisites(ownerName string, release plan.ResourceReleaseDecision) bool {
 	for _, resource := range release.Removable {
 		if resource.Kind != plan.ResourcePrerequisite {
 			continue
@@ -628,59 +613,22 @@ func (s *removeSession) cleanupReleasedPrerequisites(ctx context.Context, ownerN
 		helperName, err := plan.PrerequisiteToolName(resource)
 		if err != nil {
 			log.Default.Error("decode owned prerequisite", "tool", ownerName, "resource", resource.Key, "error", err)
-			ok = false
-			continue
+			return false
 		}
-
-		owned, stillTracked := s.findOwnedResource(resource)
-		if !stillTracked {
-			continue
-		}
-		if owned.Ownership != plan.OwnershipDepengine || owned.RefCount() != 0 {
-			log.Default.Error("owned prerequisite changed before cleanup", "tool", ownerName, "prerequisite", helperName)
-			ok = false
-			continue
-		}
-
 		if s.removedThisRun[helperName] {
 			next, err := plan.FinalizeReleasedResource(plan.ResourceReleaseDecision{
-				Updated:   s.state.OwnedResources,
-				Removable: []plan.ResourceIdentity{resource},
+				Updated: s.state.OwnedResources, Removable: []plan.ResourceIdentity{resource},
 			}, resource)
 			if err != nil {
 				log.Default.Error("finalize removed prerequisite", "tool", ownerName, "prerequisite", helperName, "error", err)
-				ok = false
-				continue
+				return false
 			}
 			s.state.OwnedResources = next
-			continue
-		}
-
-		// Explicit removals own their ordering. In particular, --all must not
-		// recursively delete a tool and then report its later explicit visit as
-		// a failure merely because map iteration happened to see its owner first.
-		if s.requestedRemoval[helperName] {
-			continue
-		}
-
-		helperState, exists := s.state.Tools[helperName]
-		if !exists {
-			// The helper was forgotten or never tracked, so depengine has no target
-			// to verify. Retaining the zero-ref record is the only safe action; the
-			// requested owner removal still succeeded.
-			log.Default.Warn("owned prerequisite is not tracked; retaining zero-ref state (run 'depengine forget <prerequisite>' to drop the record)", "tool", ownerName, "prerequisite", helperName)
-			continue
-		}
-		if helperState.RootRequested {
-			log.Default.Info("retaining prerequisite requested as root", "tool", ownerName, "prerequisite", helperName)
-			continue
-		}
-		if !s.removeTrackedTool(ctx, helperName, true) {
-			log.Default.Error("owned prerequisite cleanup failed; retaining state for retry", "tool", ownerName, "prerequisite", helperName)
-			ok = false
+		} else {
+			log.Default.Info("retaining prerequisite; remove it explicitly if no longer needed", "tool", ownerName, "prerequisite", helperName)
 		}
 	}
-	return ok
+	return true
 }
 
 // planDryRunRemoval renders what a real removal would do without touching
@@ -743,16 +691,10 @@ func (s *removeSession) planDryRunRemoval(toolName string, toolState state.ToolS
 				log.Default.Error("decode owned prerequisite", "tool", toolName, "resource", resource.Key, "error", err)
 				return false
 			}
-			helperState, tracked := s.state.Tools[helperName]
-			switch {
-			case tracked && helperState.RootRequested:
-				log.Default.Info("would retain prerequisite requested as root", "tool", toolName, "prerequisite", helperName)
-			case !tracked:
-				log.Default.Info("prerequisite is not tracked; would retain zero-ref ownership record", "tool", toolName, "prerequisite", helperName)
-			case s.requestedRemoval[helperName]:
+			if s.requestedRemoval[helperName] {
 				log.Default.Info("prerequisite is also explicitly scheduled for removal", "tool", toolName, "prerequisite", helperName)
-			default:
-				log.Default.Info("would remove owned prerequisite", "tool", toolName, "prerequisite", helperName)
+			} else {
+				log.Default.Info("would retain prerequisite; remove it explicitly if no longer needed", "tool", toolName, "prerequisite", helperName)
 			}
 		default:
 			log.Default.Info("would release owned resource", "tool", toolName, "kind", resource.Kind, "resource", resource.Key, "cleanup", "retained")
@@ -806,7 +748,7 @@ func (s *removeSession) removeSingleTool(toolName string) bool {
 
 	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Minute)
 	defer cancel()
-	return s.removeTrackedTool(ctx, toolName, false)
+	return s.removeTrackedTool(ctx, toolName)
 }
 
 // crossProjectRemovalBlocker refuses an explicit removal issued from a schema
