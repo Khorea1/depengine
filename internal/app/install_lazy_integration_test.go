@@ -103,6 +103,9 @@ func TestPolicyInstallCLIRecoveryAndIdempotency(t *testing.T) {
 			if err := os.MkdirAll(bin, 0700); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.Symlink("/usr/bin/printf", filepath.Join(bin, "printf")); err != nil {
+				t.Fatal(err)
+			}
 			t.Setenv("PATH", bin)
 			t.Setenv("FIXTURE_ROOT", dir)
 			t.Setenv("FIXTURE_FAIL", fmt.Sprint(fail))
@@ -118,8 +121,8 @@ case "$1" in
   install)
     test "$*" = 'install -g probe --allow-scripts=probe' || exit 90
     test ! -e "$FIXTURE_ROOT/depengine.lock" || exit 91
-    /bin/grep -q '"install_attempts"' "$XDG_STATE_HOME/depengine/state.json" || exit 92
-    /bin/grep -q '"probe"' "$XDG_STATE_HOME/depengine/state.json" || exit 93
+    /usr/bin/grep -q '"install_attempts"' "$XDG_STATE_HOME/depengine/state.json" || exit 92
+    /usr/bin/grep -q '"probe"' "$XDG_STATE_HOME/depengine/state.json" || exit 93
     printf '%s\n' 'entered' >> "$FIXTURE_ROOT/mutations"
     : > "$FIXTURE_ROOT/installed"
     test "$FIXTURE_FAIL" = false || exit 94 ;;

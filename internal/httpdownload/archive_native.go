@@ -190,7 +190,7 @@ func tarArchiveMode(mode int64, typeflag byte) (os.FileMode, error) {
 	switch typeflag {
 	case tar.TypeDir:
 		expected = 0o040000
-	case tar.TypeReg, tar.TypeRegA, tar.TypeLink: //nolint:staticcheck // legacy tars use a NUL typeflag for regular files.
+	case tar.TypeReg, 0, tar.TypeLink: // A NUL typeflag is a legacy regular file.
 		expected = 0o100000
 	case tar.TypeSymlink:
 		expected = 0o120000

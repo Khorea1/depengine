@@ -148,6 +148,9 @@ func TestMiseAquaUnavailableFallsBackToNative(t *testing.T) {
 	if err := os.Mkdir(bin, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("/usr/bin/printf", filepath.Join(bin, "printf")); err != nil {
+		t.Fatal(err)
+	}
 	// Deliberately exclude the host PATH, even when the host has mise.
 	t.Setenv("PATH", bin)
 	installed := filepath.Join(home, "installed")
