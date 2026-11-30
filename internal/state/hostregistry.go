@@ -105,8 +105,12 @@ func loadHostRegistry() (*hostRegistry, string, error) {
 		return nil, path, err
 	}
 	if legacy := legacyHostRegistryPath(); legacy != "" {
-		if merged, legacyErr := readHostRegistryFile(legacy); legacyErr == nil {
+		merged, legacyErr := readHostRegistryFile(legacy)
+		if legacyErr == nil {
 			return merged, path, nil
+		}
+		if !errors.Is(legacyErr, os.ErrNotExist) {
+			return nil, path, legacyErr
 		}
 	}
 	return &hostRegistry{Version: hostRegistryVersion, Roots: map[string]HostRootRecord{}}, path, nil
@@ -326,10 +330,8 @@ func ConflictingHostRootVersionKinds(kinds []string, pkg, version string) (*Host
 	return nil, nil
 }
 
-// ConflictingHostRoot reports another live state root that tracks the same
-// declared kind and package. An entry is trusted only when the state file it
-// names loads and still contains the resource; missing files are abandoned
-// entries, and unreadable files are not evidence of a conflict.
+// ConflictingHostRoot reports another live state root tracking the same package.
+// Missing state files are ignored; unreadable state files return an error.
 func ConflictingHostRoot(kind, pkg string) (statePath, schemaPath string, found bool, err error) {
 	return ConflictingHostRootKinds([]string{kind}, pkg)
 }
@@ -358,7 +360,7 @@ func ConflictingHostRootKinds(kinds []string, pkg string) (statePath, schemaPath
 	for _, rootPath := range roots {
 		other, loadErr := LoadFrom(rootPath)
 		if loadErr != nil {
-			continue // abandoned or unreadable: cannot confirm a conflict
+			return "", "", false, fmt.Errorf("read registered state %s: %w", rootPath, loadErr)
 		}
 		for name, tracked := range other.Tools {
 			trackedKind := tracked.MethodKind

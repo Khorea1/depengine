@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/exec"
@@ -118,6 +120,52 @@ func TestRunRemoveRefusesLegacyTargets(t *testing.T) {
 			}
 			if _, ok := loadTestState(t, home).Tools["tool"]; !ok {
 				t.Fatal("refused removal discarded tracking")
+			}
+		})
+	}
+}
+
+func TestRemoveAndUndoRefuseCorruptHostRegistry(t *testing.T) {
+	for _, mode := range []string{"explicit", "only", "all", "dry-run", "undo"} {
+		t.Run(mode, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("XDG_STATE_HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", home)
+			writeTestState(t, home, map[string]state.ToolState{
+				"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example/tool"}},
+			})
+			registry := filepath.Join(home, "depengine", "host-roots.json")
+			if err := os.MkdirAll(filepath.Dir(registry), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(registry, []byte("not json"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			adapter := &recordingRemoveAdapter{}
+			executor := exec.New()
+			exec.WithAdapters(adapter)(executor)
+			if mode == "undo" {
+				st := loadTestState(t, home)
+				_, succeeded, failed := removeUndoTools(context.Background(), []string{"tool"}, &st, executor, "")
+				if !failed || succeeded["tool"] || adapter.called {
+					t.Fatal("undo proceeded despite corrupt registry")
+				}
+			} else {
+				all, dry, force := mode == "all", mode == "dry-run", true
+				schema, only := "", ""
+				var args []string
+				if mode == "only" {
+					only = "tool"
+				} else if !all {
+					args = []string{"tool"}
+				}
+				err := runRemoveWithExecutor(context.Background(), args, &all, &dry, &schema, &only, &force, new(bool), executor, nil)
+				if requireExitCode(t, err) != 1 || adapter.called {
+					t.Fatalf("remove proceeded despite corrupt registry: %v", err)
+				}
+			}
+			if _, ok := loadTestState(t, home).Tools["tool"]; !ok {
+				t.Fatal("refusal discarded tracking")
 			}
 		})
 	}

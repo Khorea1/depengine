@@ -769,15 +769,11 @@ func (s *removeSession) crossProjectRemovalBlocker(toolName string, tracked stat
 	return fmt.Sprintf("tool %q is tracked as installed by schema %s, not by the schema passed to this command; refusing to remove another project's record; run remove with that schema, or use 'depengine forget %s' only after resolving which project should stop tracking it", toolName, tracked.OwnerSchemaPath, toolName)
 }
 
-// crossStateRemovalBlocker refuses to uninstall a package that another live
-// depengine state root still tracks. The per-user registry is advisory and
-// best-effort: when it cannot be read, the warning says coordination was
-// unavailable rather than claiming the two roots are disjoint.
+// crossStateRemovalBlocker refuses removal when a conflict or read error is found.
 func (s *removeSession) crossStateRemovalBlocker(toolName string, tracked state.ToolState) string {
 	detail, err := crossStateRemovalConflict(toolName, tracked, s.clan)
 	if err != nil {
-		log.Default.Warn("cross-state ownership could not be verified; the host registry is unavailable", "tool", toolName, "error", err)
-		return ""
+		return fmt.Sprintf("cannot verify other state roots for tool %q: %v; repair access to the registry and registered state files, then retry or inspect the responsible package manager", toolName, err)
 	}
 	return detail
 }

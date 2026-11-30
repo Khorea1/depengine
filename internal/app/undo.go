@@ -445,7 +445,9 @@ func removeUndoTools(ctx context.Context, toRemove []string, curState *state.Sta
 			continue
 		}
 		if detail, err := crossStateRemovalConflict(name, toolState, clan); err != nil {
-			log.Default.Warn("cross-state ownership could not be verified; the host registry is unavailable", "tool", name, "error", err)
+			log.Default.Error("undo cannot verify other state roots; repair access to the registry and registered state files or inspect the responsible package manager", "tool", name, "error", err)
+			hadFailure = true
+			continue
 		} else if detail != "" {
 			log.Default.Error(detail)
 			hadFailure = true

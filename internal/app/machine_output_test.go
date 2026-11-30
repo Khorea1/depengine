@@ -227,7 +227,7 @@ func TestMachineOutputEnvelope(t *testing.T) {
 				stateHome := seededState(t)
 				binDir := t.TempDir()
 				fakeBinary(t, binDir, "stringer")
-				return append([]string{"XDG_STATE_HOME=" + stateHome}, goBinEnvironment(binDir)...),
+				return append([]string{"XDG_STATE_HOME=" + stateHome, "XDG_CONFIG_HOME=" + t.TempDir()}, goBinEnvironment(binDir)...),
 					[]string{"--dry-run", "gostr", "--json"}
 			},
 			assert: func(t *testing.T, data map[string]any) {
