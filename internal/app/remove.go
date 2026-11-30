@@ -540,6 +540,10 @@ func (s *removeSession) removeTrackedTool(ctx context.Context, toolName string, 
 	if automatic && toolState.RootRequested {
 		return true
 	}
+	if toolState.OwnerSchemaPath == "" {
+		log.Default.Error("cannot remove tool without recorded installation provenance; inspect the responsible package manager and use 'depengine forget <tool>' only to drop tracking", "tool", toolName)
+		return false
+	}
 
 	remover, methodKind, found := s.lookupRemovalAdapter(toolName, toolState)
 	if !found {
@@ -688,6 +692,10 @@ func (s *removeSession) planDryRunRemoval(toolName string, toolState state.ToolS
 	}
 	if blockers := sharedPackageTargetBlockers(s.state.Tools, toolName); len(blockers) != 0 {
 		log.Default.Error("cannot plan removal of potentially shared package target; other tracked tools refer to the same method and package", "tool", toolName, "other_tools", blockers)
+		return false
+	}
+	if toolState.OwnerSchemaPath == "" {
+		log.Default.Error("cannot remove tool without recorded installation provenance; inspect the responsible package manager and use 'depengine forget <tool>' only to drop tracking", "tool", toolName)
 		return false
 	}
 	remover, methodKind, found := s.lookupRemovalAdapter(toolName, toolState)

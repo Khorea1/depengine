@@ -312,10 +312,11 @@ func goBinEnvironment(binDir string) []string {
 
 func goToolState() state.ToolState {
 	return state.ToolState{
-		Method:      "go",
-		MethodKind:  "go",
-		InstalledAt: "2026-08-01T00:00:00Z",
-		Config:      map[string]any{"pkg": "golang.org/x/tools/cmd/stringer"},
+		Method:          "go",
+		MethodKind:      "go",
+		InstalledAt:     "2026-08-01T00:00:00Z",
+		OwnerSchemaPath: "/project/schema.toml",
+		Config:          map[string]any{"pkg": "golang.org/x/tools/cmd/stringer"},
 	}
 }
 
@@ -591,11 +592,12 @@ func TestRemoveDryRunDoesNotWriteStateOrCreateLock(t *testing.T) {
 
 func prerequisiteGoToolState(pkg string, rootRequested bool) state.ToolState {
 	return state.ToolState{
-		Method:        "go",
-		MethodKind:    "go",
-		InstalledAt:   "2026-08-01T00:00:00Z",
-		RootRequested: rootRequested,
-		Config:        map[string]any{"pkg": pkg},
+		Method:          "go",
+		MethodKind:      "go",
+		InstalledAt:     "2026-08-01T00:00:00Z",
+		RootRequested:   rootRequested,
+		OwnerSchemaPath: "/project/schema.toml",
+		Config:          map[string]any{"pkg": pkg},
 	}
 }
 

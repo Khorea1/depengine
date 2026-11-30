@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -106,7 +107,7 @@ func TestVerifyRemovalTargetKeepsSchemaCandidateMetadata(t *testing.T) {
 func TestRemoveAbsentTargetReleasesTrackingWithoutCallingRemover(t *testing.T) {
 	adapter := &recordingRemoveAdapter{presence: plan.PresenceAbsent}
 	st := &state.State{Tools: map[string]state.ToolState{
-		"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "example/tool"}},
+		"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example/tool"}},
 	}}
 	sess := testRemoveSession(st, "tool")
 	exec.WithAdapters(adapter)(sess.executor)
@@ -122,11 +123,38 @@ func TestRemoveAbsentTargetReleasesTrackingWithoutCallingRemover(t *testing.T) {
 	}
 }
 
+func TestRemoveRefusesToolWithoutProvenance(t *testing.T) {
+	for _, presence := range []plan.PresenceState{plan.PresencePresent, plan.PresenceAbsent} {
+		for _, dry := range []bool{false, true} {
+			t.Run(fmt.Sprintf("presence=%s/dry=%t", presence, dry), func(t *testing.T) {
+				adapter := &recordingRemoveAdapter{presence: presence}
+				st := &state.State{Tools: map[string]state.ToolState{
+					"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "example/tool"}},
+				}}
+				sess := testRemoveSession(st, "tool")
+				exec.WithAdapters(adapter)(sess.executor)
+				var removed bool
+				if dry {
+					removed = sess.planDryRunRemoval("tool", st.Tools["tool"])
+				} else {
+					removed = sess.removeTrackedTool(context.Background(), "tool", false)
+				}
+				if removed || adapter.called {
+					t.Fatal("unproven tool was approved for removal")
+				}
+				if _, exists := st.Tools["tool"]; !exists {
+					t.Fatal("refusal discarded tracking")
+				}
+			})
+		}
+	}
+}
+
 func TestRemoveDriftedPhysicalIdentityNeverInvokesRemover(t *testing.T) {
 	adapter := &recordingRemoveAdapter{presence: plan.PresencePresent, packageID: "another-package"}
 	trackedConfig := map[string]any{"pkg": "example/tool"}
 	st := &state.State{Tools: map[string]state.ToolState{
-		"tool": {Method: "cargo", MethodKind: "cargo", Config: trackedConfig},
+		"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: trackedConfig},
 	}}
 	sess := testRemoveSession(st, "tool")
 	exec.WithAdapters(adapter)(sess.executor)
@@ -148,7 +176,7 @@ func TestRemoveDriftedPhysicalIdentityNeverInvokesRemover(t *testing.T) {
 func TestRemoveDriftedVersionPreservesTracking(t *testing.T) {
 	adapter := &recordingRemoveAdapter{version: "1.0"}
 	st := &state.State{Tools: map[string]state.ToolState{
-		"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "example/tool", "version": "2.0"}},
+		"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example/tool", "version": "2.0"}},
 	}}
 	sess := testRemoveSession(st, "tool")
 	exec.WithAdapters(adapter)(sess.executor)
@@ -172,7 +200,7 @@ func TestRemoveUnknownOrBrokenTargetPreservesTracking(t *testing.T) {
 		t.Run(string(presence), func(t *testing.T) {
 			adapter := &recordingRemoveAdapter{presence: presence}
 			st := &state.State{Tools: map[string]state.ToolState{
-				"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "example/tool"}},
+				"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example/tool"}},
 			}}
 			sess := testRemoveSession(st, "tool")
 			exec.WithAdapters(adapter)(sess.executor)
@@ -193,7 +221,7 @@ func TestRemoveUnknownOrBrokenTargetPreservesTracking(t *testing.T) {
 func TestRemoveDryRunFailsForUnknownTargetWithoutMutation(t *testing.T) {
 	adapter := &recordingRemoveAdapter{presence: plan.PresenceUnknown}
 	st := &state.State{Tools: map[string]state.ToolState{
-		"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "example/tool"}},
+		"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example/tool"}},
 	}}
 	sess := testRemoveSession(st, "tool")
 	sess.dryRun = true
@@ -449,7 +477,7 @@ func TestPlanDryRunRemovalGoTool(t *testing.T) {
 	// Dry-run planning never invokes the adapter: resolver lookup plus
 	// ownership planning only, so no binary is spawned.
 	st := &state.State{Tools: map[string]state.ToolState{
-		"tool": {Method: "go", MethodKind: "go", Config: map[string]any{"pkg": "example.com/tool"}},
+		"tool": {Method: "go", MethodKind: "go", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example.com/tool"}},
 	}}
 	sess := testRemoveSession(st, "tool")
 	sess.dryRun = true

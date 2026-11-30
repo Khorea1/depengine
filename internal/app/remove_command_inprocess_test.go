@@ -21,7 +21,7 @@ func TestRunRemoveInvokesAdapterRemover(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	writeTestState(t, stateHome, map[string]state.ToolState{
-		"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "example/tool"}},
+		"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example/tool"}},
 	})
 
 	all, dryRun, force := false, false, false
@@ -51,7 +51,7 @@ func TestRunRemoveAdapterFailureRetainsState(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	writeTestState(t, stateHome, map[string]state.ToolState{
-		"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "example/tool"}},
+		"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example/tool"}},
 	})
 
 	all, dryRun, force := false, false, false
@@ -75,7 +75,7 @@ func TestRunRemoveDryRunDoesNotInvokeAdapterRemover(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	writeTestState(t, stateHome, map[string]state.ToolState{
-		"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "example/tool"}},
+		"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example/tool"}},
 	})
 
 	all, dryRun, force := false, true, false
@@ -88,5 +88,37 @@ func TestRunRemoveDryRunDoesNotInvokeAdapterRemover(t *testing.T) {
 	}
 	if _, ok := loadTestState(t, stateHome).Tools["tool"]; !ok {
 		t.Fatal("dry-run changed persisted state")
+	}
+}
+
+func TestRunRemoveRefusesLegacyTargets(t *testing.T) {
+	for _, mode := range []string{"explicit", "only", "all"} {
+		t.Run(mode, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("XDG_STATE_HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", home)
+			writeTestState(t, home, map[string]state.ToolState{
+				"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "example/tool"}},
+			})
+			adapter := &recordingRemoveAdapter{}
+			executor := exec.New()
+			exec.WithAdapters(adapter)(executor)
+			all, dry, force := mode == "all", false, true
+			schema, only := "", ""
+			var args []string
+			switch mode {
+			case "explicit":
+				args = []string{"tool"}
+			case "only":
+				only = "tool"
+			}
+			err := runRemoveWithExecutor(context.Background(), args, &all, &dry, &schema, &only, &force, new(bool), executor, nil)
+			if requireExitCode(t, err) != 1 || adapter.called {
+				t.Fatalf("legacy removal was not refused: %v", err)
+			}
+			if _, ok := loadTestState(t, home).Tools["tool"]; !ok {
+				t.Fatal("refused removal discarded tracking")
+			}
+		})
 	}
 }
