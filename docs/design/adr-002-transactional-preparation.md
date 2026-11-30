@@ -55,9 +55,9 @@ write-ahead journal and explicit ownership:
   when the hook reports failure. If a restart finds `PostHookRunning`, it blocks
   rather than replaying a hook with unknown side effects. A reported post-hook
   failure does not undo the committed installation.
-- State v4 persists sticky `root_requested` intent: last-reference
-  depengine-owned lazy prerequisites are recursively removed, shared helpers
-  wait for the final owner, root/external prerequisites are retained.
+- State v4 persists sticky `root_requested` intent. As of decision 051,
+  removing a dependent retains its lazy prerequisites; removing a prerequisite
+  requires an explicit request and the normal safety checks.
 - Failed candidates use explicit-retain semantics: installed lazy
   prerequisites remain visible in report/state, never silent orphans.
 - Lazy `method.requires` executions use the same candidate WAL, even when no

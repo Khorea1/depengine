@@ -601,7 +601,7 @@ func prerequisiteGoToolState(pkg string, rootRequested bool) state.ToolState {
 	}
 }
 
-func TestRemoveLastOwnerCleansUnreferencedPrerequisite(t *testing.T) {
+func TestRemoveLastOwnerRetainsPrerequisiteUntilExplicitRemoval(t *testing.T) {
 	stateHome := t.TempDir()
 	binDir := t.TempDir()
 	homeDir := t.TempDir()
@@ -622,24 +622,38 @@ func TestRemoveLastOwnerCleansUnreferencedPrerequisite(t *testing.T) {
 		}},
 	})
 
-	code, out := runCommand(t, "remove",
-		append([]string{"XDG_STATE_HOME=" + stateHome, "HOME=" + homeDir}, goBinEnvironment(binDir)...),
+	env := append([]string{"XDG_STATE_HOME=" + stateHome, "HOME=" + homeDir}, goBinEnvironment(binDir)...)
+	if code, out := runCommand(t, "remove", env, "--dry-run", "owner"); code != 0 || !strings.Contains(out, "would retain prerequisite") {
+		t.Fatalf("dry-run did not report retained prerequisite: exit=%d output=%s", code, out)
+	}
+	code, out := runCommand(t, "remove", env,
 		"owner",
 	)
 	if code != 0 {
 		t.Fatalf("remove owner exit = %d, want 0 (output: %s)", code, out)
 	}
-	for _, binary := range []string{ownerBin, helperBin} {
-		if _, err := os.Stat(binary); !os.IsNotExist(err) {
-			t.Fatalf("binary %s still present after prerequisite cleanup (err=%v)", binary, err)
-		}
+	if _, err := os.Stat(ownerBin); !os.IsNotExist(err) {
+		t.Fatalf("owner binary remains: %v", err)
+	}
+	if _, err := os.Stat(helperBin); err != nil {
+		t.Fatalf("prerequisite was removed without a request: %v", err)
 	}
 	st := loadTestState(t, stateHome)
-	if len(st.Tools) != 0 || len(st.OwnedResources) != 0 {
-		t.Fatalf("state after prerequisite cleanup = tools:%#v resources:%#v, want empty", st.Tools, st.OwnedResources)
+	if _, ok := st.Tools["helper"]; !ok || len(st.OwnedResources) != 1 || st.OwnedResources[0].RefCount() != 0 {
+		t.Fatalf("prerequisite tracking not retained: tools=%#v resources=%#v", st.Tools, st.OwnedResources)
 	}
-	if !strings.Contains(out, "removed unreferenced prerequisite") {
-		t.Fatalf("output should report prerequisite cleanup, got: %s", out)
+	if !strings.Contains(out, "retaining prerequisite") {
+		t.Fatalf("output should report retained prerequisite, got: %s", out)
+	}
+	if code, out := runCommand(t, "remove", env, "helper"); code != 0 {
+		t.Fatalf("explicit prerequisite removal exit = %d: %s", code, out)
+	}
+	if _, err := os.Stat(helperBin); !os.IsNotExist(err) {
+		t.Fatalf("explicitly removed prerequisite remains: %v", err)
+	}
+	st = loadTestState(t, stateHome)
+	if len(st.Tools) != 0 || len(st.OwnedResources) != 0 {
+		t.Fatalf("state after explicit prerequisite removal = tools:%#v resources:%#v", st.Tools, st.OwnedResources)
 	}
 }
 
@@ -747,8 +761,8 @@ func TestRemoveDryRunReportsUntrackedPrerequisiteRetention(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("remove --dry-run exit = %d, want 0 (output: %s)", code, out)
 	}
-	if !strings.Contains(out, "would retain zero-ref") {
-		t.Fatalf("dry-run should report retained untracked prerequisite, got: %s", out)
+	if !strings.Contains(out, "would retain prerequisite") {
+		t.Fatalf("dry-run should report retained prerequisite, got: %s", out)
 	}
 }
 
@@ -785,8 +799,8 @@ func TestRemoveOwnerAfterForgottenPrerequisiteSucceeds(t *testing.T) {
 	if len(st.OwnedResources) != 1 || st.OwnedResources[0].RefCount() != 0 {
 		t.Fatalf("owned resources = %#v, want retained zero-ref prerequisite", st.OwnedResources)
 	}
-	if !strings.Contains(out, "not tracked") {
-		t.Fatalf("output should report the retained untracked prerequisite, got: %s", out)
+	if !strings.Contains(out, "retaining prerequisite") {
+		t.Fatalf("output should report the retained prerequisite, got: %s", out)
 	}
 }
 
@@ -905,7 +919,7 @@ func TestExplicitRemoveOfRetainedRootPrerequisiteFinalizesOwnership(t *testing.T
 	}
 }
 
-func TestSharedPrerequisiteCleansOnlyAfterLastOwner(t *testing.T) {
+func TestSharedPrerequisiteRetainedAfterLastOwner(t *testing.T) {
 	stateHome := t.TempDir()
 	binDir := t.TempDir()
 	homeDir := t.TempDir()
@@ -943,16 +957,16 @@ func TestSharedPrerequisiteCleansOnlyAfterLastOwner(t *testing.T) {
 	if code, out := runCommand(t, "remove", env, "b"); code != 0 {
 		t.Fatalf("remove b exit = %d, want 0 (output: %s)", code, out)
 	}
-	if _, err := os.Stat(helperBin); !os.IsNotExist(err) {
-		t.Fatalf("helper still present after last owner removal (err=%v)", err)
+	if _, err := os.Stat(helperBin); err != nil {
+		t.Fatalf("helper removed after last owner: %v", err)
 	}
 	st = loadTestState(t, stateHome)
-	if len(st.Tools) != 0 || len(st.OwnedResources) != 0 {
-		t.Fatalf("after last owner state = tools:%#v resources:%#v, want empty", st.Tools, st.OwnedResources)
+	if _, ok := st.Tools["helper"]; !ok || len(st.OwnedResources) != 1 || st.OwnedResources[0].RefCount() != 0 {
+		t.Fatalf("after last owner state = tools:%#v resources:%#v, want retained helper", st.Tools, st.OwnedResources)
 	}
 }
 
-func TestPrerequisiteCleanupRecursesTransitively(t *testing.T) {
+func TestRemoveDoesNotRecurseThroughPrerequisites(t *testing.T) {
 	stateHome := t.TempDir()
 	binDir := t.TempDir()
 	homeDir := t.TempDir()
@@ -987,14 +1001,17 @@ func TestPrerequisiteCleanupRecursesTransitively(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("remove owner exit = %d, want 0 (output: %s)", code, out)
 	}
-	for _, binary := range []string{"owner", "helper", "subhelper"} {
-		if _, err := os.Stat(filepath.Join(binDir, binary)); !os.IsNotExist(err) {
-			t.Fatalf("binary %s still present after transitive cleanup (err=%v)", binary, err)
+	if _, err := os.Stat(filepath.Join(binDir, "owner")); !os.IsNotExist(err) {
+		t.Fatalf("owner remains after removal: %v", err)
+	}
+	for _, binary := range []string{"helper", "subhelper"} {
+		if _, err := os.Stat(filepath.Join(binDir, binary)); err != nil {
+			t.Fatalf("prerequisite %s was removed: %v", binary, err)
 		}
 	}
 	st := loadTestState(t, stateHome)
-	if len(st.Tools) != 0 || len(st.OwnedResources) != 0 {
-		t.Fatalf("transitive cleanup state = tools:%#v resources:%#v, want empty", st.Tools, st.OwnedResources)
+	if len(st.Tools) != 2 || len(st.OwnedResources) != 2 {
+		t.Fatalf("prerequisite state not retained: tools:%#v resources:%#v", st.Tools, st.OwnedResources)
 	}
 }
 
@@ -1121,7 +1138,7 @@ func TestRemoveAllRefusesSharedPackageAndRemovesUnrelatedTool(t *testing.T) {
 	}
 }
 
-func TestPrerequisiteCleanupFailureRetainsZeroRefOwnershipForRetry(t *testing.T) {
+func TestRemoveOwnerRetainsPrerequisiteWithUnavailableAdapter(t *testing.T) {
 	stateHome := t.TempDir()
 	binDir := t.TempDir()
 	homeDir := t.TempDir()
@@ -1149,23 +1166,23 @@ func TestPrerequisiteCleanupFailureRetainsZeroRefOwnershipForRetry(t *testing.T)
 		append([]string{"XDG_STATE_HOME=" + stateHome, "HOME=" + homeDir}, goBinEnvironment(binDir)...),
 		"owner",
 	)
-	if code != 1 {
-		t.Fatalf("remove owner with failed helper cleanup exit = %d, want 1 (output: %s)", code, out)
+	if code != 0 {
+		t.Fatalf("remove owner with unavailable helper adapter exit = %d, want 0 (output: %s)", code, out)
 	}
 	if _, err := os.Stat(ownerBin); !os.IsNotExist(err) {
-		t.Fatalf("owner binary should still be removed despite cleanup failure (err=%v)", err)
+		t.Fatalf("owner binary should be removed (err=%v)", err)
 	}
 	st := loadTestState(t, stateHome)
 	if _, ok := st.Tools["owner"]; ok {
 		t.Fatalf("removed owner still present in state: %#v", st.Tools)
 	}
 	if _, ok := st.Tools["helper"]; !ok {
-		t.Fatalf("failed prerequisite cleanup lost helper state: %#v", st.Tools)
+		t.Fatalf("retained prerequisite lost helper state: %#v", st.Tools)
 	}
 	if len(st.OwnedResources) != 1 || st.OwnedResources[0].Resource != resource || st.OwnedResources[0].RefCount() != 0 {
-		t.Fatalf("failed prerequisite cleanup state = %#v, want retained zero-ref resource", st.OwnedResources)
+		t.Fatalf("retained prerequisite state = %#v, want zero-ref resource", st.OwnedResources)
 	}
-	if !strings.Contains(out, "retaining state for retry") {
-		t.Fatalf("output should report retained cleanup state, got: %s", out)
+	if !strings.Contains(out, "retaining prerequisite") {
+		t.Fatalf("output should report retained prerequisite, got: %s", out)
 	}
 }

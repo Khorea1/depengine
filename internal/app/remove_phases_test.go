@@ -112,7 +112,7 @@ func TestRemoveAbsentTargetReleasesTrackingWithoutCallingRemover(t *testing.T) {
 	sess := testRemoveSession(st, "tool")
 	exec.WithAdapters(adapter)(sess.executor)
 
-	if !sess.removeTrackedTool(context.Background(), "tool", false) {
+	if !sess.removeTrackedTool(context.Background(), "tool") {
 		t.Fatal("removeTrackedTool returned false for proven-absent target")
 	}
 	if adapter.called {
@@ -137,7 +137,7 @@ func TestRemoveRefusesToolWithoutProvenance(t *testing.T) {
 				if dry {
 					removed = sess.planDryRunRemoval("tool", st.Tools["tool"])
 				} else {
-					removed = sess.removeTrackedTool(context.Background(), "tool", false)
+					removed = sess.removeTrackedTool(context.Background(), "tool")
 				}
 				if removed || adapter.called {
 					t.Fatal("unproven tool was approved for removal")
@@ -159,7 +159,7 @@ func TestRemoveDriftedPhysicalIdentityNeverInvokesRemover(t *testing.T) {
 	sess := testRemoveSession(st, "tool")
 	exec.WithAdapters(adapter)(sess.executor)
 
-	if sess.removeTrackedTool(context.Background(), "tool", false) {
+	if sess.removeTrackedTool(context.Background(), "tool") {
 		t.Fatal("removeTrackedTool succeeded with changed physical package identity")
 	}
 	if adapter.called {
@@ -181,7 +181,7 @@ func TestRemoveDriftedVersionPreservesTracking(t *testing.T) {
 	sess := testRemoveSession(st, "tool")
 	exec.WithAdapters(adapter)(sess.executor)
 
-	if sess.removeTrackedTool(context.Background(), "tool", false) {
+	if sess.removeTrackedTool(context.Background(), "tool") {
 		t.Fatal("removed a physical resource with a different observed version")
 	}
 	if adapter.called {
@@ -205,7 +205,7 @@ func TestRemoveUnknownOrBrokenTargetPreservesTracking(t *testing.T) {
 			sess := testRemoveSession(st, "tool")
 			exec.WithAdapters(adapter)(sess.executor)
 
-			if sess.removeTrackedTool(context.Background(), "tool", false) {
+			if sess.removeTrackedTool(context.Background(), "tool") {
 				t.Fatal("removeTrackedTool succeeded without a trustworthy observation")
 			}
 			if adapter.called {
@@ -387,7 +387,7 @@ func TestInvokeRemoverUsesInjectedRunnerAndPropagatesFailure(t *testing.T) {
 		resolvedPlan: &resolved,
 	}
 
-	if sess.invokeRemover(context.Background(), "tool", toolState, target, false) {
+	if sess.invokeRemover(context.Background(), "tool", toolState, target) {
 		t.Fatal("failed adapter removal should return false")
 	}
 	if !adapter.called {

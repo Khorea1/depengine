@@ -48,7 +48,7 @@ func TestRemoveUnknownRpmObservationPreservesStateAndSkipsMutation(t *testing.T)
 	exec.WithAdapters(exec.NewNativeAdapter("fedora"))(sess.executor)
 	exec.WithRunner(runner)(sess.executor)
 
-	if sess.removeTrackedTool(context.Background(), "tool", false) {
+	if sess.removeTrackedTool(context.Background(), "tool") {
 		t.Fatal("remove succeeded with an unknown RPM observation")
 	}
 	if _, exists := st.Tools["tool"]; !exists {

@@ -448,6 +448,8 @@ the target is absent. Inspect the responsible package manager and use
 `depengine forget <tool>` only to discard tracking.
 A recorded schema path is not proof of exclusive physical ownership;
 shared-target and identity checks still apply.
+Removing a tool does not automatically uninstall its prerequisites. Inspect
+them and request their removal separately when no longer needed.
 
 **State-root ownership boundary:** schemas that share one depengine state are
 checked for exact same-manager/same-package aliases. Independent
