@@ -41,7 +41,7 @@ func TestRemoveUnknownRpmObservationPreservesStateAndSkipsMutation(t *testing.T)
 		{ExitCode: 1, Stdout: []byte("package filesystem is not installed\n"), Stderr: []byte("rpmdb damaged")},
 	}}
 	st := &state.State{Tools: map[string]state.ToolState{
-		"tool": {Method: "native", MethodKind: "native", Config: map[string]any{"pkg": "bash"}},
+		"tool": {Method: "native", MethodKind: "native", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "bash"}},
 	}}
 	sess := testRemoveSession(st, "tool")
 	sess.runner = runner

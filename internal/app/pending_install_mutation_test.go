@@ -24,7 +24,7 @@ func TestPendingInstallBlocksRemoveAndUndo(t *testing.T) {
 			}
 			// The pending installer may affect resources outside its logical
 			// tool. Even removal of a different tracked tool must stop.
-			tracked := state.ToolState{Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "example/tool"}}
+			tracked := state.ToolState{Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example/tool"}}
 			if operation == "undo" {
 				// No real adapter may run even if the regression reappears.
 				tracked.Method, tracked.MethodKind = "no-such-method", "no-such-method"

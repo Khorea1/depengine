@@ -19,7 +19,7 @@ func TestRunRemoveAURWithoutSchemaUsesPersistedProvider(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	writeTestState(t, stateHome, map[string]state.ToolState{
 		"demo": {
-			Method: "yay", MethodKind: "aur", Provider: "yay",
+			Method: "yay", MethodKind: "aur", Provider: "yay", OwnerSchemaPath: "/project/schema.toml",
 			Config: map[string]any{"pkg": "demo-aur-fixture"},
 		},
 	})

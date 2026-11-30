@@ -442,8 +442,12 @@ package. `depengine forget <tool>` drops the observation but leaves the
 external package untouched. To let depengine install and subsequently manage
 the tool, first remove the external installation yourself, then `forget` and
 `install`. A fresh `install` while the external package remains simply observes
-it again. Pre-022 state entries have no reliable provenance information;
-they retain their historical semantics and require operator review.
+it again. For records without an installation schema path, including legacy
+records, `remove` refuses to remove the tool or release its resources, even if
+the target is absent. Inspect the responsible package manager and use
+`depengine forget <tool>` only to discard tracking.
+A recorded schema path is not proof of exclusive physical ownership;
+shared-target and identity checks still apply.
 
 **State-root ownership boundary:** schemas that share one depengine state are
 checked for exact same-manager/same-package aliases. Independent
