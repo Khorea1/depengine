@@ -594,7 +594,7 @@ Examples:
 
 ## `depengine undo [flags]`
 
-Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail. Refuses mutations while an install attempt or preparation or replacement journal is unresolved in this state root; --list remains available.
+Deprecated: use the responsible package manager to revert tools individually after inspecting their state. Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail. Refuses mutations while an install attempt or preparation or replacement journal is unresolved in this state root; --list remains available.
 
 Aliases: `rollback`.
 
@@ -650,7 +650,7 @@ Examples:
 
 ## `depengine upgrade [flags]`
 
-Upgrade installed tools to the targets pinned in depengine.lock
+Deprecated: upgrade installed tools to targets pinned in depengine.lock
 
 Examples:
 

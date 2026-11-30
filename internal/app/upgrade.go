@@ -50,7 +50,7 @@ func newUpgradeCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: ifPT("Atualizar ferramentas para os alvos fixados no depengine.lock", "Upgrade installed tools to the targets pinned in depengine.lock"),
+		Short: ifPT("Obsoleto: atualizar ferramentas para os alvos fixados no depengine.lock", "Deprecated: upgrade installed tools to targets pinned in depengine.lock"),
 		Example: `  depengine upgrade             # upgrade drifted tools to the locked targets
   depengine upgrade --only nvim
   depengine upgrade --dry-run   # show the exact targets without upgrading`,
@@ -60,6 +60,9 @@ func newUpgradeCmd() *cobra.Command {
 			if err := normalizeOutputFormat(upgradeFormat, upgradeJSON); err != nil {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
+			}
+			if *upgradeFormat != "json" {
+				fmt.Fprintln(os.Stderr, "warning: depengine upgrade is deprecated; use the responsible package manager to update tools")
 			}
 			catalog, err := catalogFromCommand(cmd)
 			if err != nil {

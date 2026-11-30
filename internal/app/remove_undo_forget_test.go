@@ -157,6 +157,33 @@ func runViaCobra(cmd *cobra.Command, args []string) {
 	}
 }
 
+func TestLifecycleDeprecationNotice(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		args    []string
+	}{
+		{"undo", []string{"--list"}},
+		{"upgrade", []string{"--dry-run", "--schema", filepath.Join(t.TempDir(), "missing.toml")}},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			home := t.TempDir()
+			env := []string{"HOME=" + home, "XDG_STATE_HOME=" + home, "LANGUAGE=en", "LC_ALL=C"}
+			_, stdout, stderr := runCommandStreams(t, tc.command, env, tc.args...)
+			if strings.Contains(stdout, "warning: depengine") || !strings.Contains(stderr, "warning: depengine "+tc.command+" is deprecated") {
+				t.Fatalf("deprecation notice: stdout=%q stderr=%q", stdout, stderr)
+			}
+			_, _, stderr = runCommandStreams(t, tc.command, env, append(tc.args, "--format=json")...)
+			if strings.Contains(stderr, "warning: depengine") {
+				t.Fatalf("machine output received a human warning: %q", stderr)
+			}
+			code, stdout, _ := runCommandStreams(t, tc.command, env, "--help")
+			if code != 0 || !strings.Contains(stdout, "Deprecated:") {
+				t.Fatalf("help: code=%d stdout=%q", code, stdout)
+			}
+		})
+	}
+}
+
 func writeTestState(t *testing.T, stateHome string, tools map[string]state.ToolState) {
 	t.Helper()
 	writeTestFullState(t, stateHome, state.State{Version: state.CurrentVersion, Tools: tools})
