@@ -294,7 +294,7 @@ func (m *Manager) present(ctx context.Context, source config.Source) (bool, erro
 	case "apt-ppa":
 		cmd = []string{"add-apt-repository", "--list"}
 	case "dnf-copr":
-		cmd = []string{"dnf", "copr", "list", "--enabled"}
+		cmd = []string{"dnf", "copr", "list"}
 	case "scoop-bucket":
 		buckets, err := m.scoop.BucketList(ctx, m.rn)
 		if err != nil {
@@ -322,8 +322,30 @@ func (m *Manager) present(ctx context.Context, source config.Source) (bool, erro
 	switch source.Kind {
 	case "brew-tap":
 		return outputHasSourceName(string(res.Stdout), want), nil
+	case "dnf-copr":
+		return outputHasEnabledCopr(string(res.Stdout), want), nil
 	}
 	return strings.Contains(strings.ToLower(string(res.Stdout)), strings.ToLower(want)), nil
+}
+
+// outputHasEnabledCopr reports whether one listed copr repository matches the
+// declared name and is enabled. dnf4's plugin accepted `copr list --enabled`,
+// but dnf5 rejects that flag; both plugins print every installed copr
+// repository, suffix disabled ones with "(disabled)" and old-format dnf4
+// entries with "*".
+func outputHasEnabledCopr(output, name string) bool {
+	want := strings.ToLower(strings.TrimSpace(name))
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.ToLower(strings.TrimSpace(raw))
+		line = strings.TrimSpace(strings.TrimSuffix(line, "*"))
+		if line == "" || strings.HasSuffix(line, "(disabled)") {
+			continue
+		}
+		if line == want || strings.HasSuffix(line, "/"+want) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) brewTapPresent(ctx context.Context, source config.Source) (bool, error) {
