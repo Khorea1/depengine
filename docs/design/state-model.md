@@ -60,7 +60,7 @@ After `InstallResolved` succeeds, the executor verifies the same effective resol
 
 ## Preparation, ambiguity, and failure domains
 
-In state-tracked execution, preparation and candidate commit use a write-ahead journal. The journal records an applying/committing boundary before host mutation; recovery may finalize a commit only when reconciliation proves `satisfied`. An ambiguous external outcome remains blocked until explicit evidence resolves it. Do not replay commit or rollback mutations merely because a process restarted. Ownership is finalized with the commit and shared resources are removed only under their recorded ownership/refcount rules.
+In state-tracked execution, preparation and candidate commit use a write-ahead journal. The journal records an applying/committing boundary before host mutation; recovery may finalize a commit only when reconciliation proves `satisfied`. An ambiguous external outcome remains blocked until explicit evidence resolves it. Do not replay commit or rollback mutations merely because a process restarted. Ownership is finalized with the commit. Removing a tool releases its resource references but retains package sources and prerequisites.
 
 State-tracked upgrades pass the discovery-time `ToolState` into the required
 `ExecuteResolvedUpgradeCandidate` API. At API entry it deep-clones the snapshot
