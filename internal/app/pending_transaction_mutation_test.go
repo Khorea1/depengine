@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -16,7 +17,8 @@ import (
 func seedPendingTransaction(t *testing.T, kind string, ordinary bool) string {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	previous := state.ToolState{Method: "cargo", MethodKind: "cargo", Version: "1.0.0", Config: map[string]any{"pkg": "probe"}}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	previous := state.ToolState{Method: "cargo", MethodKind: "cargo", Version: "1.0.0", OwnerSchemaPath: filepath.Join(t.TempDir(), "schema.toml"), Config: map[string]any{"pkg": "probe"}}
 	initial := &state.State{Version: state.CurrentVersion, Tools: map[string]state.ToolState{"probe": previous, "unrelated": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "unrelated"}}}}
 	if err := state.Save(initial); err != nil {
 		t.Fatal(err)
