@@ -110,7 +110,10 @@ method-specific read, application, and frozen-validation behavior.
 
 The maintainer decided on 2026-11-29 to retain v1 reading for now, without
 selecting an incompatible release or deprecation window. Removing it still
-requires both decisions and the end of the announced window.
+requires both decisions and the end of the announced window. The convergence
+direction keeps v2 optional and freezes its scope; v1 reading is retired only
+after a later incompatible release announces and completes a warning window.
+No v1 removal is authorized by this document.
 
 The profiled-update v1 writer is retired: every successful `update` writes a
 complete v2 projection. The install v1 writer is also retired. Without a
