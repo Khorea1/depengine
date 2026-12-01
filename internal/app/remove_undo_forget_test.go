@@ -135,6 +135,8 @@ func TestCommandHelperSubprocess(t *testing.T) {
 		runViaCobra(newAuditCmd(), args)
 	case "journal":
 		runViaCobra(newJournalCmd(), args)
+	case "sbom":
+		runViaCobra(newSBOMCmd(), args)
 	default:
 		os.Exit(99)
 	}

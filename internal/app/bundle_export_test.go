@@ -156,3 +156,29 @@ func TestBundleExportClassifiesTransferFailureAsRuntimeFailure(t *testing.T) {
 		t.Fatalf("partial bundle left behind after transfer failure: %v", err)
 	}
 }
+
+func TestBundleExportDeprecationNotice(t *testing.T) {
+	code, stdout, stderr := executeBundleExport(t)
+	if code != 2 {
+		t.Fatalf("text mode exit = %d, want 2; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "warning: depengine bundle export is deprecated") {
+		t.Fatalf("missing deprecation notice: %q", stderr)
+	}
+	if strings.Contains(stdout, "warning:") {
+		t.Fatalf("deprecation notice leaked to stdout: %q", stdout)
+	}
+
+	code, stdout, stderr = executeBundleExport(t, "--format=json")
+	if code != 2 {
+		t.Fatalf("json mode exit = %d, want 2; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if strings.Contains(stderr, "warning: depengine") {
+		t.Fatalf("machine output received a human warning: %q", stderr)
+	}
+
+	code, stdout, _ = executeBundleExport(t, "--help")
+	if code != 0 || !strings.Contains(stdout, "Deprecated:") {
+		t.Fatalf("help: code=%d stdout=%q", code, stdout)
+	}
+}

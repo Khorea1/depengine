@@ -7,6 +7,10 @@
   Inspect `status` and `why`, then use the responsible package manager for
   updates and rollbacks. `undo` now refuses records without `OwnerSchemaPath`,
   matching `remove`, and preserves them.
+- Deprecate `sbom` and `bundle export` with the same compatibility-window
+  policy: both remain functional for at least six months after this release;
+  no removal date is set. Use the responsible manager's inventory or an
+  external SBOM tool, and `install --frozen-lockfile` with a readable v2 lock.
 - Fail closed before a mutating install when the cross-state registry or a
   registered state root cannot be read; `why` reports the same refusal.
   Registry publication no longer overwrites corrupt evidence.

@@ -44,7 +44,7 @@ Examples:
 
 ## `depengine bundle [flags]`
 
-Manage offline artifact bundles
+Deprecated: offline bundle export will be discontinued. During the compatibility window, use 'depengine install --frozen-lockfile' with a readable v2 lock; for offline environments, mirror or vendor the artifacts through the responsible manager.
 
 Examples:
 
@@ -58,7 +58,7 @@ Examples:
 
 ## `depengine bundle export [flags]`
 
-Export artifacts from a v2 lockfile
+Deprecated: export the artifacts of a v2 lock for offline use. Remains available during the compatibility window; no removal date is set. Alternatives: 'depengine install --frozen-lockfile' with the v2 lock; for offline use, mirror or vendor the artifacts through the responsible manager.
 
 Examples:
 
@@ -494,7 +494,7 @@ Examples:
 
 ## `depengine sbom [flags]`
 
-Export a software bill of materials of installed state
+Deprecated: export CycloneDX or SPDX from state and lock. Remains available during the compatibility window; no removal date is set. Alternatives: query the responsible manager's inventory or generate the SBOM with an external tool such as syft.
 
 Examples:
 
