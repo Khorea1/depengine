@@ -17,6 +17,9 @@
 - Remove the unused non-persisted claim-ledger prototype and document ADR-010
   as a historical record; persisted resource ownership and recovery state are
   unchanged.
+- Prefer mise/Aqua delegation for the `kubectl` recipe on Linux x86_64 after
+  the validated 1.37.2 pilot, retaining native and pinned HTTP fallbacks on
+  platforms without that evidence.
 - Reject explicit mise backend candidates during resolution when mise is absent,
   even if asdf is installed, preserving safe fallback to other methods.
 - Accept canonical Aqua subtool IDs (`aqua:owner/repo/tool`) in `catalog new`.
