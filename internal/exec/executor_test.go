@@ -1616,6 +1616,49 @@ func TestExecutorDryRunDoesNotSyncNativeIndex(t *testing.T) {
 	}
 }
 
+// A dry run must not claim a native package does not exist when it only
+// probed a cache that the real install would sync first.
+func TestExecutorDryRunQualifiesUnsyncedIndexAvailability(t *testing.T) {
+	tests := []struct {
+		name   string
+		dryRun bool
+		want   string
+		reject string
+	}{
+		{"dry run names the unsynced index", true, "current package index", "repo/index"},
+		{"real install keeps the repo/index reason", false, "repo/index", "current package index"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			adapter := &availabilityMockAdapter{
+				testMockAdapter: testMockAdapter{
+					kindValue: "native",
+					checkFunc: func(string) bool { return false },
+				},
+				checkAvailableFunc: func(string) bool { return false },
+			}
+			ex := New()
+			WithRunner(&run.FakeRunner{ExitCode: 0})(ex)
+			WithAdapters(adapter)(ex)
+			if tc.dryRun {
+				WithDryRun()(ex)
+			}
+
+			report, err := ex.Execute(context.Background(), mockSchema("tool1"), "debian")
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if report.Skipped != 1 || len(report.Tools) != 1 || len(report.Tools[0].Methods) != 1 {
+				t.Fatalf("expected one skipped candidate, got %+v", report)
+			}
+			got := report.Tools[0].Methods[0].Error
+			if !strings.Contains(got, tc.want) || strings.Contains(got, tc.reject) {
+				t.Fatalf("reason = %q, want %q without %q", got, tc.want, tc.reject)
+			}
+		})
+	}
+}
+
 func TestExecutorPostInstall(t *testing.T) {
 	mock := &testMockAdapter{
 		kindValue:     "native",

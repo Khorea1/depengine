@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Report an unavailable native candidate during `install --dry-run` as missing
+from the *current* package index, naming that the index would be synced before
+install, instead of claiming the package does not exist in the repository. A
+dry run cannot sync the index without mutating the host, so the previous reason
+was false on a stale or empty cache: a real install synced first and installed
+the same package. Candidate selection, exit status and reason codes are
+unchanged.
 - Add [`docs/platform-matrix.md`](docs/platform-matrix.md): priority versus
 evidence for Arch, Debian/Mint, Termux and Windows, secondary and community
 targets, maintenance measurements, and remaining gaps. Windows CI evidence is

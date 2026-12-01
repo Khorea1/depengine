@@ -803,6 +803,13 @@ adapters fill the fields; adapters whose command depends on runtime paths (git,
 scoop, container, ecosystems) report `unknown` instead of guessing. The text
 output prints the same lines under the per-tool `would install` line.
 
+A dry run never syncs a native package index, because that mutates the host.
+When the real install would sync first, an unavailable candidate is reported as
+`package not found in the current package index; the index would be synced
+before install` instead of asserting that the package does not exist upstream.
+The non-dry run syncs the index and then probes again, so a package present only
+in the refreshed index is installed rather than skipped.
+
 ## `why` audit output
 
 `why --fields` and `why --json` render the same audit report. The text view

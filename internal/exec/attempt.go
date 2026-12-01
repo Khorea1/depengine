@@ -399,6 +399,33 @@ func (ex *Executor) selectCandidateForTransition(ac *candidateAttempt, result *T
 	return ex.recheckPostPrepareAvailability(ac, result)
 }
 
+// unavailableReason explains a failed availability probe. A real install
+// syncs the native package index before probing, but a dry run must not
+// mutate the host, so it probes the current cache. When that cache may be
+// stale or empty, saying "not found in repo/index" would assert something
+// the probe never established: the package can exist upstream and still be
+// installed by the non-dry run. Name that limit instead.
+func (ex *Executor) unavailableReason(rc *runContext, displayKind string, method *config.MethodCandidate) string {
+	if ex.dryRun && rc != nil && methodUsesNativeIndex(method, rc.clan) && native.BuildSyncCmd(rc.clan) != nil {
+		return fmt.Sprintf("%s: package not found in the current package index; the index would be synced before install", displayKind)
+	}
+	return fmt.Sprintf("%s: package not found in repo/index", displayKind)
+}
+
+// methodUsesNativeIndex reports whether a candidate's availability is answered
+// by the native manager's repository index, including explicit manager kinds
+// that mutate the same database.
+func methodUsesNativeIndex(method *config.MethodCandidate, clan string) bool {
+	if method == nil || clan == "" {
+		return false
+	}
+	if method.Kind == "native" || method.Kind == clan {
+		return true
+	}
+	mapped, ok := native.ManagerNameToClan(method.Kind)
+	return ok && mapped == clan
+}
+
 // probeSourceAvailability is the read-only part of candidate selection. A
 // package backed by a source that is currently absent cannot be judged by
 // the manager's current repository index: "not found" may be exactly what
@@ -417,7 +444,7 @@ func (ex *Executor) probeSourceAvailability(ac *candidateAttempt, result *ToolRe
 	ac.deferred = len(sourceProbe.missing) > 0
 	ac.probed = sourceProbe
 	if !ac.deferred && !checkAvailable(ac.toolCtx, ex.probeRunner(ac.tool.Name, ac.displayKind), ac.adapter, ac.tool, ac.method) {
-		ex.skipCandidate(ac, result, "skip_unavailable", fmt.Sprintf("%s: package not found in repo/index", ac.displayKind))
+		ex.skipCandidate(ac, result, "skip_unavailable", ex.unavailableReason(ac.run, ac.displayKind, ac.method))
 		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "skip_not_in_repo")
 		return nextMethod
 	}
