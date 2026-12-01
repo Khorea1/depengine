@@ -1,11 +1,21 @@
 recipe_version = 1
 
 [packages.kubectl]
-method_only = ["native", "http"]
+method_only = ["native", "asdf", "http"]
 
 [packages.kubectl.native]
 pkg = "kubectl"
 pkg_overrides = { brew = "kubectl", choco = "kubernetes-cli", scoop = "kubectl", winget = "Kubernetes.kubectl" }
+
+# The decision-050 pilot installed kubectl 1.37.2 through mise's Aqua backend
+# on Mint and CachyOS and verified the binary SHA-256 matched the Linux amd64
+# literal below. Keep this candidate limited to the validated platform; other
+# platforms fall back to native or the pinned HTTP artifacts until tested.
+[packages.kubectl.asdf]
+pkg = "kubernetes/kubernetes/kubectl"
+backend = "aqua"
+version = "1.37.2"
+when = { os = ["linux"], arch = ["x86_64"] }
 
 # Raw release binaries are pinned to v1.37.2 so every URL keeps a literal
 # SHA-256. Bump the tag, URL and checksum together.
