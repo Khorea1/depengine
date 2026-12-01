@@ -131,6 +131,18 @@ Automatic state migration is only safe when it is deterministic,
 transactional, and preserves the original data on failure. Otherwise migration
 should be explicit.
 
+## Command deprecations
+
+`depengine upgrade` and `depengine undo` (including `rollback`) are deprecated
+as of the release that first announces this change. Both remain functional with
+their existing safety checks for at least six months after that release; no
+removal date is set. The window starts with the announcing release, not with
+this document. `undo` applies the same provenance gate as `remove`: records
+without `OwnerSchemaPath` are preserved and make the command exit non-zero.
+Use `status` and `why` to inspect state, then the responsible package manager
+for updates or rollbacks. Removing either command requires a separately
+announced incompatible release after the window ends.
+
 ## CLI flag deprecations
 
 `depengine install --verbose` is a deprecated no-op: detailed per-tool output is
