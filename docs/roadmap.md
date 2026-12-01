@@ -8,6 +8,21 @@ The global claim ledger is cancelled, not merely gated. Lock v2 remains
 optional and frozen in scope. See [decision 051](research/2026-11-30-product-convergence-051.md).
 Historical entries below describe the decisions and evidence at their dates.
 
+**Convergence stabilization (2026-12-01):** The planning policy — selective
+roots, transitive `requires`, `method_prefer` fallback and `method_only` — now
+runs in the Arch and Debian cross-platform suites and on the Termux rootfs,
+where a permanent service syncs the `pkg` index first. The Termux native
+lifecycle was re-run in the current tree. This is planning validation, not
+installation success on every host: the fixture's HTTP candidate is never
+fetched and its preferred `snap` candidate must be absent. The new
+[platform matrix](platform-matrix.md) separates priority from evidence and
+records the remaining gaps: Windows CI covers Chocolatey but not winget, Scoop
+or MSI; Termux is an x86_64 rootfs, not the Android sandbox; and the external
+dotfiles workflows were not re-exercised in this workspace. No platform support
+is withdrawn, the lock v1 compatibility window remains unstarted (see
+`dep-vz3.5`), and the post-convergence maintenance window is still not
+measured.
+
 **Recovery diagnostics (2026-11-29):** `audit` reports all persisted ordinary,
 replacement and preparation recovery boundaries as errors, including tools
 outside the requested schema. `why` defers candidate selection and reports the

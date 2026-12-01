@@ -4,33 +4,37 @@ set -e # Exit immediately if a command exits with a non-zero status.
 
 # Configuration passed via environment variables
 SCHEMA=${DEPENGINE_SCHEMA:-tests/crossplatform/schema.toml}
-BIN=${DEPENGINE_BIN:-./depengine}
 PLATFORM=${DEPENGINE_PLATFORM:-linux}
 DISTRO=${DEPENGINE_DISTRO:-unknown}
 
 echo "Running cross-platform tests for distro: $DISTRO"
 
-# Build depengine if it doesn't exist or if source has changed (simplified check)
-# In a real CI, we'd likely copy a pre-built binary
-if [ ! -x "$BIN" ] || [ "$BIN" -nt "main.go" ]; then
-    echo "Building depengine..."
-    # -buildvcs=false: the repo is bind-mounted, and container git sees it
-    # as dubious-owned (exit 128), which otherwise fails the build.
-    go build -buildvcs=false -o "$BIN" . || exit 1
-fi
-
-# Install the depengine binary to a temporary location for testing
-# This is a simplified approach. In a real scenario, we might install to a specific path
-# or use a different mechanism.
-INSTALL_DIR=$(mktemp -d)
-cp "$BIN" "$INSTALL_DIR/depengine"
-export PATH="$INSTALL_DIR:$PATH"
+# Build depengine on every run. A timestamp check against main.go is not a
+# validity check: a binary built before a change under internal/ is still
+# "newer than main.go" and would silently test stale code.
+#
+# The binary goes to a scratch directory because the working tree is a bind
+# mount and the container runs as root: building in-tree leaves a root-owned
+# binary that later Docker builds cannot read.
+WORK_DIR=$(mktemp -d)
+echo "Building depengine..."
+# -buildvcs=false: the repo is bind-mounted, and container git sees it
+# as dubious-owned (exit 128), which otherwise fails the build.
+go build -buildvcs=false -o "$WORK_DIR/depengine" . || exit 1
+BIN="$WORK_DIR/depengine"
+export PATH="$WORK_DIR:$PATH"
 
 # Ensure the schema file exists
 if [ ! -f "$SCHEMA" ]; then
     echo "Error: Schema file not found at $SCHEMA"
     exit 1
 fi
+
+# Copy the schema outside the bind-mounted repository: install writes
+# depengine.lock next to the schema, which as root would leave unreadable
+# artifacts in the working tree.
+cp "$SCHEMA" "$WORK_DIR/schema.toml"
+SCHEMA="$WORK_DIR/schema.toml"
 
 # --- Test Cases ---
 
@@ -42,6 +46,9 @@ $BIN install --schema "$SCHEMA" --dry-run --allow-arbitrary-code
 # Real native-manager install of a single tool (mutates the container).
 $BIN install --schema "$SCHEMA" --only zsh
 $BIN install --schema "$SCHEMA" --skip zsh --dry-run --allow-arbitrary-code
+
+echo "Testing policy planning (selective install, dependencies, preference, fallback)..."
+DEPENGINE_BIN="$BIN" tests/crossplatform/policy-validation.sh
 
 echo "Testing check command..."
 $BIN check --schema "$SCHEMA" zsh

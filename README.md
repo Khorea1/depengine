@@ -671,6 +671,13 @@ standard OS metadata directly and may run narrow read-only probes such as
 `uname`, `sw_vers`, `ldd`/`getconf`, or `cmd.exe` through the shared runner. A
 POSIX shell is not required for host detection.
 
+The [platform support matrix](docs/platform-matrix.md) records which flows were
+exercised, where, and what remains unverified. It is the authority for support
+claims; CI coverage and container lifecycles do not imply parity for every
+adapter. Notably, Windows CI exercises Chocolatey but not winget, Scoop or MSI;
+Termux runs as an x86_64 rootfs rather than the Android app sandbox; and the
+dotfiles repositories that consume depengine are external to this project.
+
 ## Environment variables
 
 | Variable | Purpose |
@@ -727,6 +734,7 @@ exit codes (`0` success, `1` tool failure, `2` schema error, `3` runtime error).
 | [`docs/cheatsheet.md`](docs/cheatsheet.md) | Copyable examples |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Exit codes and fixes for common messages |
 | [`docs/support-boundary.md`](docs/support-boundary.md) | What depengine can and cannot guarantee |
+| [`docs/platform-matrix.md`](docs/platform-matrix.md) | Platform priorities, exercised flows and remaining gaps |
 | [`docs/security.md`](docs/security.md) | Trust, arbitrary code, checksums, credentials |
 | [`docs/compatibility.md`](docs/compatibility.md) | File-format version policy |
 | [`GLOSSARY.md`](GLOSSARY.md) | Shared domain vocabulary and term distinctions |

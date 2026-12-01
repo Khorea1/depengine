@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- Add [`docs/platform-matrix.md`](docs/platform-matrix.md): priority versus
+evidence for Arch, Debian/Mint, Termux and Windows, secondary and community
+targets, maintenance measurements, and remaining gaps. Windows CI evidence is
+Chocolatey only; the matrix does not claim winget, Scoop or MSI lifecycles.
+- Run the planning-policy fixture (selective roots, transitive `requires`,
+preference and fallback) in the Arch and Debian cross-platform suites and on
+the Termux rootfs after `pkg update`. Policy commands remain read-only, and
+the schema is copied to scratch so no root-owned lock artifact is left in the
+bind-mounted tree.
 - **This release starts the lifecycle deprecation window.** `upgrade` and
   `undo` (including `rollback`) remain available with their existing safety
   checks for at least six months after this release; no removal date is set.
