@@ -212,7 +212,7 @@ func TestMachineOutputEnvelope(t *testing.T) {
 			name:    "forget",
 			command: "forget",
 			args: func(t *testing.T) ([]string, []string) {
-				return []string{"XDG_STATE_HOME=" + seededState(t)}, []string{"gostr", "--json"}
+				return []string{"XDG_STATE_HOME=" + seededState(t), "XDG_CONFIG_HOME=" + t.TempDir()}, []string{"gostr", "--json"}
 			},
 			assert: func(t *testing.T, data map[string]any) {
 				if data["tool"] != "gostr" {

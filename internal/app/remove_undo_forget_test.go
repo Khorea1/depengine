@@ -190,7 +190,7 @@ func TestUndoRejectsMissingSnapshotWithoutChangingState(t *testing.T) {
 	tool.ObservedOnly = true
 	writeTestState(t, home, map[string]state.ToolState{"gostr": tool})
 	statePath := filepath.Join(home, "depengine", "state.json")
-	before, err := os.ReadFile(statePath)
+	before, err := os.ReadFile(statePath) // #nosec G304 -- test temp file path.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestUndoRejectsMissingSnapshotWithoutChangingState(t *testing.T) {
 	if code != 3 {
 		t.Fatalf("undo exit = %d, want 3; stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	after, err := os.ReadFile(statePath)
+	after, err := os.ReadFile(statePath) // #nosec G304 -- test temp file path.
 	if err != nil {
 		t.Fatal(err)
 	}
