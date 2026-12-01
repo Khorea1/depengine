@@ -9,7 +9,6 @@ services:
     command: ["./tests/crossplatform/test.sh"]
     environment:
       - DEPENGINE_SCHEMA=tests/crossplatform/schema.toml
-      - DEPENGINE_BIN=./depengine
       - DEPENGINE_PLATFORM=linux
       - DEPENGINE_DISTRO=debian
 
@@ -23,7 +22,6 @@ services:
     command: ["./tests/crossplatform/test.sh"]
     environment:
       - DEPENGINE_SCHEMA=tests/crossplatform/schema.toml
-      - DEPENGINE_BIN=./depengine
       - DEPENGINE_PLATFORM=linux
       - DEPENGINE_DISTRO=arch
 
@@ -37,7 +35,6 @@ services:
     command: ["./tests/crossplatform/test.sh"]
     environment:
       - DEPENGINE_SCHEMA=tests/crossplatform/schema.toml
-      - DEPENGINE_BIN=./depengine
       - DEPENGINE_PLATFORM=linux
       - DEPENGINE_DISTRO=fedora
 
@@ -51,6 +48,5 @@ services:
     command: ["./tests/crossplatform/test.sh"]
     environment:
       - DEPENGINE_SCHEMA=tests/crossplatform/schema.toml
-      - DEPENGINE_BIN=./depengine
       - DEPENGINE_PLATFORM=linux
       - DEPENGINE_DISTRO=alpine

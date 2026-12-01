@@ -1,0 +1,33 @@
+schema_version = 1
+
+# Policy fixture for tests/crossplatform/policy-validation.sh.
+#
+# It isolates the planning decisions the convergence validation cares about:
+# selective roots, transitive dependencies, method preference, and fallback.
+# Every candidate resolves offline: static package names, no hooks, and an
+# unreachable static URL that is never fetched during planning.
+
+[defaults]
+manager = "native"
+method_order = ["native", "http"]
+
+[tools]
+# Transitive dependency: `dependent` must drag `base` in even when only
+# `dependent` is selected (and even when `base` is explicitly skipped).
+base = { native = "jq" }
+dependent = { requires = ["base"], native = "curl" }
+
+# Preference with fallback: snap is preferred but its binary is absent from
+# every target image, so the native candidate declared after it must stay
+# selectable.
+preferred = { method_prefer = ["snap"], snap = "jq", native = "jq" }
+
+# Preference that is always satisfiable: the HTTP adapter needs no external
+# binary, so it is selected ahead of the native candidate that comes first in
+# the default order. The binary name is intentionally one this test never
+# installs, so the candidate is never "already installed" on any host.
+http-preferred = { method_prefer = ["http"], native = "jq", http = { url = "https://example.invalid/jq", binary = "depengine-policy-probe", checksum = "sha256:0000000000000000000000000000000000000000000000000000000000000000" } }
+
+# method_only is a filter, not a reorder: the snap candidate must be kept in
+# the audit but marked skip_policy instead of becoming selectable.
+filtered = { method_only = ["native"], snap = "jq", native = "jq" }

@@ -173,3 +173,23 @@ services:
         export DEPENGINE_BIN=/depengine-bin DEPENGINE_NOSUDO=1
         cp /depengine/tests/platform/fixtures/termux-native.toml "$$TMPDIR/schema.toml"
         sh /depengine/tests/platform/native-lifecycle.sh "$$TMPDIR/schema.toml" depengine-termux-smoke
+
+  # Planning policy on the same Termux rootfs: selective install, transitive
+  # dependencies, preference and fallback. The fresh image has no synced pkg
+  # index, so dry-run reports the native candidates as not found; sync first.
+  termux-policy:
+    build:
+      context: ../..
+      dockerfile: tests/integration/Dockerfile.termux
+    volumes:
+      - ../../:/depengine:ro
+    command:
+      - sh
+      - -c
+      - |
+        pkg update -y >"$$TMPDIR/pkg-update.log" 2>&1 || { tail -n 20 "$$TMPDIR/pkg-update.log"; exit 1; }
+        export DEPENGINE_BIN=/depengine-bin DEPENGINE_NOSUDO=1
+        export DEPENGINE_POLICY_SCHEMA=/depengine/tests/crossplatform/policy.toml
+        export DEPENGINE_POLICY_WORK="$$TMPDIR/policywork"
+        mkdir -p "$$DEPENGINE_POLICY_WORK"
+        sh /depengine/tests/crossplatform/policy-validation.sh

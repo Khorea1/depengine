@@ -1,0 +1,6 @@
+# Artifacts produced by running the suite in this directory. The containers
+# run as root, so a leftover lock file can be unreadable by the Docker client
+# and fail the build context before any container starts.
+depengine
+depengine.lock
+.depengine.lock.*

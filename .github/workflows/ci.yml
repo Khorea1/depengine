@@ -122,7 +122,7 @@ jobs:
     - name: Run docker integration suite (distros and native lifecycles)
       run: |
         docker compose -f tests/integration/docker-compose.yml build
-        for distro in debian arch fedora alpine fedora-native alpine-native termux-native \
+        for distro in debian arch fedora alpine fedora-native alpine-native termux-native termux-policy \
           openwrt-opkg-native openwrt-apk-native void-native busybox-no-manager opensuse-native; do
           docker compose -f tests/integration/docker-compose.yml run --rm "$distro"
         done

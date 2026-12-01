@@ -33,6 +33,33 @@ race detector requires a working C toolchain and `CGO_ENABLED=1`; it does not
 prove the absence of every concurrency bug. `govulncheck` needs access to its
 vulnerability database, so a failed network lookup is **not** a clean scan.
 
+## Platform and policy evidence
+
+[`docs/platform-matrix.md`](platform-matrix.md) records which flows were
+exercised per target and which remain unverified. Do not generalize from a
+container lifecycle to a real host, or from one package to every manager
+output format.
+
+The cross-platform suite runs a real native install plus the planning policy
+(selective roots, `requires`, preference, fallback, `method_only`):
+
+```sh
+docker compose -f tests/crossplatform/docker-compose.yml run --build --rm debian
+docker compose -f tests/crossplatform/docker-compose.yml run --build --rm arch
+```
+
+The policy fixture is read-only by design: every command is a dry-run or
+`why`, and the schema is copied to a scratch directory so no lockfile artifact
+is left in the bind-mounted working tree. The same fixture runs on the Termux
+rootfs after `pkg update`, because a fresh image has no synced package index:
+
+```sh
+docker compose -f tests/integration/docker-compose.yml run --build --rm termux-policy
+```
+
+The fixture asserts that the preferred `snap` candidate is unavailable. A host
+that ships `snap` fails loudly instead of producing a false pass.
+
 ## Properties and sequence testing
 
 `internal/plan/reconciliation_rapid_test.go` uses
