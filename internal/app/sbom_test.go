@@ -134,3 +134,23 @@ func runSBOMFixture(t *testing.T, stateVersion string, lockVersion int, projecti
 	t.Fatalf("SBOM output has no demo component: %s", output)
 	return ""
 }
+
+func TestSBOMDeprecationNotice(t *testing.T) {
+	home := t.TempDir()
+	env := []string{"HOME=" + home, "XDG_STATE_HOME=" + home, "XDG_CONFIG_HOME=" + home}
+	code, stdout, stderr := runCommandStreams(t, "sbom", env)
+	if code != 0 {
+		t.Fatalf("sbom exit = %d, want 0; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "warning: depengine sbom is deprecated") {
+		t.Fatalf("missing deprecation notice: %q", stderr)
+	}
+	if strings.Contains(stdout, "warning:") {
+		t.Fatalf("deprecation notice leaked to stdout: %q", stdout)
+	}
+
+	code, stdout, _ = runCommandStreams(t, "sbom", env, "--help")
+	if code != 0 || !strings.Contains(stdout, "Deprecated:") {
+		t.Fatalf("help: code=%d stdout=%q", code, stdout)
+	}
+}

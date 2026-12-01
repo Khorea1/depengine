@@ -143,6 +143,14 @@ Use `status` and `why` to inspect state, then the responsible package manager
 for updates or rollbacks. Removing either command requires a separately
 announced incompatible release after the window ends.
 
+`depengine sbom` and `depengine bundle export` follow the same window policy.
+They remain functional with their existing output contracts for at least six
+months after the announcing release; no removal date is set. Prefer the
+responsible manager's inventory or an external SBOM tool, and
+`install --frozen-lockfile` with a readable v2 lock; for offline use, mirror or
+vendor artifacts through the responsible manager. Human deprecation warnings go
+to stderr, and `bundle export --format=json` keeps machine output clean.
+
 ## CLI flag deprecations
 
 `depengine install --verbose` is a deprecated no-op: detailed per-tool output is

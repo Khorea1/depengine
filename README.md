@@ -420,7 +420,8 @@ behavior.
 | `depengine upgrade` | Deprecated: upgrade using the lockfile where supported |
 | `depengine graph` | Show tool dependencies |
 | `depengine undo` | Deprecated: restore a previous install snapshot |
-| `depengine sbom` | Export CycloneDX or SPDX SBOM data |
+| `depengine sbom` | Deprecated: export CycloneDX or SPDX SBOM data |
+| `depengine bundle export` | Deprecated: export locked artifacts for offline use |
 | `depengine completion <shell>` | Print a completion script for bash, zsh, fish, or PowerShell |
 
 **Lifecycle deprecation:** `upgrade` and `undo` (including `rollback`) remain
@@ -433,6 +434,13 @@ host, then use the responsible manager's version or rollback mechanism for each
 tool. Backend operations may not restore depengine's recorded state or provide
 an equivalent rollback; inspect with `status` and `audit` afterwards. Never
 assume a snapshot authorizes removal of externally installed or shared tools.
+
+**Export deprecations:** `sbom` and `bundle export` are deprecated as of the
+release that announces this change. Both remain functional with their existing
+contracts for at least six months after that release; no removal date is set.
+Use the responsible manager's inventory or an external SBOM tool, and
+`depengine install --frozen-lockfile` with a readable v2 lock. For offline use,
+mirror or vendor the artifacts through the responsible manager.
 
 **Externally present packages are not automatically owned.** If an install
 finds a previously untracked package already satisfied, depengine records it
@@ -567,6 +575,11 @@ network resolution.
 See [support boundaries](docs/support-boundary.md) for the current reproducibility limits.
 
 ## Offline artifact bundles
+
+> **Deprecated.** Offline bundle export remains available for at least six
+> months after the announcing release; no removal date is set. Prefer
+> `depengine install --frozen-lockfile` with a readable v2 lock, or mirror and
+> vendor artifacts through the responsible manager.
 
 An offline bundle carries the payloads for eligible artifacts already identified
 by a v2 `depengine.lock`. First create or refresh the lock, then export its

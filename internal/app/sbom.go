@@ -20,12 +20,14 @@ func newSBOMCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "sbom",
-		Short: ifPT("Exportar um SBOM do estado instalado", "Export a software bill of materials of installed state"),
+		Short: ifPT("Obsoleto: exportar um SBOM do estado instalado", "Deprecated: export a software bill of materials of installed state"),
+		Long:  ifPT("Obsoleto: exporta CycloneDX ou SPDX a partir do estado e do lock. Permanece disponível durante a janela de compatibilidade, sem data de remoção. Alternativas: consulte o inventário do gerenciador responsável ou gere o SBOM com uma ferramenta externa como syft.", "Deprecated: export CycloneDX or SPDX from state and lock. Remains available during the compatibility window; no removal date is set. Alternatives: query the responsible manager's inventory or generate the SBOM with an external tool such as syft."),
 		Example: `  depengine sbom                  # CycloneDX
   depengine sbom --format spdx`,
 		GroupID: groupExport,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			_, _ = fmt.Fprintln(os.Stderr, "warning: depengine sbom is deprecated; use the responsible manager's inventory or an external SBOM tool")
 			return runSBOMContext(cmd.Context(), sbomFormat, *sbomLockPath)
 		},
 	}
