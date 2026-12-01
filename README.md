@@ -414,7 +414,6 @@ behavior.
 | `depengine audit` | Reconcile schema, lock, state, and host identity; report pending recovery |
 | `depengine remove <tool>` | Remove a tool |
 | `depengine forget <tool>` | Remove tracked state or explicitly release an unresolved install attempt after inspecting the host; does not uninstall |
-
 | `depengine update` | Resolve lockable mutable references and write `depengine.lock` |
 | `depengine self update` | Rebuild and atomically replace the running executable from source |
 | `depengine upgrade` | Deprecated: upgrade using the lockfile where supported |
