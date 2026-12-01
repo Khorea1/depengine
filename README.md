@@ -457,9 +457,10 @@ checked for exact same-manager/same-package aliases. Independent
 `XDG_STATE_HOME` roots publish their tracked kind/package pairs to a best-effort
 per-user registry, and removal or an incompatible replacement refuses while
 another live root still tracks the same pair. When no package is recorded,
-removal and undo use the logical tool name for this check. They refuse if the
-registry or a registered state file cannot be read; repair access or inspect
-the responsible package manager before proceeding. The registry is per OS user
+removal and undo use the logical tool name for this check. Mutating installs,
+removal and undo refuse if the registry or a registered state file cannot be
+read; repair access or inspect the responsible package manager before proceeding.
+The registry is per OS user
 and per `XDG_CONFIG_HOME`, matches only recorded kind plus package, and is not
 physical ownership: alternate configuration namespaces, cross-manager aliases
 and cross-kind overlaps remain unproven. Keep one canonical state root for

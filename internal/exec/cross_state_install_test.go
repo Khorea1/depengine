@@ -2,6 +2,7 @@ package exec
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,6 +47,81 @@ func seedOtherRoot(t *testing.T, tmp string, tracked depstate.ToolState) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "root-a"))
+}
+
+func TestCrossStateInstallAndWhyRefuseUnreadableEvidence(t *testing.T) {
+	for _, corrupt := range []string{"registry", "state"} {
+		t.Run(corrupt, func(t *testing.T) {
+			tmp := t.TempDir()
+			t.Setenv("TMPDIR", tmp)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+			seedOtherRoot(t, tmp, depstate.ToolState{
+				Method: "npm", MethodKind: "npm", Config: map[string]any{"pkg": "probe"},
+			})
+			path := filepath.Join(tmp, "config", "depengine", "host-roots.json")
+			if corrupt == "state" {
+				path = filepath.Join(tmp, "root-b", "depengine", "state.json")
+			}
+			if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			installs := 0
+			adapter := &versionedPkgAdapter{
+				testMockAdapter: &testMockAdapter{kindValue: "npm", stateful: true, installFunc: func(string) error { installs++; return nil }},
+				pkg:             "probe", version: "2.0.0",
+			}
+			ex := preferenceGuardExecutor(adapter)
+			method := &config.MethodCandidate{Kind: "npm", Config: map[string]any{"pkg": "probe", "version": "2.0.0"}}
+			report, err := ex.Execute(context.Background(), preferenceGuardSchema(method), "linux")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := report.Tools[0]; got.Status != StatusFailed || !strings.Contains(got.Error, "cannot verify other state roots") {
+				t.Fatalf("install did not refuse unreadable %s: %+v", corrupt, got)
+			}
+			if installs != 0 {
+				t.Fatalf("installs = %d, want none", installs)
+			}
+			tool := &config.Tool{Name: "probe", Methods: []*config.MethodCandidate{method}}
+			attempts := ex.ExplainToolWithTrackedTools(context.Background(), tool, "linux", nil)
+			if len(attempts) != 1 || attempts[0].Status != "failed" || attempts[0].ReasonCode != ReasonCrossStateConflict || !strings.Contains(attempts[0].Error, "cannot verify other state roots") {
+				t.Fatalf("why did not report unreadable %s: %+v", corrupt, attempts)
+			}
+		})
+	}
+}
+
+func TestCrossStateNativeBatchRefusesUnreadableRegistry(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	seedOtherRoot(t, tmp, depstate.ToolState{Method: "native", MethodKind: "native", Config: map[string]any{"pkg": "probe"}})
+	path := filepath.Join(tmp, "config", "depengine", "host-roots.json")
+	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &sharedPackageAdapter{kind: "native", pkg: "probe"}
+	ex := preferenceGuardExecutor(adapter)
+	ex.facts.DistroID = "arch"
+	schema := &config.Schema{
+		Defaults: config.Defaults{Manager: "native", MethodOrder: []string{"native"}},
+		Tools: map[string]*config.Tool{
+			"probe": {Name: "probe", Methods: []*config.MethodCandidate{{Kind: "native", Config: map[string]any{"pkg": "probe"}}}},
+			"other": {Name: "other", Methods: []*config.MethodCandidate{{Kind: "native", Config: map[string]any{"pkg": "other"}}}},
+		},
+	}
+	report, err := ex.Execute(context.Background(), schema, "arch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, result := range report.Tools {
+		if result.Status != StatusFailed || !strings.Contains(result.Error, "cannot verify other state roots") {
+			t.Fatalf("batch bypassed unreadable registry: %+v", result)
+		}
+	}
+	if adapter.installs != 0 {
+		t.Fatalf("native installs = %d, want none", adapter.installs)
+	}
 }
 
 // Installing a different package version while another root tracks the same

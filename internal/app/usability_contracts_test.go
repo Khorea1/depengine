@@ -231,7 +231,7 @@ func TestInstallProfileListSelectsUnion(t *testing.T) {
 	if err := os.WriteFile(schemaPath, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, out := runCommand(t, "install", nil, "--schema", schemaPath, "--no-manifest", "--dry-run", "--profile", "cli, dev")
+	code, out := runCommand(t, "install", []string{"XDG_CONFIG_HOME=" + filepath.Join(dir, "config")}, "--schema", schemaPath, "--no-manifest", "--dry-run", "--profile", "cli, dev")
 	if code != 0 {
 		t.Fatalf("exit code %d, want 0; output:\n%s", code, out)
 	}
