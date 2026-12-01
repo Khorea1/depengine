@@ -97,7 +97,7 @@ type ObservedResource struct {
 
 // Observation is the adapter-neutral output of a host-state probe.
 // Resources is optional evidence of physical locations, not a claim or a
-// lock on them. Callers must reject missing evidence for claim arbitration
+// lock on them. Callers must reject missing evidence for ownership decisions
 // and revalidate under a host transaction before any physical mutation.
 type Observation struct {
 	Presence    PresenceState      `json:"presence"`
