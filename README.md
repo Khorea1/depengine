@@ -445,7 +445,9 @@ the tool, first remove the external installation yourself, then `forget` and
 it again. For records without an installation schema path, including legacy
 records, `remove` refuses to remove the tool or release its resources, even if
 the target is absent. Inspect the responsible package manager and use
-`depengine forget <tool>` only to discard tracking.
+`depengine forget <tool>` only to discard tracking. Deprecated `undo` applies
+the same provenance gate to additions since its snapshot: records without
+`OwnerSchemaPath` are preserved and reported, not removed.
 A recorded schema path is not proof of exclusive physical ownership;
 shared-target and identity checks still apply.
 Removing a tool does not automatically uninstall its prerequisites or remove

@@ -6,6 +6,11 @@ The historical proposal and implemented safeguards below remain evidence;
 cancellation does not remove existing mutation or ownership safety barriers.
 Former tracking: `dep-vd0`; related: `dep-fv6`, `dep-xfg`, `dep-1xv`, `dep-q43`.
 
+> **Historical record — do not implement.** Everything below this line records
+> the cancelled proposal and the safeguards implemented from it. It is evidence
+> of prior decisions and checkpoints, not a current plan. Decision 051 is the
+> governing direction.
+
 ## Summary
 
 This ADR asks how independently locked schemas can safely share physical
