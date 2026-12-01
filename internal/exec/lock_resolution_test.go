@@ -127,6 +127,28 @@ func TestResolveLockCandidateReturnsErrorWhenCandidatesUnavailableOrFail(t *test
 	}
 }
 
+// update never syncs the native index, so a candidate it cannot find may only
+// be missing from the current cache; the error must say that rather than claim
+// the package is absent from the repository.
+func TestResolveLockCandidateNamesUnsyncedIndex(t *testing.T) {
+	method := lockCandidate("native", "", "tree")
+	adapter := &availabilityMockAdapter{
+		testMockAdapter:    testMockAdapter{kindValue: "native"},
+		checkAvailableFunc: func(string) bool { return false },
+	}
+	ex := newLockCandidateExecutor(&run.FakeRunner{}, adapter)
+	tool := &config.Tool{Name: "tree", Methods: []*config.MethodCandidate{method}}
+
+	_, err := ex.ResolveLockCandidate(context.Background(), tool, "debian")
+	if err == nil {
+		t.Fatal("expected an availability failure")
+	}
+	got := err.Error()
+	if !strings.Contains(got, "current package index") || !strings.Contains(got, "update never syncs the index") {
+		t.Fatalf("error = %q, want the unsynced-index explanation", got)
+	}
+}
+
 func TestResolveLockCandidateProjectsSourceRevisionAndDoesNotMutateRunner(t *testing.T) {
 	const revision = "0123456789abcdef0123456789abcdef01234567"
 	runner := &explainSourceRunner{FakeRunner: &run.FakeRunner{}, heads: map[string]string{"vendor/alpha": revision}}

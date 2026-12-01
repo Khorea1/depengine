@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- `update` now says a native candidate is missing from the *current* package
+index and that `update` never syncs it, instead of claiming the package does not
+exist in the repository. On a system with an empty or stale index the old error
+was misleading: `install` syncs the index and installs the same package, while
+`update` requires the manager's index to be synced first. Exit status and
+resolution behavior are unchanged.
 - Report an unavailable native candidate during `install --dry-run` as missing
 from the *current* package index, naming that the index would be synced before
 install, instead of claiming the package does not exist in the repository. A

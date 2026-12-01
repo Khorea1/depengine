@@ -37,6 +37,8 @@ func newUpdateCmd() *cobra.Command {
 		Use:     "update",
 		Aliases: []string{"lock"},
 		Short:   ifPT("Resolver referências e gravar o lock; métodos delegados não fixam versões", "Resolve references and write the lock; delegated methods do not pin versions"),
+		Long: ifPT("Resolver referências e gravar o lock; métodos delegados não fixam versões.\n\nResolve candidatos nativos contra o índice de pacotes atual e não o sincroniza. Em um sistema cujo índice nunca foi sincronizado, um pacote que existe no repositório é relatado como ausente do índice atual, com a indicação de executar antes a atualização do gerenciador de pacotes; install sincroniza o índice antes de sondar.",
+			"Resolve references and write the lock; delegated methods do not pin versions.\n\nResolves native candidates against the current package index and does not sync it. On a system whose index was never synced, a package that exists upstream is reported as missing from the current index with a hint to run the package manager's update first; install does sync the index before probing."),
 		Example: `  depengine update                    # resolve mutable references; write depengine.lock
   depengine update --dry-run -v       # show the pins without writing
   depengine update --profile desktop  # refresh tagged tools (requires a v2 lock)
