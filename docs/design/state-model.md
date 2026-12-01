@@ -290,21 +290,18 @@ disjoint physical resources, and does not replace the ADR-010 claim ledger or
 its admission protocol. A schema rename or copy changes the recorded string;
 those records become legacy-unassigned rather than silently adopted.
 
-## Claim arbitration is not persisted ownership
+## Claim arbitration was a prototype, not persisted ownership
 
-`internal/state.InstallationClaim` and `ClaimLedger` are a **planning
-primitive**, not a state record. The ledger validates an explicit claim set,
-indexes it by observed `scope/kind/identity` keys, and answers whether one
-proposed claim would create, share, transition, remain unchanged, or conflict.
-It never reads the host, never grants ownership, and is not persisted: state v5
-stores no installation claims, and install/remove paths do not consult it.
-
-The persisted "resource-use claims" retained by `ToolState` and the preparation
-WAL remain the authoritative record of depengine-proven ownership and refcount
-release under ADR-002. A shared name is not shared authority; do not treat a
-`ClaimLedger` decision as permission to mutate the host, and do not implement
-recovery from planning claims. See
-[ADR-010](adr-010-global-resource-effects-and-claims.md) for the staged gate.
+Decision 051 cancelled the global claim ledger. The non-persisted
+`InstallationClaim`/`ClaimLedger` planning prototype was removed rather than
+kept as an unused universal model: it never read the host, granted ownership,
+or participated in install/remove. The persisted resource-use claims retained
+by `ToolState` and the preparation WAL remain the authoritative record of
+depengine-proven ownership and refcount release under ADR-002. A shared name is
+not shared authority; do not infer permission to mutate the host from a
+planning claim. See
+[ADR-010](adr-010-global-resource-effects-and-claims.md) for the cancelled
+proposal and the safeguards that remain.
 
 ## References
 
