@@ -4,6 +4,12 @@ Date: 2026-11-29. Baseline: `1eb4149`. Revises the scope of
 [decision 014](2026-11-22-product-direction-014.md), not its policy-first purpose.
 Status: incremental reduction trial; no claim that Gate D is met.
 
+> **Scope revised:** [decision 051](2026-11-30-product-convergence-051.md)
+> makes continued independent operation and product convergence definitive,
+> cancels the global claim ledger, and supersedes this trial's existential
+> review and stop conditions. Historical evidence and completed deliveries
+> below remain records of their time.
+
 ## Why
 
 [Investigation 045](2026-11-27-gate-d-maintenance-045.md) finds the current

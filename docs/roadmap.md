@@ -1,5 +1,13 @@
 # Roadmap
 
+**Product convergence decision 051 (2026-11-30):** Continue independently,
+reduce the product around declarative policy and conservative execution, and
+prefer optional mise/Aqua delegation where verified. Align dotfiles first;
+then reduce distribution and lifecycle scope through compatible transitions.
+The global claim ledger is cancelled, not merely gated. Lock v2 remains
+optional and frozen in scope. See [decision 051](research/2026-11-30-product-convergence-051.md).
+Historical entries below describe the decisions and evidence at their dates.
+
 **Recovery diagnostics (2026-11-29):** `audit` reports all persisted ordinary,
 replacement and preparation recovery boundaries as errors, including tools
 outside the requested schema. `why` defers candidate selection and reports the

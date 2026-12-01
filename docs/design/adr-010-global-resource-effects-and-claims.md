@@ -1,8 +1,10 @@
 # ADR-010: Resource effects and project claims for shared host installations
 
-Status: **Partially decided; enforcement still gated** (amended 2026-11-23).
-Tracking: `dep-vd0`; related: `dep-fv6`, `dep-xfg`, `dep-1xv`, `dep-q43`.
-Test/rollout plan: `.dev/plans/plan-global-resource-effects-and-claims.md`.
+Status: **Global claim-ledger proposal cancelled** by
+[decision 051](../research/2026-11-30-product-convergence-051.md).
+The historical proposal and implemented safeguards below remain evidence;
+cancellation does not remove existing mutation or ownership safety barriers.
+Former tracking: `dep-vd0`; related: `dep-fv6`, `dep-xfg`, `dep-1xv`, `dep-q43`.
 
 ## Summary
 
