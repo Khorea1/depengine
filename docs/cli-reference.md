@@ -615,7 +615,7 @@ Examples:
 
 ## `depengine update [flags]`
 
-Resolve references and write the lock; delegated methods do not pin versions
+Resolve references and write the lock; delegated methods do not pin versions.  Resolves native candidates against the current package index and does not sync it. On a system whose index was never synced, a package that exists upstream is reported as missing from the current index with a hint to run the package manager's update first; install does sync the index before probing.
 
 Aliases: `lock`.
 

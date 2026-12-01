@@ -7,6 +7,7 @@ import (
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/methodkind"
+	"github.com/Khorea1/depengine/internal/native"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/run"
 	"github.com/Khorea1/depengine/internal/source"
@@ -119,6 +120,18 @@ func (ex *Executor) resolveCandidateForSelection(ctx context.Context, tool *conf
 	return candidateSelection{intent: intent, resolved: resolved, adapter: adapter, method: method}
 }
 
+// lockUnavailableReason explains a failed availability probe during lock
+// resolution. Unlike install, update never syncs the native package index, so
+// a missing candidate may only mean the current cache is stale or empty and
+// the package is still installable. Name that limit instead of asserting the
+// package does not exist in the repository.
+func lockUnavailableReason(displayKind string, method *config.MethodCandidate, clan string) error {
+	if methodUsesNativeIndex(method, clan) && native.BuildSyncCmd(clan) != nil {
+		return fmt.Errorf("%s: package not found in the current package index; update never syncs the index, so run the package manager's update first", displayKind)
+	}
+	return fmt.Errorf("%s: package not found in repo/index", displayKind)
+}
+
 // ResolveLockCandidate resolves the first candidate suitable for the v2 lock
 // in executor order. It performs only adapter/source probes and never runs
 // install, remove, lifecycle, prerequisite, or state mutation paths.
@@ -176,7 +189,7 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 		}
 		if len(probe.missing) == 0 && !checkAvailable(ctx, ex.probeRunner(tool.Name, displayKind), selection.adapter, tool, method) {
 			if lastErr == nil {
-				lastErr = fmt.Errorf("%s: package not found in repo/index", displayKind)
+				lastErr = lockUnavailableReason(displayKind, method, clan)
 			}
 			continue
 		}
