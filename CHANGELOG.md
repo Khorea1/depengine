@@ -1,6 +1,18 @@
 # Changelog
 
 ## Unreleased
+- **This release starts the lifecycle deprecation window.** `upgrade` and
+  `undo` (including `rollback`) remain available with their existing safety
+  checks for at least six months after this release; no removal date is set.
+  Inspect `status` and `why`, then use the responsible package manager for
+  updates and rollbacks. `undo` now refuses records without `OwnerSchemaPath`,
+  matching `remove`, and preserves them.
+- Fail closed before a mutating install when the cross-state registry or a
+  registered state root cannot be read; `why` reports the same refusal.
+  Registry publication no longer overwrites corrupt evidence.
+- Remove the unused non-persisted claim-ledger prototype and document ADR-010
+  as a historical record; persisted resource ownership and recovery state are
+  unchanged.
 - Reject explicit mise backend candidates during resolution when mise is absent,
   even if asdf is installed, preserving safe fallback to other methods.
 - Accept canonical Aqua subtool IDs (`aqua:owner/repo/tool`) in `catalog new`.
