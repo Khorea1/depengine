@@ -459,8 +459,8 @@ func (ex *Executor) refuseCrossStateMutation(ac *candidateAttempt, result *ToolR
 	}
 	detail, err := crossStateMutationConflict(ac.tool.Name, ac.method.Kind, ac.run.clan, crossStatePackage(ac.resolved, ac.method), crossStateVersion(ac.resolved, ac.method))
 	if err != nil {
-		ex.logWarn(ac.toolCtx, "cross-state ownership could not be verified", "tool", ac.tool.Name, "error", err)
-		return false
+		ex.failCandidate(ac, result, err.Error())
+		return true
 	}
 	if detail == "" {
 		return false
@@ -498,7 +498,7 @@ func crossStateVersion(resolved *plan.ResolvedInstallPlan, method *config.Method
 func crossStateMutationConflict(toolName, kind, clan, pkg, version string) (string, error) {
 	conflict, err := state.ConflictingHostRootVersionKinds(native.PackageDatabaseKinds(kind, clan), pkg, version)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("cannot verify other state roots; repair registry or state access before installing: %w", err)
 	}
 	if conflict == nil {
 		return "", nil

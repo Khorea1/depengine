@@ -144,8 +144,7 @@ func RecordHostRoot(st *State) error {
 	statePath := DefaultPath()
 	registry, _, err := loadHostRegistry()
 	if err != nil {
-		// Start a fresh registry rather than silently keeping unreadable data.
-		registry = &hostRegistry{Version: hostRegistryVersion, Roots: map[string]HostRootRecord{}}
+		return err
 	}
 	// Drop entries whose state file no longer exists: they cannot authorize a
 	// refusal and would grow the file forever.
@@ -153,7 +152,7 @@ func RecordHostRoot(st *State) error {
 		if rootPath == CanonicalSchemaPath(statePath) {
 			continue
 		}
-		if _, statErr := os.Stat(rootPath); statErr != nil {
+		if _, statErr := os.Stat(rootPath); errors.Is(statErr, os.ErrNotExist) {
 			delete(registry.Roots, rootPath)
 		}
 	}
@@ -297,7 +296,7 @@ func ConflictingHostRootVersionKinds(kinds []string, pkg, version string) (*Host
 	for _, rootPath := range roots {
 		other, loadErr := LoadFrom(rootPath)
 		if loadErr != nil {
-			continue
+			return nil, fmt.Errorf("read registered state %s: %w", rootPath, loadErr)
 		}
 		for name, tracked := range other.Tools {
 			trackedKind := tracked.MethodKind

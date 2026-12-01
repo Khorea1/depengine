@@ -204,8 +204,10 @@ read-only cross-root checks stay side-effect free. A mutating command may create
 the directory earlier for its cross-root host lock. Removal refuses when another
 **live** root still tracks the same declared resource; an entry is trusted only
 after the named state file loads and still contains it. Missing files are
-abandoned entries, and an unreadable registry produces a warning, never a claim
-of disjointness.
+abandoned entries. An unreadable registry or registered state file makes a
+mutating install, removal, or undo refuse, and `why` reports the same failure;
+it is never treated as proof of disjointness. Publication does not overwrite a
+corrupt registry, and only a state file proven absent is dropped.
 
 Removal — including the `undo` path, which checks before adapter lookup —
 refuses on any tracked resource. An install or upgrade mutates the shared

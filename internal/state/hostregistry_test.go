@@ -110,6 +110,9 @@ func TestConflictingHostRootReportsUnreadableRegisteredState(t *testing.T) {
 	if _, _, _, err := ConflictingHostRoot("npm", "shared"); err == nil || !strings.Contains(err.Error(), path) {
 		t.Fatalf("unreadable registered state was not reported with its path: %v", err)
 	}
+	if _, err := ConflictingHostRootVersion("npm", "shared", "2.0.0"); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("version check did not report unreadable state with its path: %v", err)
+	}
 }
 
 func TestConflictingHostRootReportsCorruptRegistry(t *testing.T) {
@@ -130,6 +133,15 @@ func TestConflictingHostRootReportsCorruptRegistry(t *testing.T) {
 	}
 	if _, _, _, err := ConflictingHostRoot("npm", "shared"); err == nil {
 		t.Fatal("corrupt registry was not reported; callers must warn, not assume disjointness")
+	}
+	if _, err := ConflictingHostRootVersion("npm", "shared", "2.0.0"); err == nil {
+		t.Fatal("version check accepted corrupt registry")
+	}
+	if err := RecordHostRoot(&State{Version: CurrentVersion}); err == nil {
+		t.Fatal("publishing overwrote corrupt registry")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "not json" { // #nosec G304 -- test temp file path.
+		t.Fatalf("corrupt registry was not preserved: %q, %v", got, err)
 	}
 }
 
