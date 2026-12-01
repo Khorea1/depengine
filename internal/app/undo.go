@@ -83,7 +83,7 @@ func newUndoCmd() *cobra.Command {
 		Use:     "undo",
 		Aliases: []string{"rollback"},
 		Short:   ifPT("Obsoleto: reverter para um snapshot anterior do estado", "Deprecated: revert to a previous state snapshot"),
-		Long:    ifPT("Obsoleto: use o gerenciador responsável para reverter ferramentas individualmente após verificar o estado. Reverte para um snapshot anterior do estado. A remoção de ferramentas adicionadas depois do snapshot verifica o alvo registrado antes de agir; ferramentas apenas observadas externamente e observações drifted, unknown ou broken preservam o state e falham. Recusa mutações enquanto houver uma tentativa de instalação ou journal de preparação ou substituição pendente neste state root; --list permanece disponível.", "Deprecated: use the responsible package manager to revert tools individually after inspecting their state. Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; externally observed tools and drifted, unknown or broken observations preserve state and fail. Refuses mutations while an install attempt or preparation or replacement journal is unresolved in this state root; --list remains available."),
+		Long:    ifPT("Obsoleto: use o gerenciador responsável para reverter ferramentas individualmente após verificar o estado. Reverte para um snapshot anterior do estado. A remoção de ferramentas adicionadas depois do snapshot verifica o alvo registrado antes de agir; registros sem OwnerSchemaPath são recusados como em 'remove', e ferramentas apenas observadas externamente e observações drifted, unknown ou broken preservam o state e falham. Recusa mutações enquanto houver uma tentativa de instalação ou journal de preparação ou substituição pendente neste state root; --list permanece disponível.", "Deprecated: use the responsible package manager to revert tools individually after inspecting their state. Revert to a previous state snapshot. Removing tools added after the snapshot verifies the recorded target first; records without OwnerSchemaPath are refused as in 'remove', and externally observed tools and drifted, unknown or broken observations preserve state and fail. Refuses mutations while an install attempt or preparation or replacement journal is unresolved in this state root; --list remains available."),
 		Example: `  depengine undo --list                # list available snapshots
   depengine undo --snapshot <path>     # restore one snapshot`,
 		GroupID: groupManage,
@@ -349,9 +349,8 @@ func diffUndoTools(curTools, snapTools map[string]state.ToolState) []string {
 // splitUndoOwnership separates additions since the snapshot that this undo may
 // release from records another schema owns. SchemaPath records only the last
 // writer, so the per-tool owner is the only evidence that an addition came from
-// a different project. Records without an owner keep the pre-ownership
-// behavior; callers pass a fallback owner when the snapshot has no schema
-// identity.
+// a different project. A record without an owner stays a removal candidate here
+// and is refused later by the provenance gate, matching remove.
 func splitUndoOwnership(added []string, curTools map[string]state.ToolState, snapshotSchema string) (removable, foreign []string) {
 	owner := state.CanonicalSchemaPath(snapshotSchema)
 	for _, name := range added {
@@ -441,6 +440,14 @@ func removeUndoTools(ctx context.Context, toRemove []string, curState *state.Sta
 		}
 		if blockers := sharedPackageTargetBlockers(curState.Tools, name); len(blockers) != 0 {
 			log.Default.Error("undo cannot remove potentially shared package target", "tool", name, "other_tools", blockers)
+			hadFailure = true
+			continue
+		}
+		// Match remove: a tracked record without recorded provenance is not
+		// evidence that depengine installed the target. Refuse instead of
+		// releasing state or invoking an adapter on an unproven installation.
+		if toolState.OwnerSchemaPath == "" {
+			log.Default.Error("undo cannot remove tool without recorded installation provenance; inspect the responsible package manager and use 'depengine forget <tool>' only to drop tracking", "tool", name)
 			hadFailure = true
 			continue
 		}

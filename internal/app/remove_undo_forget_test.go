@@ -434,6 +434,35 @@ func TestUndoGoTool(t *testing.T) {
 	}
 }
 
+// TestUndoRefusesLegacyGoToolWithoutProvenance verifies that undo applies the
+// same provenance gate as remove: a record without OwnerSchemaPath is refused,
+// the binary survives, and the tracked record stays in state.
+func TestUndoRefusesLegacyGoToolWithoutProvenance(t *testing.T) {
+	stateHome := t.TempDir()
+	binDir := t.TempDir()
+	homeDir := t.TempDir()
+	bin := fakeBinary(t, binDir, "stringer")
+
+	legacy := goToolState()
+	legacy.OwnerSchemaPath = ""
+	writeTestState(t, stateHome, map[string]state.ToolState{"gostr": legacy})
+	writeTestSnapshot(t, stateHome, map[string]state.ToolState{})
+
+	code, out := runCommand(t, "undo",
+		append([]string{"XDG_STATE_HOME=" + stateHome, "HOME=" + homeDir, "XDG_CONFIG_HOME=" + t.TempDir()}, goBinEnvironment(binDir)...),
+	)
+	if code != 1 {
+		t.Fatalf("undo legacy exit = %d, want 1 (output: %s)", code, out)
+	}
+	if _, err := os.Stat(bin); err != nil {
+		t.Fatalf("legacy binary was removed despite missing provenance: %v", err)
+	}
+	st := loadTestState(t, stateHome)
+	if _, ok := st.Tools["gostr"]; !ok {
+		t.Fatal("legacy record lost its tracking after refused undo")
+	}
+}
+
 // TestUndoWithoutSnapshot runs undo with no snapshot available: exit 1 and a
 // 'no snapshot available' message.
 func TestUndoWithoutSnapshot(t *testing.T) {

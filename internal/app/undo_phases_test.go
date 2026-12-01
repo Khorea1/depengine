@@ -92,7 +92,7 @@ func TestRemoveUndoToolsUsesResolvedTargetAndReleasesAbsentState(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			adapter := &undoPlanAdapter{kind: "cargo", presence: tc.presence, canRemove: tc.canRemove}
 			current := &state.State{Tools: map[string]state.ToolState{
-				"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "tool", "version": "1.0.0"}},
+				"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "tool", "version": "1.0.0"}},
 			}}
 			original, succeeded, failed := removeUndoTools(context.Background(), []string{"tool"}, current, undoPlanExecutor(adapter), "")
 			if failed || !succeeded["tool"] {
@@ -124,7 +124,7 @@ func TestRemoveUndoToolsPreservesTrackingOnUnverifiableTarget(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			adapter := &undoPlanAdapter{kind: "cargo", presence: tc.presence, observeErr: tc.observeErr}
 			current := &state.State{Tools: map[string]state.ToolState{
-				"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "tool"}},
+				"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "tool"}},
 			}}
 			_, succeeded, failed := removeUndoTools(context.Background(), []string{"tool"}, current, undoPlanExecutor(adapter), "")
 			if !failed || succeeded["tool"] {
@@ -140,7 +140,7 @@ func TestRemoveUndoToolsPreservesTrackingOnUnverifiableTarget(t *testing.T) {
 func TestRemoveUndoToolsPreservesTrackingOnDriftedTarget(t *testing.T) {
 	adapter := &undoPlanAdapter{kind: "cargo", canRemove: true, observedVersion: "1.0.0"}
 	current := &state.State{Tools: map[string]state.ToolState{
-		"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "tool", "version": "2.0.0"}},
+		"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "tool", "version": "2.0.0"}},
 	}}
 	_, succeeded, failed := removeUndoTools(context.Background(), []string{"tool"}, current, undoPlanExecutor(adapter), "")
 	if !failed || succeeded["tool"] {
@@ -158,7 +158,7 @@ func TestRemoveUndoToolsPreservesTrackingOnDriftedTarget(t *testing.T) {
 func TestRemoveUndoToolsPreservesPartialFailureAfterResolvedRemovalError(t *testing.T) {
 	adapter := &undoPlanAdapter{kind: "cargo", canRemove: true, removeErr: errors.New("remove failed")}
 	current := &state.State{Tools: map[string]state.ToolState{
-		"tool": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "tool"}},
+		"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "tool"}},
 	}}
 	_, succeeded, failed := removeUndoTools(context.Background(), []string{"tool"}, current, undoPlanExecutor(adapter), "")
 	if !failed || succeeded["tool"] || !adapter.removed {
@@ -167,6 +167,46 @@ func TestRemoveUndoToolsPreservesPartialFailureAfterResolvedRemovalError(t *test
 	mergeUndoTools(current, []string{"tool"}, succeeded)
 	if _, ok := current.Tools["tool"]; !ok {
 		t.Fatal("failed removal lost tracked tool")
+	}
+}
+
+func TestRemoveUndoToolsRefusesLegacyRecordWithoutProvenance(t *testing.T) {
+	adapter := &undoPlanAdapter{kind: "cargo", canRemove: true}
+	current := &state.State{Tools: map[string]state.ToolState{
+		"legacy": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "legacy"}},
+	}}
+	_, succeeded, failed := removeUndoTools(context.Background(), []string{"legacy"}, current, undoPlanExecutor(adapter), "")
+	if !failed || succeeded["legacy"] {
+		t.Fatalf("removeUndoTools failed=%t succeeded=%v, want refusal", failed, succeeded)
+	}
+	if adapter.removed {
+		t.Fatal("Remove called for a record without recorded provenance")
+	}
+	mergeUndoTools(current, []string{"legacy"}, succeeded)
+	if _, ok := current.Tools["legacy"]; !ok {
+		t.Fatal("refused legacy record lost its tracking")
+	}
+}
+
+func TestRemoveUndoToolsRemovesProvenAndRefusesLegacy(t *testing.T) {
+	adapter := &undoPlanAdapter{kind: "cargo", canRemove: true}
+	current := &state.State{Tools: map[string]state.ToolState{
+		"proven": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "proven"}},
+		"legacy": {Method: "cargo", MethodKind: "cargo", Config: map[string]any{"pkg": "legacy"}},
+	}}
+	_, succeeded, failed := removeUndoTools(context.Background(), []string{"proven", "legacy"}, current, undoPlanExecutor(adapter), "")
+	if !failed || !succeeded["proven"] || succeeded["legacy"] {
+		t.Fatalf("failed=%t succeeded=%v, want proven removed and legacy refused", failed, succeeded)
+	}
+	if !adapter.removed {
+		t.Fatal("proven record was not removed")
+	}
+	mergeUndoTools(current, []string{"proven", "legacy"}, succeeded)
+	if _, ok := current.Tools["proven"]; ok {
+		t.Fatal("proven record survived a successful removal")
+	}
+	if _, ok := current.Tools["legacy"]; !ok {
+		t.Fatal("legacy record lost its tracking after refusal")
 	}
 }
 
@@ -270,7 +310,8 @@ func TestSplitUndoOwnershipPreservesOtherSchemaRecords(t *testing.T) {
 	}
 
 	// A snapshot without schema identity has no project to compare against;
-	// keep the pre-ownership behavior instead of guessing.
+	// the split leaves unowned records as candidates and the provenance gate
+	// refuses them later instead of guessing.
 	removable, foreign = splitUndoOwnership([]string{"legacy", "from-b", "from-a"}, current, "")
 	if len(removable) != 3 || len(foreign) != 0 {
 		t.Errorf("no-identity split = %v removable, %v foreign; want all removable", removable, foreign)

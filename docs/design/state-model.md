@@ -278,16 +278,17 @@ Removal uses it only as **provenance**, never as physical ownership:
   only records owned by the snapshot's schema. The last-writer `SchemaPath` is
   not enough, because another schema can add a record and the original schema
   can write again. Foreign records are preserved with a warning and reported as
-  `preserved` in JSON; unowned legacy records keep their previous behavior, and
-  a first-install snapshot without schema identity falls back to the current
-  last writer rather than treating every owner as removable.
+  `preserved` in JSON; a first-install snapshot without schema identity falls
+  back to the current last writer rather than treating every owner as removable.
+  Records without `OwnerSchemaPath` are refused and preserved, matching
+  `remove`, and undo exits non-zero when any remain.
 
 The field is backward compatible: existing state files load with an empty owner,
 and old binaries ignore the new key. It does **not** establish cross-state
 identity on its own (the best-effort registry above is the only cross-root
 coordination), does not prove that two records with different owners describe
-disjoint physical resources, and does not replace the ADR-010 claim ledger or
-its admission protocol. A schema rename or copy changes the recorded string;
+disjoint physical resources, and does not implement the global claim ledger
+cancelled by decision 051. A schema rename or copy changes the recorded string;
 those records become legacy-unassigned rather than silently adopted.
 
 ## Claim arbitration was a prototype, not persisted ownership
