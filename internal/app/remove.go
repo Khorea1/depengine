@@ -17,7 +17,6 @@ import (
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/run"
-	"github.com/Khorea1/depengine/internal/source"
 	"github.com/Khorea1/depengine/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -490,26 +489,10 @@ func (s *removeSession) releaseOwnedResources(toolName string) (plan.ResourceRel
 	return release, true
 }
 
-// cleanupReleasedSources removes owned sources released by a tool removal and
-// drops the tool entry. Source cleanup failures retain state for retry.
-func (s *removeSession) cleanupReleasedSources(ctx context.Context, toolName string, release plan.ResourceReleaseDecision) bool {
-	nextOwned, sourceCleanupErr := source.NewManager(run.OSExecRunner{}, false).CleanupReleasedSources(ctx, release)
-	s.state.OwnedResources = nextOwned
-	delete(s.state.Tools, toolName)
-
-	if sourceCleanupErr != nil {
-		log.Default.Error("owned source cleanup failed; retaining state for retry", "tool", toolName, "error", sourceCleanupErr)
-		return false
-	}
-	return true
-}
-
-// reportUnimplementedResourceKinds warns about released resource kinds with
-// no automated cleanup; their zero-ref state is retained.
-func (s *removeSession) reportUnimplementedResourceKinds(toolName string, release plan.ResourceReleaseDecision) {
+func (s *removeSession) reportRetainedResources(toolName string, release plan.ResourceReleaseDecision) {
 	for _, resource := range release.Removable {
-		if resource.Kind != plan.ResourceSource && resource.Kind != plan.ResourcePrerequisite {
-			log.Default.Warn("owned resource cleanup not implemented; retaining zero-ref state", "tool", toolName, "kind", resource.Kind, "resource", resource.Key)
+		if resource.Kind != plan.ResourcePrerequisite {
+			log.Default.Info("retaining released resource; inspect the responsible manager before removing it", "tool", toolName, "kind", resource.Kind, "resource", resource.Key)
 		}
 	}
 }
@@ -569,7 +552,7 @@ func (s *removeSession) removeTrackedTool(ctx context.Context, toolName string) 
 		return false
 	}
 
-	ok = s.cleanupReleasedSources(ctx, toolName, release)
+	delete(s.state.Tools, toolName)
 	if err := s.finalizeRemovedPrerequisite(toolName); err != nil {
 		log.Default.Error("finalize prerequisite ownership", "tool", toolName, "error", err)
 		ok = false
@@ -577,7 +560,7 @@ func (s *removeSession) removeTrackedTool(ctx context.Context, toolName string) 
 	if !s.retainReleasedPrerequisites(toolName, release) {
 		ok = false
 	}
-	s.reportUnimplementedResourceKinds(toolName, release)
+	s.reportRetainedResources(toolName, release)
 	return ok
 }
 
@@ -679,12 +662,7 @@ func (s *removeSession) planDryRunRemoval(toolName string, toolState state.ToolS
 	for _, resource := range release.Removable {
 		switch resource.Kind {
 		case plan.ResourceSource:
-			sourceConfig, err := source.FromResourceIdentity(resource)
-			if err != nil {
-				log.Default.Error("decode owned source", "tool", toolName, "resource", resource.Key, "error", err)
-				return false
-			}
-			log.Default.Info("would remove owned source", "tool", toolName, "kind", sourceConfig.Kind, "source", sourceConfig.Name)
+			log.Default.Info("would retain package source; inspect the responsible manager before removing it", "tool", toolName, "resource", resource.Key)
 		case plan.ResourcePrerequisite:
 			helperName, err := plan.PrerequisiteToolName(resource)
 			if err != nil {

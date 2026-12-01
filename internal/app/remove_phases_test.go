@@ -12,6 +12,7 @@ import (
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/run"
+	"github.com/Khorea1/depengine/internal/source"
 	"github.com/Khorea1/depengine/internal/state"
 )
 
@@ -120,6 +121,32 @@ func TestRemoveAbsentTargetReleasesTrackingWithoutCallingRemover(t *testing.T) {
 	}
 	if _, exists := st.Tools["tool"]; exists {
 		t.Fatal("tracking retained for proven-absent target")
+	}
+}
+
+func TestRemoveRetainsReleasedPackageSource(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	identity, err := source.ResourceIdentity(config.Source{Kind: "brew-tap", Name: "vendor/tools"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter := &recordingRemoveAdapter{}
+	st := &state.State{
+		Tools: map[string]state.ToolState{
+			"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example/tool"}},
+		},
+		OwnedResources: []plan.OwnedResourceState{{Resource: identity, Ownership: plan.OwnershipDepengine, Dependents: []string{"tool"}}},
+	}
+	sess := testRemoveSession(st, "tool")
+	exec.WithAdapters(adapter)(sess.executor)
+	if !sess.removeTrackedTool(context.Background(), "tool") || !adapter.called {
+		t.Fatal("tool removal failed")
+	}
+	if _, exists := st.Tools["tool"]; exists {
+		t.Fatal("removed tool remains tracked")
+	}
+	if len(st.OwnedResources) != 1 || st.OwnedResources[0].Resource != identity || st.OwnedResources[0].RefCount() != 0 {
+		t.Fatalf("source ownership = %#v, want retained zero-reference record", st.OwnedResources)
 	}
 }
 

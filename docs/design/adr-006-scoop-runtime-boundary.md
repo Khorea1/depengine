@@ -36,8 +36,7 @@ A failed mutation is returned to the existing executor/source transaction path.
 The runtime does not retry it through another implementation, and no alternative
 is selected because no second runtime currently satisfies the full declared
 capability set. Application composition currently uses the official runtime
-only; app-owned source cleanup uses the existing official-default constructor
-and is not wired to executor runtime injection.
+only.
 
 ## Alternatives considered
 
@@ -59,5 +58,4 @@ and is not wired to executor runtime injection.
   individual operation before the mutation is invoked.
 - Executor-level composition can share an explicitly injected runtime between
   the package adapter and executor-owned source managers without changing
-  manifest identities. The application currently selects only Official,
-  including its app-owned source cleanup.
+  manifest identities. The application currently selects only Official.
