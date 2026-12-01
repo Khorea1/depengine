@@ -5,6 +5,8 @@ Date: 2026-11-22. Baseline: `7bc616ab` (delivery 013). This is a **decision unde
 > **Scope revised:** [decision 050](2026-11-29-product-scope-050.md) retains
 > the policy-first purpose but replaces the continuation of the current scope
 > with a bounded reduction/recomposition trial, following Gate D.
+> [Decision 051](2026-11-30-product-convergence-051.md) further narrows the
+> lifecycle and distribution scope and establishes the convergence sequence.
 
 ## Decision (replaces the default-abandonment inference of 012)
 
