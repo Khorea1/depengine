@@ -10,7 +10,6 @@ import (
 	"os"
 
 	"github.com/klauspost/compress/zstd"
-	"github.com/ulikunitz/xz"
 )
 
 // openTarReader opens a tar archive in one of the supported compression
@@ -39,16 +38,6 @@ func openTarReader(src, ext string) (io.ReadCloser, error) {
 	case ".tar.bz2":
 		return &compoundReadCloser{
 			Reader:  bzip2.NewReader(f),
-			closers: []io.Closer{f},
-		}, nil
-	case ".tar.xz":
-		xzr, err := xz.NewReader(f)
-		if err != nil {
-			_ = f.Close()
-			return nil, fmt.Errorf("open xz tar archive %q: %w", src, err)
-		}
-		return &compoundReadCloser{
-			Reader:  xzr,
 			closers: []io.Closer{f},
 		}, nil
 	case ".tar.zst":
