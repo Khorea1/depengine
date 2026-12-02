@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/klauspost/compress/zstd"
+	"github.com/ulikunitz/xz"
+
 	"github.com/Khorea1/depengine/internal/run"
 )
 
@@ -80,6 +83,62 @@ func writePlainTar(t *testing.T, archivePath string, entries []tarEntry) {
 	t.Helper()
 	if err := os.WriteFile(archivePath, plainTarBytes(t, entries), 0o600); err != nil { // #nosec G304 -- archivePath is test-controlled under t.TempDir.
 		t.Fatal(err)
+	}
+}
+
+func writeXZTarWithEntry(t *testing.T, archivePath string, hdr *tar.Header, body []byte) {
+	t.Helper()
+	writeCompressedTarWithEntry(t, archivePath, hdr, body, nil, func(w io.Writer) (io.WriteCloser, error) {
+		return xz.NewWriter(w)
+	})
+}
+
+func writeZstdTarWithEntry(t *testing.T, archivePath string, hdr *tar.Header, body []byte) {
+	t.Helper()
+	writeCompressedTarWithEntry(t, archivePath, hdr, body, nil, func(w io.Writer) (io.WriteCloser, error) {
+		return zstd.NewWriter(w, zstd.WithEncoderConcurrency(1))
+	})
+}
+
+func writeCompressedTarWithEntry(t *testing.T, archivePath string, hdr *tar.Header, body, trailing []byte, newWriter func(io.Writer) (io.WriteCloser, error)) {
+	t.Helper()
+	f, err := os.Create(archivePath) // #nosec G304 -- archivePath is test-controlled under t.TempDir.
+	if err != nil {
+		t.Fatalf("create compressed tar: %v", err)
+	}
+	cw, err := newWriter(f)
+	if err != nil {
+		_ = f.Close()
+		t.Fatalf("create compressor: %v", err)
+	}
+	tw := tar.NewWriter(cw)
+	hdr.Size = int64(len(body))
+	if err := tw.WriteHeader(hdr); err != nil {
+		_ = f.Close()
+		t.Fatalf("tar write header: %v", err)
+	}
+	if len(body) > 0 {
+		if _, err := tw.Write(body); err != nil {
+			_ = f.Close()
+			t.Fatalf("tar write body: %v", err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		_ = f.Close()
+		t.Fatalf("tar close: %v", err)
+	}
+	if len(trailing) > 0 {
+		if _, err := cw.Write(trailing); err != nil {
+			_ = f.Close()
+			t.Fatalf("compressed trailer write: %v", err)
+		}
+	}
+	if err := cw.Close(); err != nil {
+		_ = f.Close()
+		t.Fatalf("compressor close: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("compressed tar close: %v", err)
 	}
 }
 
