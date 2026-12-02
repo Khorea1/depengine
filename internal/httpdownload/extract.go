@@ -56,8 +56,8 @@ func defaultSudoRequired(dest string) bool {
 }
 
 // Extract materializes src into dest based on the file extension.
-// ZIP and every supported TAR variant are written through an os.Root-confined
-// materializer. XZ and Zstd are decoded in-process.
+// ZIP and every supported TAR variant use an os.Root-confined materializer.
+// XZ uses the system decoder; Zstd is decoded in-process.
 func Extract(ctx context.Context, src, dest, ext string, rn run.Runner, sudoRequired bool, toolName string) error {
 	return extract(ctx, src, dest, ext, "", rn, sudoRequired, toolName)
 }
@@ -71,8 +71,10 @@ func extract(ctx context.Context, src, dest, ext, binaryName string, rn run.Runn
 	}
 
 	switch ext {
-	case ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar.zst":
+	case ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.zst":
 		return extractNativeTar(ctx, src, dest, ext)
+	case ".tar.xz":
+		return extractExternalXZ(ctx, src, dest, rn)
 	case ".zip":
 		return extractNativeZip(ctx, src, dest)
 	case ".bz2":

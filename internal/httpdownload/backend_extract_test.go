@@ -19,13 +19,12 @@ import (
 	"github.com/Khorea1/depengine/internal/run"
 )
 
-func TestExtractXZAndZstdNative(t *testing.T) {
+func TestExtractZstdNative(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		ext   string
 		write func(*testing.T, string, *tar.Header, []byte)
 	}{
-		{ext: ".tar.xz", write: writeXZTarWithEntry},
 		{ext: ".tar.zst", write: writeZstdTarWithEntry},
 	}
 	for _, tt := range tests {
@@ -56,7 +55,7 @@ func TestExtractXZAndZstdNative(t *testing.T) {
 
 func TestExtractCompressedTarRejectsCorruptStream(t *testing.T) {
 	t.Parallel()
-	for _, ext := range []string{".tar.xz", ".tar.zst"} {
+	for _, ext := range []string{".tar.zst"} {
 		t.Run(ext, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
@@ -615,13 +614,9 @@ func TestCompressedTarExtractionRejectsPreexistingSymlinkPivot(t *testing.T) {
 
 			src := filepath.Join(root, "payload"+tt.ext)
 			tt.write(t, src, &tar.Header{Name: "pivot/escaped", Typeflag: tar.TypeReg, Mode: 0o644}, []byte("payload"))
-			fr := &run.FakeRunner{}
-			err := Extract(context.Background(), src, dest, tt.ext, fr, false, "")
+			err := Extract(context.Background(), src, dest, tt.ext, run.OSExecRunner{}, false, "")
 			if err == nil {
 				t.Fatal("expected rooted extraction to reject staging symlink pivot")
-			}
-			if len(fr.Calls) != 0 {
-				t.Fatalf("native compressed extraction invoked subprocesses: %+v", fr.Calls)
 			}
 			if _, statErr := os.Stat(filepath.Join(outside, "escaped")); !os.IsNotExist(statErr) {
 				t.Fatalf("outside path was materialized or became unreadable: %v", statErr)

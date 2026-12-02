@@ -7,13 +7,13 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
-	"github.com/ulikunitz/xz"
 
 	"github.com/Khorea1/depengine/internal/run"
 )
@@ -88,9 +88,25 @@ func writePlainTar(t *testing.T, archivePath string, entries []tarEntry) {
 
 func writeXZTarWithEntry(t *testing.T, archivePath string, hdr *tar.Header, body []byte) {
 	t.Helper()
-	writeCompressedTarWithEntry(t, archivePath, hdr, body, nil, func(w io.Writer) (io.WriteCloser, error) {
-		return xz.NewWriter(w)
-	})
+	writeXZTar(t, archivePath, plainTarBytes(t, []tarEntry{{header: *hdr, body: body}}))
+}
+
+func writeXZTar(t *testing.T, archivePath string, input []byte, options ...string) {
+	t.Helper()
+	xzPath, err := exec.LookPath("xz")
+	if err != nil {
+		t.Skip("xz executable unavailable")
+	}
+	args := append(options, "-c")
+	cmd := exec.Command(xzPath, args...)
+	cmd.Stdin = bytes.NewReader(input)
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("compress XZ fixture: %v", err)
+	}
+	if err := os.WriteFile(archivePath, output, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func writeZstdTarWithEntry(t *testing.T, archivePath string, hdr *tar.Header, body []byte) {
