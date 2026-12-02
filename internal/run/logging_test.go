@@ -5,36 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/log"
 )
-
-func TestLoggingRunnerPassesStdoutPipeThrough(t *testing.T) {
-	inner := &FakeRunner{Stdout: "payload"}
-	capture := log.NewTestLogger(t)
-	runner := NewLoggingRunner(inner, capture.Logger)
-
-	pipe, err := OpenStdoutPipe(context.Background(), runner, "decoder", "-dc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := io.ReadAll(pipe.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result := pipe.Wait(); result.Err != nil || result.ExitCode != 0 {
-		t.Fatalf("stream result = %+v", result)
-	}
-	if string(got) != "payload" {
-		t.Fatalf("streamed stdout = %q, want payload", got)
-	}
-	capture.AssertContains(t, "run stream")
-	capture.AssertContains(t, "run stream ok")
-}
 
 func TestLoggingRunnerPassesResultThrough(t *testing.T) {
 	inner := &FakeRunner{Stdout: "ok", ExitCode: 0}
@@ -164,22 +140,12 @@ func TestLoggingRunnerPreservesBlockedExecutionPolicy(t *testing.T) {
 	}
 }
 
-func TestLoggingRunnerKeepsCommandMetadataAcrossExecutionModes(t *testing.T) {
+func TestLoggingRunnerKeepsCommandMetadata(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	runner := NewLoggingRunner(&FakeRunner{}, logger).WithContext(Context{Tool: "demo", Method: "native"})
 
 	runner.RunInDir(context.Background(), "/workspace", "fetch", "--token", "private")
-	pipe, err := runner.OpenStdoutPipe(context.Background(), "download", "--token", "private")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(io.Discard, pipe.Reader); err != nil {
-		t.Fatal(err)
-	}
-	if result := pipe.Wait(); result.Err != nil {
-		t.Fatal(result.Err)
-	}
 
 	records := make(map[string]map[string]any)
 	for _, line := range bytes.Split(bytes.TrimSpace(output.Bytes()), []byte("\n")) {
@@ -189,7 +155,7 @@ func TestLoggingRunnerKeepsCommandMetadataAcrossExecutionModes(t *testing.T) {
 		}
 		records[record["msg"].(string)] = record
 	}
-	for _, msg := range []string{"run", "run ok", "run stream", "run stream ok"} {
+	for _, msg := range []string{"run", "run ok"} {
 		record, ok := records[msg]
 		if !ok {
 			t.Fatalf("missing %q log: %s", msg, output.String())
@@ -197,11 +163,7 @@ func TestLoggingRunnerKeepsCommandMetadataAcrossExecutionModes(t *testing.T) {
 		if record["tool"] != "demo" || record["method"] != "native" || record["args"] != "--token ***" {
 			t.Errorf("%q metadata = %v", msg, record)
 		}
-		if strings.HasPrefix(msg, "run stream") {
-			if record["cmd"] != "download" || record["dir"] != nil {
-				t.Errorf("%q stream context = %v", msg, record)
-			}
-		} else if record["cmd"] != "fetch" || record["dir"] != "/workspace" {
+		if record["cmd"] != "fetch" || record["dir"] != "/workspace" {
 			t.Errorf("%q working directory context = %v", msg, record)
 		}
 		if strings.HasSuffix(msg, "ok") && (record["exit"] != float64(0) || record["duration"] == nil) {

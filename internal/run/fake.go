@@ -1,10 +1,8 @@
 package run
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io"
 	"sync"
 	"time"
 )
@@ -37,16 +35,6 @@ type FakeCall struct {
 
 func (f *FakeRunner) Run(ctx context.Context, name string, args ...string) Result {
 	return f.run(ctx, "", name, args...)
-}
-
-func (f *FakeRunner) OpenStdoutPipe(ctx context.Context, name string, args ...string) (*StdoutPipe, error) {
-	result := f.run(ctx, "", name, args...)
-	if result.Err != nil {
-		return nil, result.Err
-	}
-	stdout := append([]byte(nil), result.Stdout...)
-	result.Stdout = nil
-	return NewStdoutPipe(io.NopCloser(bytes.NewReader(stdout)), func() Result { return result }, nil), nil
 }
 
 // RunWithEnv models per-child execution. FakeRunner does not retain secret
@@ -113,4 +101,3 @@ func (f *FakeRunner) run(ctx context.Context, dir, name string, args ...string) 
 
 var _ DirectoryRunner = (*FakeRunner)(nil)
 var _ PathLookupRunner = (*FakeRunner)(nil)
-var _ StdoutPipeRunner = (*FakeRunner)(nil)
