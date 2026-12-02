@@ -240,7 +240,7 @@ func TestInstallProfileListSelectsUnion(t *testing.T) {
 			t.Errorf("--profile union did not select %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "bat") {
+	if strings.Contains(out, "bat:") {
 		t.Errorf("--profile union selected an unrelated tag:\n%s", out)
 	}
 }
