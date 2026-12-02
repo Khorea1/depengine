@@ -2,7 +2,9 @@ package ecosystem
 
 import (
 	"context"
+	"debug/buildinfo"
 	"os"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -567,8 +569,12 @@ func TestGoBinaryNamePrefersCmdElement(t *testing.T) {
 // fails — the import path is not a PATH entry).
 func TestGoAdapterCheckUsesDerivedBinaryName(t *testing.T) {
 	t.Parallel()
-	fr := &run.FakeRunner{ExitCode: 0, Stdout: "\tpath\tgolang.org/x/tools/cmd/stringer\n\tmod\tgolang.org/x/tools\tv1.0.0\n"}
+	fr := &run.FakeRunner{ExitCode: 0}
 	adapter := NewGoAdapter()
+	stubGoBuildInfo(adapter, &buildinfo.BuildInfo{
+		Path: "golang.org/x/tools/cmd/stringer",
+		Main: debug.Module{Version: "v1.0.0"},
+	})
 	tool := &config.Tool{Name: "gostr"}
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "golang.org/x/tools/cmd/stringer"}}
 

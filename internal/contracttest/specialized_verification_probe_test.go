@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
+	"strconv"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -18,40 +18,16 @@ func TestSpecializedVerificationFieldProbes(t *testing.T) {
 	t.Run("go package and exact version", func(t *testing.T) {
 		adapter := ecosystem.NewGoAdapter()
 		t.Run("pkg", func(t *testing.T) {
-			binDir := t.TempDir()
-			t.Setenv("GOBIN", binDir)
-			goTarget := filepath.Join(binDir, "tool-a")
-			if runtime.GOOS == "windows" {
-				goTarget += ".exe"
-			}
-			runner := &specializedRunner{
-				paths:         map[string]bool{"go": true, "tool-a": true},
-				resolvedPaths: map[string]string{goTarget: goTarget},
-				responses:     map[string]string{"go version -m " + goTarget: "\tpath\texample.org/cmd/tool-a\n\tmod\texample.org\tv1.2.3\n"},
-			}
-			methods := [2]*config.MethodCandidate{{Kind: "go", Config: map[string]any{"pkg": "example.org/cmd/tool-a"}}, {Kind: "go", Config: map[string]any{"pkg": "example.org/cmd/tool-b"}}}
-			requireProbeStates(t, adapter, runner, [2]plan.ResolvedIdentity{{Package: "example.org/cmd/tool-a"}, {Package: "example.org/cmd/tool-b"}}, methods)
+			target, pkgPath := goVersionedExecutable(t)
+			runner := &specializedRunner{resolvedPaths: map[string]string{target: target}}
+			methods := [2]*config.MethodCandidate{{Kind: "go", Config: map[string]any{"pkg": pkgPath}}, {Kind: "go", Config: map[string]any{"pkg": pkgPath + "-other"}}}
+			requireProbeStates(t, adapter, runner, [2]plan.ResolvedIdentity{{Package: pkgPath}, {Package: pkgPath + "-other"}}, methods)
 		})
 		t.Run("version", func(t *testing.T) {
-			binDir := t.TempDir()
-			t.Setenv("GOBIN", binDir)
-			target := filepath.Join(binDir, "tool-a")
-			if runtime.GOOS == "windows" {
-				target += ".exe"
-			}
-			buildInfo := strings.Join([]string{
-				target + ": go1.27.1",
-				"\tpath\texample.org/cmd/tool-a",
-				"\tmod\texample.org\tv1.2.3\th1:fixture",
-				"",
-			}, "\n")
-			runner := &specializedRunner{
-				paths:         map[string]bool{"go": true, "tool-a": true},
-				resolvedPaths: map[string]string{target: target},
-				responses:     map[string]string{"go version -m " + target: buildInfo},
-			}
-			methods := [2]*config.MethodCandidate{{Kind: "go", Config: map[string]any{"pkg": "example.org/cmd/tool-a", "version": "v1.2.3"}}, {Kind: "go", Config: map[string]any{"pkg": "example.org/cmd/tool-a", "version": "v2.0.0"}}}
-			requireProbeStates(t, adapter, runner, [2]plan.ResolvedIdentity{{Package: "example.org/cmd/tool-a", Version: "v1.2.3"}, {Package: "example.org/cmd/tool-a", Version: "v2.0.0"}}, methods)
+			target, pkgPath := goVersionedExecutable(t)
+			runner := &specializedRunner{resolvedPaths: map[string]string{target: target}}
+			methods := [2]*config.MethodCandidate{{Kind: "go", Config: map[string]any{"pkg": pkgPath, "version": "v1.2.3"}}, {Kind: "go", Config: map[string]any{"pkg": pkgPath, "version": "v2.0.0"}}}
+			requireProbeStates(t, adapter, runner, [2]plan.ResolvedIdentity{{Package: pkgPath, Version: "v1.2.3"}, {Package: pkgPath, Version: "v2.0.0"}}, methods)
 		})
 	})
 
@@ -151,27 +127,60 @@ func TestSpecializedVerificationFieldProbes(t *testing.T) {
 }
 
 type specializedRunner struct {
-	paths         map[string]bool
 	resolvedPaths map[string]string
-	responses     map[string]string
 }
 
-func (r *specializedRunner) LookPath(_ context.Context, name string) bool { return r.paths[name] }
+func (r *specializedRunner) LookPath(context.Context, string) bool { return false }
 
 func (r *specializedRunner) ResolvePath(_ context.Context, name string) (string, bool) {
 	path, ok := r.resolvedPaths[name]
 	return path, ok
 }
 
-func (r *specializedRunner) Run(_ context.Context, name string, args ...string) run.Result {
-	key := strings.Join(append([]string{name}, args...), " ")
-	result := run.Result{}
-	if output, ok := r.responses[key]; ok {
-		result.Stdout = []byte(output)
-		return result
+func (r *specializedRunner) Run(context.Context, string, ...string) run.Result {
+	return run.Result{ExitCode: 1}
+}
+
+// goVersionedExecutable builds a real Go binary whose embedded main-module
+// version is v1.2.3. The package lives in a dependency module required by a
+// throwaway build module, which is how `go build` records a concrete version
+// without a network module proxy.
+func goVersionedExecutable(t *testing.T) (target, pkgPath string) {
+	t.Helper()
+	const (
+		modulePath = "example.org/tool"
+		version    = "v1.2.3"
+		cmdName    = "tool-a"
+	)
+	moduleDir := t.TempDir()
+	cmdDir := filepath.Join(moduleDir, "cmd", cmdName)
+	if err := os.MkdirAll(cmdDir, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if !r.paths[name] {
-		result.ExitCode = 1
+	if err := os.WriteFile(filepath.Join(moduleDir, "go.mod"), []byte("module "+modulePath+"\n\ngo 1.27\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	return result
+	if err := os.WriteFile(filepath.Join(cmdDir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	buildDir := t.TempDir()
+	buildMod := "module depengine.test/contractfixture\n\ngo 1.27\n\nrequire " + modulePath + " " + version +
+		"\n\nreplace " + modulePath + " => " + strconv.Quote(filepath.ToSlash(moduleDir)) + "\n"
+	if err := os.WriteFile(filepath.Join(buildDir, "go.mod"), []byte(buildMod), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	name := cmdName
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	binDir := t.TempDir()
+	t.Setenv("GOBIN", binDir)
+	target = filepath.Join(binDir, name)
+	res := (run.OSExecRunner{}).RunInDir(context.Background(), buildDir, "go", "build", "-mod=mod", "-o", target, modulePath+"/cmd/"+cmdName)
+	if err := run.CheckResult(res, "build contract fixture"); err != nil {
+		t.Fatal(err)
+	}
+	return target, modulePath + "/cmd/" + cmdName
 }

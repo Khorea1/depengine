@@ -65,7 +65,7 @@ func runUpgradeCommand(t *testing.T, extraEnv []string, flags ...string) (int, s
 }
 
 // writeFakeUpgradeBinaries creates Go binaries whose build metadata matches a
-// real versioned module install. Upgrade preflight now inspects `go version -m`
+// real versioned module install. Upgrade preflight now reads Go build info
 // instead of executing the installed program, so a command-line-arguments stub
 // would correctly be treated as an unknown installation identity.
 func writeFakeUpgradeBinaries(t *testing.T, names ...string) []string {
