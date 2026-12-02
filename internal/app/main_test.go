@@ -10,9 +10,10 @@ import (
 
 func TestMain(m *testing.M) {
 	InitAdapters()
-	// The per-user host registry lives under the system temp directory. Give
-	// this test process its own tree so package runs cannot see each other's
-	// published state roots (or the developer's real one).
+	// The per-user host registry and host mutation lock live under the
+	// platform config directory, while temp-backed state uses the user cache.
+	// Give this test process one private tree for both on every OS so package
+	// runs cannot see each other's roots (or the developer's real ones).
 	if os.Getenv("DEPENGINE_TEST_TMPDIR") != "" {
 		os.Exit(m.Run())
 	}
@@ -20,8 +21,11 @@ func TestMain(m *testing.M) {
 	if err == nil {
 		_ = os.Setenv("TMPDIR", temp)
 		_ = os.Setenv("DEPENGINE_TEST_TMPDIR", temp)
+		_ = os.Setenv("HOME", temp)        // macOS os.UserConfigDir/os.UserCacheDir
+		_ = os.Setenv("USERPROFILE", temp) // Windows os.UserHomeDir
 		_ = os.Setenv("XDG_CONFIG_HOME", filepath.Join(temp, "config"))
-		_ = os.Setenv("APPDATA", filepath.Join(temp, "config")) // Windows os.UserConfigDir
+		_ = os.Setenv("APPDATA", filepath.Join(temp, "config"))     // Windows os.UserConfigDir
+		_ = os.Setenv("LOCALAPPDATA", filepath.Join(temp, "cache")) // Windows os.UserCacheDir
 	}
 	code := m.Run()
 	if temp != "" {

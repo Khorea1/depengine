@@ -64,6 +64,9 @@ func TestMutationLockChild(t *testing.T) {
 // parent and child processes. The production lock never has this override.
 func isolateMutationLockTestNamespace(t *testing.T) {
 	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)                // macOS os.UserConfigDir/os.UserCacheDir
+	t.Setenv("USERPROFILE", home)         // Windows os.UserHomeDir
 	t.Setenv("TMPDIR", t.TempDir())       // Unix privatepath.TempRoot
 	t.Setenv("LOCALAPPDATA", t.TempDir()) // Windows privatepath.TempRoot
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
