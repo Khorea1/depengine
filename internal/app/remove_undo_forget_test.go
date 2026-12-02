@@ -294,7 +294,7 @@ func writeTestSnapshot(t *testing.T, stateHome string, tools map[string]state.To
 	}
 }
 
-// fakeBinary builds a small real Go executable so `go version -m` can verify
+// fakeBinary builds a small real Go executable so debug/buildinfo can verify
 // its package identity. A shell-script placeholder would make the removal
 // scenario test an invalid installation rather than the intended lifecycle.
 func fakeBinary(t *testing.T, binDir, name string) string {

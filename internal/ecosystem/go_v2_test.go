@@ -2,10 +2,13 @@ package ecosystem
 
 import (
 	"context"
+	"debug/buildinfo"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -15,11 +18,8 @@ import (
 	"github.com/Khorea1/depengine/internal/run"
 )
 
-func goV2Runner(stdout string) *run.FakeRunner {
-	return &run.FakeRunner{
-		LookPaths: map[string]bool{"go": true, "realbin": true},
-		Stdout:    stdout,
-	}
+func goV2Runner() *run.FakeRunner {
+	return &run.FakeRunner{LookPaths: map[string]bool{"go": true, "realbin": true}}
 }
 
 func goV2Tool() (*config.Tool, *config.MethodCandidate) {
@@ -47,7 +47,7 @@ func TestGoAdapterV2ResolvePreservesPlannerIntent(t *testing.T) {
 		t.Fatalf("ValidateResolution() error = %v; resolved = %#v", err, resolved)
 	}
 
-	runner := goV2Runner("")
+	runner := goV2Runner()
 	if err := adapter.InstallResolved(context.Background(), runner, tool, mc, resolved); err != nil {
 		t.Fatalf("InstallResolved() error = %v", err)
 	}
@@ -99,7 +99,11 @@ func TestGoAdapterV2ObserveReportsDiscoveredVersion(t *testing.T) {
 		t.Fatalf("resolved version = %q, want planner spelling v1.2.3", resolved.Identity.Version)
 	}
 
-	observation, err := adapter.Observe(context.Background(), goV2Runner("\tpath\texample.com/project/cmd/realbin\n\tmod\texample.com/project\tv1.2.3\th1:fixture\n"), tool, mc)
+	stubGoBuildInfo(adapter, &buildinfo.BuildInfo{
+		Path: "example.com/project/cmd/realbin",
+		Main: debug.Module{Version: "v1.2.3"},
+	})
+	observation, err := adapter.Observe(context.Background(), goV2Runner(), tool, mc)
 	if err != nil {
 		t.Fatalf("Observe() error = %v", err)
 	}
@@ -123,7 +127,11 @@ func TestGoAdapterV2ObserveReportsDriftedVersion(t *testing.T) {
 
 	// A different installed version remains present so reconciliation can
 	// distinguish exact-version drift from a missing binary.
-	observation, err := adapter.Observe(context.Background(), goV2Runner("\tpath\texample.com/project/cmd/realbin\n\tmod\texample.com/project\tv1.2.4\th1:fixture\n"), tool, mc)
+	stubGoBuildInfo(adapter, &buildinfo.BuildInfo{
+		Path: "example.com/project/cmd/realbin",
+		Main: debug.Module{Version: "v1.2.4"},
+	})
+	observation, err := adapter.Observe(context.Background(), goV2Runner(), tool, mc)
 	if err != nil {
 		t.Fatalf("Observe() error = %v", err)
 	}
@@ -144,10 +152,10 @@ func TestGoAdapterV2ObserveReportsDriftedVersion(t *testing.T) {
 		t.Fatalf("Observe() presence = %q, want %q", observation.Presence, plan.PresenceAbsent)
 	}
 
-	if _, err := adapter.Observe(context.Background(), goV2Runner(""), nil, mc); err == nil {
+	if _, err := adapter.Observe(context.Background(), goV2Runner(), nil, mc); err == nil {
 		t.Fatal("Observe(nil tool) should fail")
 	}
-	if _, err := adapter.Observe(context.Background(), goV2Runner(""), tool, nil); err == nil {
+	if _, err := adapter.Observe(context.Background(), goV2Runner(), tool, nil); err == nil {
 		t.Fatal("Observe(nil method) should fail")
 	}
 }
@@ -155,7 +163,11 @@ func TestGoAdapterV2ObserveReportsDriftedVersion(t *testing.T) {
 func TestGoAdapterV2ObserveFailsClosedOnBuildInfoPackageMismatch(t *testing.T) {
 	adapter := NewGoAdapter()
 	tool, mc := goV2Tool()
-	runner := goV2Runner("\tpath\texample.com/other/cmd/realbin\n\tmod\texample.com/other\tv9.9.9\th1:fixture\n")
+	stubGoBuildInfo(adapter, &buildinfo.BuildInfo{
+		Path: "example.com/other/cmd/realbin",
+		Main: debug.Module{Version: "v9.9.9"},
+	})
+	runner := goV2Runner()
 
 	observation, err := adapter.Observe(context.Background(), runner, tool, mc)
 	if !errors.Is(err, errGoBuildInfoPackageMismatch) {
@@ -180,43 +192,46 @@ func TestGoAdapterV2ObserveRequiresBuildInfoIdentity(t *testing.T) {
 	if err := os.WriteFile(goFixturePath(binDir, "realbin"), []byte("not a trusted Go binary"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	adapter := NewGoAdapter()
 	tool, method := goV2Tool()
 	tests := []struct {
 		name     string
-		runner   *run.FakeRunner
+		info     *buildinfo.BuildInfo
+		readErr  error
 		presence plan.PresenceState
 	}{
 		{
-			name: "go metadata query fails",
-			runner: &run.FakeRunner{
-				LookPaths: map[string]bool{"realbin": true}, ExitCode: 1,
-			},
+			name:     "go metadata query fails",
+			readErr:  fs.ErrPermission,
 			presence: plan.PresenceUnknown,
 		},
 		{
-			name: "non Go binary has no build info",
-			runner: &run.FakeRunner{
-				LookPaths: map[string]bool{"realbin": true}, Stdout: "not Go build info\n",
-			},
+			name:     "non Go binary has no build info",
+			readErr:  errors.New("debug/buildinfo: not a Go executable"),
 			presence: plan.PresenceBroken,
 		},
 		{
 			name: "unrelated binary metadata",
-			runner: &run.FakeRunner{
-				LookPaths: map[string]bool{"realbin": true},
-				Stdout:    "\tpath\texample.com/other/cmd/realbin\n\tmod\texample.com/other\tv1.0.0\n",
+			info: &buildinfo.BuildInfo{
+				Path: "example.com/other/cmd/realbin",
+				Main: debug.Module{Version: "v1.0.0"},
 			},
 			presence: plan.PresenceBroken,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			observation, err := adapter.Observe(context.Background(), tc.runner, tool, method)
+			adapter := NewGoAdapter()
+			if tc.readErr != nil {
+				stubGoBuildInfoError(adapter, tc.readErr)
+			} else {
+				stubGoBuildInfo(adapter, tc.info)
+			}
+			runner := &run.FakeRunner{LookPaths: map[string]bool{"realbin": true}}
+			observation, err := adapter.Observe(context.Background(), runner, tool, method)
 			if err == nil || observation.Presence != tc.presence || len(observation.KnownFields) != 0 {
 				t.Fatalf("Observe() = %#v, %v; want %s with error and no known identity", observation, err, tc.presence)
 			}
-			if adapter.Check(context.Background(), tc.runner, tool, method) {
+			if adapter.Check(context.Background(), runner, tool, method) {
 				t.Fatal("Check() accepted package identity without matching build info")
 			}
 		})
@@ -228,10 +243,11 @@ func TestGoAdapterV2ObserveAllowsMatchingUnversionedBuildInfo(t *testing.T) {
 	adapter := NewGoAdapter()
 	tool, method := goV2Tool()
 	delete(method.Config, "version")
-	runner := &run.FakeRunner{
-		LookPaths: map[string]bool{"realbin": true},
-		Stdout:    "\tpath\texample.com/project/cmd/realbin\n\tmod\texample.com/project\t(devel)\n",
-	}
+	stubGoBuildInfo(adapter, &buildinfo.BuildInfo{
+		Path: "example.com/project/cmd/realbin",
+		Main: debug.Module{Version: "(devel)"},
+	})
+	runner := &run.FakeRunner{LookPaths: map[string]bool{"realbin": true}}
 	observation, err := adapter.Observe(context.Background(), runner, tool, method)
 	if err != nil || observation.Presence != plan.PresencePresent || observation.Identity.Package != "example.com/project/cmd/realbin" || observation.Identity.Version != "" {
 		t.Fatalf("Observe() = %#v, %v; want verified package without version", observation, err)
@@ -262,17 +278,22 @@ func TestGoAdapterV2InspectsGOBINTargetBeforePATH(t *testing.T) {
 		}
 	}
 	adapter := NewGoAdapter()
+	var readPath string
+	adapter.readBuildInfo = func(path string) (*buildinfo.BuildInfo, error) {
+		readPath = path
+		return &buildinfo.BuildInfo{Path: "example.com/project/cmd/realbin", Main: debug.Module{Version: "v1.2.3"}}, nil
+	}
 	tool, method := goV2Tool()
-	runner := goV2Runner("\tpath\texample.com/project/cmd/realbin\n\tmod\texample.com/project\tv1.2.3\th1:fixture\n")
+	runner := goV2Runner()
 	runner.ResolvedPaths = map[string]string{gobinBinary: gobinBinary}
 	observation, err := adapter.Observe(context.Background(), runner, tool, method)
 	if err != nil || observation.Presence != plan.PresencePresent {
 		t.Fatalf("Observe() = %#v, %v; want present", observation, err)
 	}
-	calls := runner.Calls
-	if len(calls) == 0 || !reflect.DeepEqual(calls[len(calls)-1].Args, []string{"version", "-m", gobinBinary}) {
-		t.Fatalf("go version call = %#v, want GOBIN target %q", calls, gobinBinary)
+	if readPath != gobinBinary {
+		t.Fatalf("build info read path = %q, want GOBIN target %q", readPath, gobinBinary)
 	}
+	assertNoGoVersionCall(t, runner)
 }
 
 func TestGoAdapterV2InstallResolvedUsesResolvedIdentity(t *testing.T) {
@@ -293,7 +314,7 @@ func TestGoAdapterV2InstallResolvedUsesResolvedIdentity(t *testing.T) {
 	mc.Config["pkg"] = "example.com/legacy/cmd/legacy"
 	mc.Config["version"] = "v9.9.9"
 
-	runner := goV2Runner("")
+	runner := goV2Runner()
 	if err := adapter.InstallResolved(context.Background(), runner, tool, mc, resolved); err != nil {
 		t.Fatalf("InstallResolved() error = %v", err)
 	}
@@ -310,7 +331,7 @@ func TestGoAdapterV2InstallResolvedDefaultsToLatest(t *testing.T) {
 	resolved.Identity.Package = "example.com/project/cmd/realbin"
 	resolved.Operations = []plan.Operation{{Kind: "install", Effect: plan.EffectMutation}}
 
-	runner := goV2Runner("")
+	runner := goV2Runner()
 	if err := adapter.InstallResolved(context.Background(), runner, nil, nil, &resolved); err != nil {
 		t.Fatalf("InstallResolved() error = %v", err)
 	}
@@ -327,7 +348,7 @@ func TestGoAdapterV2InstallResolvedPreservesLegacyVersionSuffix(t *testing.T) {
 	resolved.Identity.Package = "example.com/project/cmd/realbin@v1.2.3"
 	resolved.Operations = []plan.Operation{{Kind: "install", Effect: plan.EffectMutation}}
 
-	runner := goV2Runner("")
+	runner := goV2Runner()
 	if err := adapter.InstallResolved(context.Background(), runner, nil, nil, &resolved); err != nil {
 		t.Fatalf("InstallResolved() error = %v", err)
 	}
@@ -345,7 +366,7 @@ func TestGoAdapterV2InstallResolvedRejectsDuplicateVersion(t *testing.T) {
 	resolved.Identity.Version = "v1.2.4"
 	resolved.Operations = []plan.Operation{{Kind: "install", Effect: plan.EffectMutation}}
 
-	if err := adapter.InstallResolved(context.Background(), goV2Runner(""), nil, nil, &resolved); err == nil {
+	if err := adapter.InstallResolved(context.Background(), goV2Runner(), nil, nil, &resolved); err == nil {
 		t.Fatal("InstallResolved(pkg suffix + version) should fail")
 	}
 }
@@ -357,12 +378,12 @@ func TestGoAdapterV2InstallResolvedRejectsBadInput(t *testing.T) {
 	if err := adapter.InstallResolved(context.Background(), nil, tool, mc, &plan.ResolvedInstallPlan{}); err == nil {
 		t.Fatal("InstallResolved(nil runner) should fail")
 	}
-	if err := adapter.InstallResolved(context.Background(), goV2Runner(""), tool, mc, nil); err == nil {
+	if err := adapter.InstallResolved(context.Background(), goV2Runner(), tool, mc, nil); err == nil {
 		t.Fatal("InstallResolved(nil plan) should fail")
 	}
 	empty := plan.New(tool.Name, mc.Kind, true)
 	empty.Operations = []plan.Operation{{Kind: "install", Effect: plan.EffectMutation}}
-	if err := adapter.InstallResolved(context.Background(), goV2Runner(""), tool, mc, &empty); err == nil {
+	if err := adapter.InstallResolved(context.Background(), goV2Runner(), tool, mc, &empty); err == nil {
 		t.Fatal("InstallResolved(empty package) should fail")
 	}
 	resolved := plan.New(tool.Name, mc.Kind, true)
@@ -396,7 +417,7 @@ func TestGoAdapterV2InstallResolvedRejectsNonCanonicalOperations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			resolved := intent.Clone()
 			resolved.Operations = tc.operations
-			err := adapter.InstallResolved(context.Background(), goV2Runner(""), tool, mc, &resolved)
+			err := adapter.InstallResolved(context.Background(), goV2Runner(), tool, mc, &resolved)
 			if err == nil || !strings.Contains(err.Error(), "go: resolved operations are unsupported") {
 				t.Fatalf("InstallResolved() error = %v, want unsupported operations", err)
 			}

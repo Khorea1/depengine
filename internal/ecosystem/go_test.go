@@ -2,10 +2,12 @@ package ecosystem
 
 import (
 	"context"
+	"debug/buildinfo"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -29,17 +31,26 @@ func TestGoObserveFindsInstallTargetOutsidePATH(t *testing.T) {
 	t.Setenv("GOBIN", binDir)
 	tool := &config.Tool{Name: "gostr"}
 	method := &config.MethodCandidate{Kind: "go", Config: map[string]any{"pkg": "golang.org/x/tools/cmd/stringer"}}
-	if err := os.WriteFile(goFixturePath(binDir, "stringer"), []byte("fixture"), 0o600); err != nil {
+	target := goFixturePath(binDir, "stringer")
+	if err := os.WriteFile(target, []byte("fixture"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	observation, err := NewGoAdapter().Observe(context.Background(), &run.FakeRunner{
-		Stdout: "\tpath\tgolang.org/x/tools/cmd/stringer\n\tmod\tgolang.org/x/tools\tv0.1.0\n",
+	adapter := NewGoAdapter()
+	stubGoBuildInfo(adapter, &buildinfo.BuildInfo{
+		Path: "golang.org/x/tools/cmd/stringer",
+		Main: debug.Module{Version: "v0.1.0"},
+	})
+	observation, err := adapter.Observe(context.Background(), &run.FakeRunner{
+		ResolvedPaths: map[string]string{target: target},
 	}, tool, method)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if observation.Presence != plan.PresencePresent || observation.Identity.Package != "golang.org/x/tools/cmd/stringer" {
 		t.Fatalf("Observe() = %+v, want installed package from GOBIN", observation)
+	}
+	if observation.Identity.Version != "v0.1.0" {
+		t.Fatalf("Observe() version = %q, want v0.1.0", observation.Identity.Version)
 	}
 }
 
@@ -220,8 +231,11 @@ func TestGoPkgFieldControlsInstallAndCheck(t *testing.T) {
 
 	checkRunner := &run.FakeRunner{
 		LookPaths: map[string]bool{"go": true, "realbin": true},
-		Stdout:    "\tpath\texample.com/project/cmd/realbin\n\tmod\texample.com/project\tv1.2.3\n",
 	}
+	stubGoBuildInfo(adapter, &buildinfo.BuildInfo{
+		Path: "example.com/project/cmd/realbin",
+		Main: debug.Module{Version: "v1.2.3"},
+	})
 	if !adapter.Check(ctx, checkRunner, tool, mc) {
 		t.Fatal("Check should look for the binary derived from go.pkg")
 	}
@@ -232,13 +246,11 @@ func TestGoInstalledVersionUsesPkgField(t *testing.T) {
 	binDir := t.TempDir()
 	t.Setenv("GOBIN", binDir)
 	adapter := NewGoAdapter()
+	stubGoBuildInfo(adapter, &buildinfo.BuildInfo{
+		Path: "example.com/project/cmd/realbin",
+		Main: debug.Module{Version: "v1.2.3"},
+	})
 	fr := &run.FakeRunner{
-		Stdout: strings.Join([]string{
-			goFixturePath(binDir, "realbin") + ": go1.27.1",
-			"\tpath\texample.com/project/cmd/realbin",
-			"\tmod\texample.com/project\tv1.2.3\th1:fixture",
-			"",
-		}, "\n"),
 		ResolvedPaths: map[string]string{
 			goFixturePath(binDir, "realbin"): goFixturePath(binDir, "realbin"),
 		},
@@ -253,13 +265,16 @@ func TestGoInstalledVersionUsesPkgField(t *testing.T) {
 	if got != "v1.2.3" {
 		t.Fatalf("InstalledVersion = %q, want %q", got, "v1.2.3")
 	}
-	assertLastGoCall(t, fr, []string{"version", "-m", goFixturePath(binDir, "realbin")})
+	assertNoGoVersionCall(t, fr)
 }
 
 func TestGoModuleVersionFromBuildInfo(t *testing.T) {
 	t.Parallel()
-	stdout := []byte("/tmp/realbin: go1.27.1\n\tpath\texample.com/project/cmd/realbin\n\tmod\texample.com/project\tv1.2.3\th1:fixture\n")
-	got, err := goModuleVersionFromBuildInfo(stdout, "example.com/project/cmd/realbin")
+	info := &buildinfo.BuildInfo{
+		Path: "example.com/project/cmd/realbin",
+		Main: debug.Module{Version: "v1.2.3"},
+	}
+	got, err := goModuleVersionFromBuildInfo(info, "example.com/project/cmd/realbin")
 	if err != nil {
 		t.Fatalf("goModuleVersionFromBuildInfo() error = %v", err)
 	}
@@ -270,9 +285,29 @@ func TestGoModuleVersionFromBuildInfo(t *testing.T) {
 
 func TestGoModuleVersionFromBuildInfoRejectsWrongPackage(t *testing.T) {
 	t.Parallel()
-	stdout := []byte("/tmp/realbin: go1.27.1\n\tpath\texample.com/other/cmd/realbin\n\tmod\texample.com/other\tv9.9.9\th1:fixture\n")
-	if _, err := goModuleVersionFromBuildInfo(stdout, "example.com/project/cmd/realbin"); err == nil {
+	info := &buildinfo.BuildInfo{
+		Path: "example.com/other/cmd/realbin",
+		Main: debug.Module{Version: "v9.9.9"},
+	}
+	if _, err := goModuleVersionFromBuildInfo(info, "example.com/project/cmd/realbin"); err == nil {
 		t.Fatal("goModuleVersionFromBuildInfo() should reject mismatched package identity")
+	}
+}
+
+func TestGoModuleVersionFromBuildInfoAllowsUnversioned(t *testing.T) {
+	t.Parallel()
+	for _, version := range []string{"", "(devel)"} {
+		info := &buildinfo.BuildInfo{
+			Path: "example.com/project/cmd/realbin",
+			Main: debug.Module{Version: version},
+		}
+		got, err := goModuleVersionFromBuildInfo(info, "example.com/project/cmd/realbin")
+		if err != nil || got != "" {
+			t.Fatalf("goModuleVersionFromBuildInfo(version=%q) = %q, %v; want empty version", version, got, err)
+		}
+	}
+	if _, err := goModuleVersionFromBuildInfo(nil, "example.com/project/cmd/realbin"); err == nil {
+		t.Fatal("goModuleVersionFromBuildInfo(nil) should fail")
 	}
 }
 
@@ -299,6 +334,15 @@ func TestGoPkgFieldControlsRemoveTarget(t *testing.T) {
 	}
 	if _, err := os.Stat(friendlyBin); err != nil {
 		t.Fatalf("tool-name binary %s should not be removed: %v", friendlyBin, err)
+	}
+}
+
+func assertNoGoVersionCall(t *testing.T, fr *run.FakeRunner) {
+	t.Helper()
+	for _, call := range fr.Calls {
+		if call.Name == "go" && len(call.Args) >= 2 && call.Args[0] == "version" && call.Args[1] == "-m" {
+			t.Fatalf("unexpected go version inspection invocation: %#v", call)
+		}
 	}
 }
 
@@ -343,17 +387,15 @@ func TestGoVersionControlsInstallAndCheck(t *testing.T) {
 	t.Setenv("GOBIN", binDir)
 	checkRunner := &run.FakeRunner{
 		LookPaths: map[string]bool{"go": true, "realbin": true},
-		Stdout: strings.Join([]string{
-			goFixturePath(binDir, "realbin") + ": go1.27.1",
-			"\tpath\texample.com/project/cmd/realbin",
-			"\tmod\texample.com/project\tv1.2.3\th1:fixture",
-			"",
-		}, "\n"),
 	}
+	info := stubGoBuildInfo(adapter, &buildinfo.BuildInfo{
+		Path: "example.com/project/cmd/realbin",
+		Main: debug.Module{Version: "v1.2.3"},
+	})
 	if !adapter.Check(ctx, checkRunner, tool, mc) {
 		t.Fatal("Check should accept the requested Go tool version when discoverable")
 	}
-	checkRunner.Stdout = strings.Replace(checkRunner.Stdout, "v1.2.3", "v1.2.4", 1)
+	info.Main.Version = "v1.2.4"
 	if adapter.Check(ctx, checkRunner, tool, mc) {
 		t.Fatal("Check should reject a different installed Go tool version")
 	}
@@ -367,14 +409,12 @@ func TestGoObservePreservesExactVersionDrift(t *testing.T) {
 	}}
 	binDir := t.TempDir()
 	t.Setenv("GOBIN", binDir)
+	stubGoBuildInfo(adapter, &buildinfo.BuildInfo{
+		Path: "example.com/project/cmd/realbin",
+		Main: debug.Module{Version: "v1.2.4"},
+	})
 	runner := &run.FakeRunner{
 		LookPaths: map[string]bool{"go": true, "realbin": true},
-		Stdout: strings.Join([]string{
-			goFixturePath(binDir, "realbin") + ": go1.27.1",
-			"\tpath\texample.com/project/cmd/realbin",
-			"\tmod\texample.com/project\tv1.2.4\th1:fixture",
-			"",
-		}, "\n"),
 	}
 
 	observation, err := adapter.Observe(context.Background(), runner, tool, method)

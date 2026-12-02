@@ -2,8 +2,10 @@ package ecosystem
 
 import (
 	"context"
+	"debug/buildinfo"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,12 +27,14 @@ import (
 // installs a binary called "fzf", not "github.com/junegunn/fzf".
 type GoAdapter struct {
 	*BaseAdapter
+	readBuildInfo func(string) (*buildinfo.BuildInfo, error)
 }
 
 // NewGoAdapter creates a Go adapter with import-aware Check.
 func NewGoAdapter() *GoAdapter {
 	return &GoAdapter{
-		BaseAdapter: NewBaseAdapter(Configs["go"]),
+		BaseAdapter:   NewBaseAdapter(Configs["go"]),
+		readBuildInfo: buildinfo.ReadFile,
 	}
 }
 
@@ -296,9 +300,9 @@ func (a *GoAdapter) Remove(ctx context.Context, rn run.Runner, tool *config.Tool
 }
 
 // InstalledVersion reports the module version embedded by the Go toolchain in
-// the binary installed to GOBIN/GOPATH/bin. It deliberately asks the trusted
-// `go` command to inspect build metadata instead of executing the installed
-// program with an ad-hoc --version convention.
+// the binary installed to GOBIN/GOPATH/bin. Build metadata is read directly
+// from the executable instead of executing the installed program or asking the
+// go command to inspect it.
 func (a *GoAdapter) InstalledVersion(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) (string, error) {
 	if rn == nil {
 		return "", errors.New("go: runner is required")
@@ -310,16 +314,26 @@ func (a *GoAdapter) InstalledVersion(ctx context.Context, rn run.Runner, tool *c
 	return a.installedVersionAt(ctx, rn, tool, mc, target)
 }
 
-func (a *GoAdapter) installedVersionAt(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate, target string) (string, error) {
-	res := rn.Run(ctx, "go", "version", "-m", target)
-	if err := run.CheckResultCompleteOutput(res, "go: inspect installed build info"); err != nil {
+func (a *GoAdapter) installedVersionAt(ctx context.Context, _ run.Runner, tool *config.Tool, mc *config.MethodCandidate, target string) (string, error) {
+	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	readBuildInfo := a.readBuildInfo
+	if readBuildInfo == nil {
+		readBuildInfo = buildinfo.ReadFile
+	}
+	info, err := readBuildInfo(target)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+			return "", err
+		}
+		return "", fmt.Errorf("%w: %s: %v", errGoBuildInfoMalformed, target, err)
 	}
 	expectedPath := importPathFromTool(tool, mc)
 	if idx := strings.LastIndex(expectedPath, "@"); idx >= 0 {
 		expectedPath = expectedPath[:idx]
 	}
-	return goModuleVersionFromBuildInfo(res.Stdout, expectedPath)
+	return goModuleVersionFromBuildInfo(info, expectedPath)
 }
 
 func goBinaryPathForObservation(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) string {
@@ -351,32 +365,17 @@ var (
 	errGoBuildInfoMalformed       = errors.New("go: malformed build info")
 )
 
-func goModuleVersionFromBuildInfo(stdout []byte, expectedPath string) (string, error) {
-	var packagePath, moduleVersion string
-	for _, line := range strings.Split(string(stdout), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		switch fields[0] {
-		case "path":
-			packagePath = fields[1]
-		case "mod":
-			if len(fields) >= 3 {
-				moduleVersion = fields[2]
-			}
-		}
-	}
-	if packagePath == "" {
+func goModuleVersionFromBuildInfo(info *buildinfo.BuildInfo, expectedPath string) (string, error) {
+	if info == nil || info.Path == "" {
 		return "", fmt.Errorf("%w: package path missing", errGoBuildInfoMalformed)
 	}
-	if expectedPath != "" && packagePath != expectedPath {
-		return "", fmt.Errorf("%w: embedded package %q does not match requested package %q", errGoBuildInfoPackageMismatch, packagePath, expectedPath)
+	if expectedPath != "" && info.Path != expectedPath {
+		return "", fmt.Errorf("%w: embedded package %q does not match requested package %q", errGoBuildInfoPackageMismatch, info.Path, expectedPath)
 	}
-	if moduleVersion == "" || moduleVersion == "(devel)" {
+	if info.Main.Version == "" || info.Main.Version == "(devel)" {
 		return "", nil
 	}
-	return moduleVersion, nil
+	return info.Main.Version, nil
 }
 
 // Ensure GoAdapter implements exec.AdapterV2 and exec.Remover.
