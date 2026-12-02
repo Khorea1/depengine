@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 — 2026-12-01
+- Restrict the policy-validation scratch cleanup to directories the script
+  created, and remove the cross-platform runner's scratch build directory on
+  exit, so an operator-provided `DEPENGINE_POLICY_WORK` is never deleted.
+- Correct the lock contracts in local agent notes and harness comments: lock
+  v1 is read-only for install, a successful `update` writes a complete v2
+  projection, and a non-dry-run install acquires only the transaction guard.
+- Reclassify platform evidence by the lifecycle actually exercised: the Mint
+  namespace artifact pilot and the Termux rootfs are Level B, while
+  detection-only Android and the no-manager smoke are Level C.
 - `update` now says a native candidate is missing from the *current* package
 index and that `update` never syncs it, instead of claiming the package does not
 exist in the repository. On a system with an empty or stale index the old error
