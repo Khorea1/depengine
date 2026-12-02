@@ -17,6 +17,7 @@ echo "Running cross-platform tests for distro: $DISTRO"
 # mount and the container runs as root: building in-tree leaves a root-owned
 # binary that later Docker builds cannot read.
 WORK_DIR=$(mktemp -d)
+trap 'rm -rf "$WORK_DIR"' EXIT
 echo "Building depengine..."
 # -buildvcs=false: the repo is bind-mounted, and container git sees it
 # as dubious-owned (exit 128), which otherwise fails the build.
@@ -30,9 +31,10 @@ if [ ! -f "$SCHEMA" ]; then
     exit 1
 fi
 
-# Copy the schema outside the bind-mounted repository: install writes
-# depengine.lock next to the schema, which as root would leave unreadable
-# artifacts in the working tree.
+# Copy the schema outside the bind-mounted repository: a non-dry-run install
+# acquires a transaction guard next to the schema even though install no longer
+# writes depengine.lock. As root that guard would be root-owned and unreadable
+# in the working tree.
 cp "$SCHEMA" "$WORK_DIR/schema.toml"
 SCHEMA="$WORK_DIR/schema.toml"
 

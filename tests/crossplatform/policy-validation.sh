@@ -9,7 +9,9 @@
 # Environment:
 #   DEPENGINE_BIN      binary to exercise (default: ./depengine)
 #   DEPENGINE_POLICY_SCHEMA  schema path (default: tests/crossplatform/policy.toml)
-#   DEPENGINE_POLICY_WORK    scratch dir (default: mktemp -d)
+#   DEPENGINE_POLICY_WORK    scratch dir (default: a new mktemp directory).
+#                            Only a directory created here is removed on exit;
+#                            a caller-provided directory is left untouched.
 #
 # The fixture relies on `snap` being absent so the preferred candidate is
 # unavailable. That is asserted, so a host that happens to ship snap fails
@@ -19,8 +21,19 @@ set -eu
 
 BIN=${DEPENGINE_BIN:-./depengine}
 SCHEMA=${DEPENGINE_POLICY_SCHEMA:-tests/crossplatform/policy.toml}
-WORK=${DEPENGINE_POLICY_WORK:-$(mktemp -d)}
-trap 'rm -rf "$WORK"' EXIT
+if [ -n "${DEPENGINE_POLICY_WORK:-}" ]; then
+	WORK=$DEPENGINE_POLICY_WORK
+	OWN_WORK=0
+else
+	WORK=$(mktemp -d)
+	OWN_WORK=1
+fi
+cleanup() {
+	if [ "$OWN_WORK" = 1 ]; then
+		rm -rf "$WORK"
+	fi
+}
+trap cleanup EXIT
 
 export XDG_CONFIG_HOME="$WORK/config"
 mkdir -p "$XDG_CONFIG_HOME"
@@ -37,10 +50,10 @@ fail() {
 [ -x "$BIN" ] || fail "binary is not executable: $BIN"
 [ -f "$SCHEMA" ] || fail "schema not found: $SCHEMA"
 
-# Run against a copy outside the repository. Read-only commands still create a
-# lockfile transaction sidecar next to the selected schema; in a container that
-# runs as root, that leaves a root-owned file the Docker client cannot read at
-# the next build context.
+# Run against a copy in scratch space. These commands are read-only: a dry-run
+# install and `why` neither write depengine.lock nor acquire a transaction
+# guard. The copy keeps the fixture independent of an operator-local lockfile
+# that may already sit next to the repository path.
 cp "$SCHEMA" "$WORK/schema.toml"
 SCHEMA="$WORK/schema.toml"
 
