@@ -12,18 +12,24 @@ support. See [decision 051](research/2026-11-30-product-convergence-051.md).
 
 ## Evidence levels
 
+A row gets the level of the lifecycle it actually exercised. A priority target
+can carry lower-level evidence, and a detection-only or dry-run-only check is
+never Level A.
+
 | Level | Meaning |
 |---|---|
-| **A — real host or VM** | The Go suite and a native package lifecycle ran on the target OS in CI. |
-| **B — container lifecycle** | A real package manager ran in a disposable container image. Real manager behavior, amd64 rootfs, one package, no desktop session. |
-| **C — planning only** | `install --dry-run`, `why` and adversarial validation only; no package mutation. |
+| **A — target host or VM** | The Go suite and a native package lifecycle ran on the target OS on a real host or CI VM. |
+| **B — isolated real lifecycle** | A disposable container, rootfs, or user namespace ran a real install and removal (package manager or artifact), but not a full target-host lifecycle. |
+| **C — planning, detection or refusal** | `install --dry-run`, `why`, adversarial validation, runtime detection, or a no-mutation refusal only; no install or removal. |
 | **D — unvalidated** | Shipped/compiled but not exercised end to end. Do not treat as supported behavior. |
 
-`install` here always means the full lifecycle harness
+A native `install` here means the full lifecycle harness
 (`tests/platform/native-lifecycle.sh`): validate, install, live `check`,
-`status`, idempotent reinstall, `remove`, and confirmed absence. Policy means
-the fixture in `tests/crossplatform/policy.toml`: selective roots, transitive
-`requires`, `method_prefer` and fallback, and `method_only`.
+`status`, idempotent reinstall, `remove`, and confirmed absence. A Level B
+artifact lifecycle (for example the Mint HTTP/tar.xz pilot) is real mutation
+without a native package manager. Policy means the fixture in
+`tests/crossplatform/policy.toml`: selective roots, transitive `requires`,
+`method_prefer` and fallback, and `method_only`.
 
 ## Priority targets
 
@@ -31,8 +37,8 @@ the fixture in `tests/crossplatform/policy.toml`: selective roots, transitive
 |---|---|---|---|
 | **Arch Linux** | 1 | Level B: `archlinux:latest` cross-platform suite — real pacman install/remove of `zsh`, adversarial validation, and the policy/fallback fixture. | Rolling image; one package; no AUR/paru lifecycle in this run. |
 | **Debian** | 1 | Level B: `debian:latest` cross-platform suite — real apt install/remove, adversarial validation, policy/fallback fixture. | Rolling image; one package; no desktop/systemd services. |
-| **Linux Mint** | 1 | Level A (Mint 22.3, unprivileged vendor namespace, 2026-11-30): a real HTTP/tar.xz install, frozen replay, mode preservation, idempotent reinstall and removal of `wt` matched its upstream SHA-256. Native apt lifecycle is covered by Debian. | The Mint run used a disposable namespace, not a full desktop session, and did not install a native package through Mint's own apt. Treat Mint as covered by Debian evidence plus one artifact-lifecycle pilot. |
-| **Termux** | 1 | Level A/B (x86_64 rootfs): real `pkg` lifecycle of `figlet`, and policy/fallback after `pkg update`. Android emulator CI also checks runtime detection. | The rootfs is not the Android app sandbox: SELinux, real-device exec rules and the interactive APK handoff are unverified. A fresh rootfs has no synced index, so policy checks must run `pkg update` first. `install --dry-run` and `update` name the unsynced index instead of claiming the package is absent upstream; `update` never syncs the index, so it needs `pkg update` (or a prior `install`) first. |
+| **Linux Mint** | 1 | Level B (Mint 22.3, unprivileged user namespace, 2026-11-30): a real HTTP/tar.xz install, frozen replay, mode preservation, idempotent reinstall and removal of `wt` matched its upstream SHA-256. Native apt lifecycle is covered by Debian. | The run used a disposable namespace, not a full desktop session or CI host, and did not install a native package through Mint's own apt. Treat Mint as Debian evidence plus one artifact-lifecycle pilot. |
+| **Termux** | 1 | Level B (x86_64 rootfs): real `pkg` lifecycle of `figlet`, and policy/fallback after `pkg update`. Android emulator CI separately checks runtime detection at Level C. | The rootfs is not the Android app sandbox: SELinux, real-device exec rules and the interactive APK handoff are unverified. A fresh rootfs has no synced index, so policy checks must run `pkg update` first. `install --dry-run` and `update` name the unsynced index instead of claiming the package is absent upstream; `update` never syncs the index, so it needs `pkg update` (or a prior `install`) first. |
 | **Windows** | 1 | Level A in CI (`windows-latest`): unit/race suite, adversarial validation and a real Chocolatey lifecycle of `winfetch`. | `winget`, Scoop, MSI, MSIX/AppX and portable `.exe` payloads are **not** in that lifecycle. Windows evidence was not reproduced in the 2026-12-01 local session. |
 
 ## Secondary and community targets
@@ -44,9 +50,9 @@ the fixture in `tests/crossplatform/policy.toml`: selective roots, transitive
 | openSUSE Tumbleweed | Level B: real zypper lifecycle. | Rolling tag; results tied to image date. |
 | Void (musl) | Level B: real xbps lifecycle after index sync. | One Void variant; glibc xbps is not separately exercised. |
 | OpenWrt 24.10 / 25.12 | Level B: real opkg and apk lifecycles on rootfs images. | amd64 roots, no procd/overlayfs, no in-place opkg→apk upgrade. |
-| BusyBox, no manager | Level B: native reports unavailable and install skips without a fabricated mutation. | Smoke scope only. |
+| BusyBox, no manager | Level C: native reports unavailable and install skips without a fabricated mutation. | Smoke scope only; no install or removal. |
 | FreeBSD / OpenBSD / NetBSD | Level A in CI VMs: Go suite, adversarial validation, and pkg/pkg_add/pkgin lifecycle plus a missing-package probe. | VM images, amd64, one package; no ports build. |
-| Android runtime | Level A in CI emulator: the CLI runs and detects Android. Separate from Termux's package manager. | Detection smoke; no package manager lifecycle. |
+| Android runtime | Level C in CI emulator: the CLI runs and detects Android. Separate from Termux's package manager. | Detection smoke; no package manager lifecycle. |
 
 ## Dotfiles workflows
 
@@ -58,6 +64,8 @@ Earlier evidence is recorded in
 [decision 051](research/2026-11-30-product-convergence-051.md); an interrupted
 Mint follow-up did not reach installation and is not counted as passed. This
 remains an open gap for the stabilization task, not a claim of coverage.
+Validating those real dotfiles, rather than adding engine scope, is the next
+stabilization priority.
 
 ## Maintenance effort
 
