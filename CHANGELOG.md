@@ -1,6 +1,10 @@
 # Changelog
 
 ## v0.3.0 — 2026-12-01
+- `upgrade --json` now uses the standard machine-output envelope even when
+  no tools need an upgrade. Read counters and `results` under `data`. Scripts
+  that also support the older flat no-op response can use
+  `jq '.data.upgraded // .upgraded'` to read the upgrade count.
 - Restrict the policy-validation scratch cleanup to directories the script
   created, and remove the cross-platform runner's scratch build directory on
   exit, so an operator-provided `DEPENGINE_POLICY_WORK` is never deleted.
@@ -102,9 +106,9 @@ bind-mounted tree.
   last, the last-writer `SchemaPath` matched and `undo` could remove the other
   project's tool. The per-tool `owner_schema_path` now decides: foreign records
   are preserved with a warning, and `undo --format json` lists them under
-  `preserved`. Records without an owner keep their previous behavior; a
-  first-install snapshot without schema identity falls back to the current
-  last writer instead of treating every addition as removable.
+  `preserved`. Records without a stored owner are not removed. A first-install
+  snapshot without schema identity falls back to the current last writer
+  instead of treating every addition as removable.
 - Resolve OpenWrt 25.12 and later to the new `openwrt` (apk) clan instead of
   `opkg`, which no longer exists there. OpenWrt 24.10 and older keep the
   legacy `opkg` clan, and `distro_family` treats `openwrt` and `opkg` as
@@ -140,9 +144,8 @@ bind-mounted tree.
   directory before the legacy temp-root lock. Two CLI processes with different
   `TMPDIR` values and different state roots now serialize their registry
   reads and publications instead of racing, while the legacy temp lock keeps
-  coordination with older clients that share `TMPDIR`. An unavailable config
-  namespace degrades to the temp/state locks with a warning rather than
-  blocking mutations.
+  coordination with older clients that share `TMPDIR`. Failure to acquire the
+  shared config-directory lock blocks the mutation rather than falling back.
 - Report a dpkg package that is present but not fully installed
   (`half-configured`, `unpacked`, `half-installed`, pending triggers, or
   requiring reinstallation) with its dpkg status and a repair path
@@ -428,7 +431,11 @@ bind-mounted tree.
 - Reject ambiguous `pkg` as a global native method alias while preserving clan-scoped `pkg_overrides` and explicitly disambiguated manager names; normalize MacPorts category-qualified requests against bare inventory entries and fail closed on incomplete observation output.
 - Track the configured asdf mise backend in resolved source identity and verify observations within that backend namespace.
 - Move the complete host-fact gathering boundary, including the deprecated `DEPENGINE_DETECT_SCRIPT` override, into `internal/platform`; document explicit retirement gates for that override and for legacy lock v1 compatibility.
-- Clarify that `depengine update` writes v2 only when every tool has an immutable resolved identity: the command description, the failure hint, README, compatibility status, man page, and roadmap now state that a native package name plus presence-only check is not a version pin, so native-only schemas use the documented v1 fallback rather than writing a partial lock; cover `why`'s effective native package formatting with tests.
+- `depengine update` writes a complete v2 lock, including delegated entries
+  for supported native methods without a version pin. It does not fall back
+  to v1: if the complete v2 projection cannot be built, the existing lock is
+  left unchanged. Existing v1 locks remain readable. Tests cover `why`'s
+  effective native package formatting.
 - Clarify trust warnings for automatic checksums: unsigned sidecars verify artifact integrity but do not authenticate the hash source; GPG-authenticated sidecars are classified separately. `why` filters schema warnings to its selected tool; other project commands retain relevant diagnostics.
 - Validate effective GitHub distribution integrity after schema/manifest merge while preserving `validate --format json`; classify detached-signature verification failures as terminal, compute preflight elevation only from host-compatible methods and their effective privileged targets.
 - Allow explicitly opted-in Windows `.exe` GitHub/HTTP assets as raw payloads only; installer execution remains fail-closed.
