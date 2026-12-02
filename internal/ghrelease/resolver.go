@@ -110,19 +110,52 @@ func (r *Resolver) ResolveLatestReleaseTag(ctx context.Context, repo string, rn 
 }
 
 // fetchLatestTag calls GitHub's releases API for owner/repo and returns the
-// latest release's tag name, using the Resolver's in-memory cache so the same
-// repo is only fetched once per Resolver.
+// latest release's tag name. It shares the release cache with
+// fetchLatestRelease so tag-only and asset-matching callers make one request
+// per repository.
 func (r *Resolver) fetchLatestTag(ctx context.Context, owner, repo string, rn run.Runner) (string, error) {
-	cacheKey := owner + "/" + repo
+	rel, err := r.fetchRelease(ctx, owner, repo, "", "resolve latest", "", rn)
+	if err != nil {
+		return "", err
+	}
+	return rel.TagName, nil
+}
 
-	if v, ok := r.tags.Load(cacheKey); ok {
-		return v.(string), nil
+// fetchLatestRelease calls GitHub's releases API for owner/repo and returns
+// the full latest release payload (tag name + asset list), using the same
+// in-memory cache as fetchLatestTag.
+func (r *Resolver) fetchLatestRelease(ctx context.Context, owner, repo string, rn run.Runner) (*release, error) {
+	return r.fetchRelease(ctx, owner, repo, "", "resolve release", "", rn)
+}
+
+// fetchReleaseByTag calls GitHub's releases API for owner/repo/tag and
+// returns the release payload (tag name + asset list) for that *specific*
+// tag, as opposed to fetchLatestRelease's "latest" release. Used by
+// ResolveAssetURL when a "github" method pins a `release` or `branch` value
+// instead of defaulting to the latest release. Cached separately from
+// fetchLatestRelease under a tag-qualified key so "latest" and a pinned tag
+// for the same repo don't collide in the cache.
+func (r *Resolver) fetchReleaseByTag(ctx context.Context, owner, repo, tag string, rn run.Runner) (*release, error) {
+	hint := fmt.Sprintf(" (does a release/tag named %q exist on %s/%s?)", tag, owner, repo)
+	return r.fetchRelease(ctx, owner, repo, tag, "resolve release "+tag, hint, rn)
+}
+
+// fetchRelease is the single HTTP path for GitHub release lookups. tag is
+// empty for the latest release and non-empty for /releases/tags/{tag}.
+func (r *Resolver) fetchRelease(ctx context.Context, owner, repo, tag, operation, statusHint string, rn run.Runner) (*release, error) {
+	cacheKey := owner + "/" + repo
+	apiURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", url.PathEscape(owner), url.PathEscape(repo))
+	if tag != "" {
+		cacheKey += "@" + tag
+		apiURL = fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/tags/%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(tag))
+	}
+	if v, ok := r.releases.Load(cacheKey); ok {
+		return v.(*release), nil
 	}
 
-	apiURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", url.PathEscape(owner), url.PathEscape(repo))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
-		return "", fmt.Errorf("resolve latest: request: %w", err)
+		return nil, fmt.Errorf("%s: request: %w", operation, err)
 	}
 	req.Header.Set("Accept", "application/vnd.github.v3+json")
 	req.Header.Set("User-Agent", UserAgent)
@@ -140,121 +173,22 @@ func (r *Resolver) fetchLatestTag(ctx context.Context, owner, repo string, rn ru
 		return client.Do(req)
 	}()
 	if err != nil {
-		return "", fmt.Errorf("resolve latest: http: %s", redactToken(err.Error(), token))
+		return nil, fmt.Errorf("%s: http: %s", operation, redactToken(err.Error(), token))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("resolve latest: GitHub API returned %s", resp.Status)
+		return nil, fmt.Errorf("%s: GitHub API returned %s%s", operation, resp.Status, statusHint)
 	}
 
 	var rel release
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return "", fmt.Errorf("resolve latest: decode: %w", err)
+		return nil, fmt.Errorf("%s: decode: %w", operation, err)
 	}
 	if rel.TagName == "" {
-		return "", fmt.Errorf("resolve latest: empty tag_name from GitHub")
-	}
-
-	r.tags.Store(cacheKey, rel.TagName)
-	return rel.TagName, nil
-}
-
-// fetchLatestRelease calls GitHub's releases API for owner/repo and returns
-// the full latest release payload (tag name + asset list), using its own
-// in-memory cache (separate from fetchLatestTag's) so the same repo is only
-// fetched once per Resolver even when both tag-only and
-// asset-matching callers are in play during the same run.
-func (r *Resolver) fetchLatestRelease(ctx context.Context, owner, repo string, rn run.Runner) (*release, error) {
-	cacheKey := owner + "/" + repo
-	if v, ok := r.releases.Load(cacheKey); ok {
-		return v.(*release), nil
-	}
-
-	apiURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", url.PathEscape(owner), url.PathEscape(repo))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("resolve release: request: %w", err)
-	}
-	req.Header.Set("Accept", "application/vnd.github.v3+json")
-	req.Header.Set("User-Agent", UserAgent)
-	token := r.githubToken(ctx, rn)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-
-	resp, err := func() (*http.Response, error) {
-		r.httpMu.RLock()
-		client := r.http
-		r.httpMu.RUnlock()
-		return client.Do(req)
-	}()
-	if err != nil {
-		return nil, fmt.Errorf("resolve release: http: %s", redactToken(err.Error(), token))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("resolve release: GitHub API returned %s", resp.Status)
-	}
-
-	var rel release
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return nil, fmt.Errorf("resolve release: decode: %w", err)
-	}
-	if rel.TagName == "" {
-		return nil, fmt.Errorf("resolve release: empty tag_name from GitHub")
-	}
-
-	r.releases.Store(cacheKey, &rel)
-	return &rel, nil
-}
-
-// fetchReleaseByTag calls GitHub's releases API for owner/repo/tag and
-// returns the release payload (tag name + asset list) for that *specific*
-// tag, as opposed to fetchLatestRelease's "latest" release. Used by
-// ResolveAssetURL when a "github" method pins a `release` or `branch` value
-// instead of defaulting to the latest release. Cached separately from
-// fetchLatestRelease under a tag-qualified key so "latest" and a pinned tag
-// for the same repo don't collide in the cache.
-func (r *Resolver) fetchReleaseByTag(ctx context.Context, owner, repo, tag string, rn run.Runner) (*release, error) {
-	cacheKey := owner + "/" + repo + "@" + tag
-	if v, ok := r.releases.Load(cacheKey); ok {
-		return v.(*release), nil
-	}
-
-	apiURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/tags/%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(tag))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("resolve release %s: request: %w", tag, err)
-	}
-	req.Header.Set("Accept", "application/vnd.github.v3+json")
-	req.Header.Set("User-Agent", UserAgent)
-	token := r.githubToken(ctx, rn)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-
-	resp, err := func() (*http.Response, error) {
-		r.httpMu.RLock()
-		client := r.http
-		r.httpMu.RUnlock()
-		return client.Do(req)
-	}()
-	if err != nil {
-		return nil, fmt.Errorf("resolve release %s: http: %s", tag, redactToken(err.Error(), token))
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("resolve release %s: GitHub API returned %s (does a release/tag named %q exist on %s/%s?)", tag, resp.Status, tag, owner, repo)
-	}
-
-	var rel release
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return nil, fmt.Errorf("resolve release %s: decode: %w", tag, err)
-	}
-	if rel.TagName == "" {
+		if tag == "" {
+			return nil, fmt.Errorf("%s: empty tag_name from GitHub", operation)
+		}
 		rel.TagName = tag
 	}
 
