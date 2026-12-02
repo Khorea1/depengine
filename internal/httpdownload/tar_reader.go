@@ -8,25 +8,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/klauspost/compress/zstd"
+	"github.com/ulikunitz/xz"
 )
 
-// openStdlibTarReader opens a tar archive in one of the compression formats
-// supported by the Go standard library. The caller owns the returned reader
-// and must close it. Decompression is intentionally separated from tar entry
-// materialization so every supported format feeds the same rooted archive
-// writer.
-func externalTarDecoder(src, ext string) (string, []string, error) {
-	switch ext {
-	case ".tar.xz":
-		return "xz", []string{"-d", "-c", "--", src}, nil
-	case ".tar.zst":
-		return "zstd", []string{"-d", "-c", "--", src}, nil
-	default:
-		return "", nil, fmt.Errorf("tar archive compression %q has no external decoder", ext)
-	}
-}
-
-func openStdlibTarReader(src, ext string) (io.ReadCloser, error) {
+// openTarReader opens a tar archive in one of the supported compression
+// formats. The caller owns the returned reader and must close it.
+// Decompression is intentionally separated from tar entry materialization so
+// every supported format feeds the same rooted archive writer.
+func openTarReader(src, ext string) (io.ReadCloser, error) {
 	f, err := os.Open(src) // #nosec G304 -- src is the depengine-managed downloaded archive path.
 	if err != nil {
 		return nil, fmt.Errorf("open tar archive %q: %w", src, err)
@@ -50,16 +41,38 @@ func openStdlibTarReader(src, ext string) (io.ReadCloser, error) {
 			Reader:  bzip2.NewReader(f),
 			closers: []io.Closer{f},
 		}, nil
+	case ".tar.xz":
+		xzr, err := xz.NewReader(f)
+		if err != nil {
+			_ = f.Close()
+			return nil, fmt.Errorf("open xz tar archive %q: %w", src, err)
+		}
+		return &compoundReadCloser{
+			Reader:  xzr,
+			closers: []io.Closer{f},
+		}, nil
+	case ".tar.zst":
+		dec, err := zstd.NewReader(f, zstd.WithDecoderConcurrency(1))
+		if err != nil {
+			_ = f.Close()
+			return nil, fmt.Errorf("open zstd tar archive %q: %w", src, err)
+		}
+		decoder := dec.IOReadCloser()
+		return &compoundReadCloser{
+			Reader:  decoder,
+			closers: []io.Closer{decoder, f},
+		}, nil
 	default:
 		_ = f.Close()
-		return nil, fmt.Errorf("tar archive compression %q is not supported by the Go standard library", ext)
+		return nil, fmt.Errorf("tar archive compression %q is not supported", ext)
 	}
 }
 
 // maxTarTrailingBytes bounds bytes following the TAR end markers while still
 // allowing ordinary record padding produced by system tar implementations.
-// Draining this tail forces gzip/bzip2 readers to validate their stream trailer
-// without permitting an unbounded decompression sink after the logical archive.
+// Draining this tail forces compressed readers to validate their stream
+// trailer without permitting an unbounded decompression sink after the
+// logical archive.
 const maxTarTrailingBytes int64 = 16 << 20
 
 func verifyCompressedTarTrailer(ctx context.Context, r io.Reader) error {

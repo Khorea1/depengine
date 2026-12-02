@@ -6,47 +6,42 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/klauspost/compress/zstd"
 
 	"github.com/Khorea1/depengine/internal/run"
 )
 
-func TestExtractExternalTarViaStreamingDecoder(t *testing.T) {
+func TestExtractXZAndZstdNative(t *testing.T) {
 	t.Parallel()
-	payload := plainTarBytes(t, []tarEntry{{
-		header: tar.Header{Name: "bin/tool", Typeflag: tar.TypeReg, Mode: 0o755},
-		body:   []byte("binary"),
-	}})
 	tests := []struct {
-		ext     string
-		decoder string
+		ext   string
+		write func(*testing.T, string, *tar.Header, []byte)
 	}{
-		{ext: ".tar.xz", decoder: "xz"},
-		{ext: ".tar.zst", decoder: "zstd"},
+		{ext: ".tar.xz", write: writeXZTarWithEntry},
+		{ext: ".tar.zst", write: writeZstdTarWithEntry},
 	}
 	for _, tt := range tests {
 		t.Run(tt.ext, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			src := filepath.Join(dir, "src"+tt.ext)
 			dest := filepath.Join(dir, "dest")
-			fr := &run.FakeRunner{Stdout: string(payload)}
+			tt.write(t, src, &tar.Header{Name: "bin/tool", Typeflag: tar.TypeReg, Mode: 0o755}, []byte("binary"))
 
+			fr := &run.FakeRunner{}
 			if err := Extract(context.Background(), src, dest, tt.ext, fr, false, ""); err != nil {
 				t.Fatalf("Extract() error = %v", err)
 			}
-			if len(fr.Calls) != 1 {
-				t.Fatalf("calls = %+v, want one decoder call", fr.Calls)
-			}
-			got := fr.Calls[0]
-			wantArgs := []string{"-d", "-c", "--", src}
-			if got.Name != tt.decoder || !slices.Equal(got.Args, wantArgs) {
-				t.Fatalf("decoder call = %s %v, want %s %v", got.Name, got.Args, tt.decoder, wantArgs)
+			if len(fr.Calls) != 0 {
+				t.Fatalf("native compressed TAR extraction invoked subprocesses: %+v", fr.Calls)
 			}
 			data, err := os.ReadFile(filepath.Join(dest, "bin", "tool")) // #nosec G304 -- dest is test-controlled under t.TempDir.
 			if err != nil {
@@ -59,94 +54,42 @@ func TestExtractExternalTarViaStreamingDecoder(t *testing.T) {
 	}
 }
 
-// installFakeXZ installs a real child-process stand-in for the xz decoder.
-func installFakeXZ(t *testing.T, script string) {
-	t.Helper()
-	binDir := filepath.Join(t.TempDir(), "bin")
-	if err := os.Mkdir(binDir, 0o755); err != nil { // #nosec G301 -- test-owned PATH directory permits execution of its fixture.
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(binDir, "xz"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { // #nosec G306 -- test-owned decoder fixture must be executable.
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
-
-func fakeDecoderTar(t *testing.T, trailing int) string {
-	t.Helper()
-	payload := plainTarBytes(t, []tarEntry{{
-		header: tar.Header{Name: "tool", Typeflag: tar.TypeReg, Mode: 0o644},
-		body:   []byte("content"),
-	}})
-	output := make([]byte, len(payload)+trailing)
-	copy(output, payload)
-	path := filepath.Join(t.TempDir(), "decoder-output")
-	if err := os.WriteFile(path, output, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func TestExternalTarDecoderDrainsPastTarEOF(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell decoder fixture is Unix-only")
-	}
-	installFakeXZ(t, "cat \"$4\"")
-	archive := fakeDecoderTar(t, 2<<20) // Larger than typical OS pipe capacity.
-	dest := filepath.Join(t.TempDir(), "dest")
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if err := Extract(ctx, archive, dest, ".tar.xz", run.OSExecRunner{}, false, ""); err != nil {
-		t.Fatalf("Extract() with trailing decoder output: %v", err)
-	}
-	data, err := os.ReadFile(filepath.Join(dest, "tool")) // #nosec G304 -- dest is a test-owned temporary extraction root.
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(data) != "content" {
-		t.Fatalf("extracted content = %q, want content", data)
+func TestExtractCompressedTarRejectsCorruptStream(t *testing.T) {
+	t.Parallel()
+	for _, ext := range []string{".tar.xz", ".tar.zst"} {
+		t.Run(ext, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			src := filepath.Join(dir, "src"+ext)
+			if err := os.WriteFile(src, []byte("not a compressed tar stream"), 0o600); err != nil { // #nosec G306 -- test fixture is intentionally unreadable by other users.
+				t.Fatal(err)
+			}
+			fr := &run.FakeRunner{}
+			err := Extract(context.Background(), src, filepath.Join(dir, "dest"), ext, fr, false, "")
+			if err == nil {
+				t.Fatal("expected corrupt compressed stream error")
+			}
+			if len(fr.Calls) != 0 {
+				t.Fatalf("corrupt native stream invoked subprocesses: %+v", fr.Calls)
+			}
+		})
 	}
 }
 
-func TestExternalTarDecoderDrainPreservesExitError(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell decoder fixture is Unix-only")
-	}
-	installFakeXZ(t, "cat \"$4\"; exit 7")
-	err := Extract(context.Background(), fakeDecoderTar(t, 0), filepath.Join(t.TempDir(), "dest"), ".tar.xz", run.OSExecRunner{}, false, "")
-	if err == nil || !strings.Contains(err.Error(), "xz decoder") {
-		t.Fatalf("Extract() error = %v, want decoder exit error", err)
-	}
-}
-
-func TestExternalTarDecoderDrainHonorsCancellation(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell decoder fixture is Unix-only")
-	}
-	installFakeXZ(t, "cat \"$4\"; sleep 10")
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	started := time.Now()
-	err := Extract(ctx, fakeDecoderTar(t, 0), filepath.Join(t.TempDir(), "dest"), ".tar.xz", run.OSExecRunner{}, false, "")
-	if err == nil || !strings.Contains(err.Error(), "context deadline exceeded") {
-		t.Fatalf("Extract() error = %v, want cancellation error", err)
-	}
-	if elapsed := time.Since(started); elapsed > 3*time.Second {
-		t.Fatalf("canceled decoder cleanup took %s, want under 3s", elapsed)
-	}
-}
-
-func TestExternalTarDecoderBoundsTrailingOutput(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell decoder fixture is Unix-only")
-	}
-	installFakeXZ(t, "cat \"$4\"")
-	archive := fakeDecoderTar(t, int(maxTarTrailingBytes+1))
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	err := Extract(ctx, archive, filepath.Join(t.TempDir(), "dest"), ".tar.xz", run.OSExecRunner{}, false, "")
+func TestExtractZstdRejectsExcessiveTrailingData(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.tar.zst")
+	writeCompressedTarWithEntry(t, src,
+		&tar.Header{Name: "tool", Typeflag: tar.TypeReg, Mode: 0o644},
+		[]byte("content"),
+		make([]byte, maxTarTrailingBytes+1),
+		func(w io.Writer) (io.WriteCloser, error) {
+			return zstd.NewWriter(w, zstd.WithEncoderConcurrency(1))
+		},
+	)
+	err := Extract(context.Background(), src, filepath.Join(dir, "dest"), ".tar.zst", &run.FakeRunner{}, false, "")
 	if err == nil || !strings.Contains(err.Error(), "trailing data exceeds") {
-		t.Fatalf("Extract() error = %v, want trailing-output limit error", err)
+		t.Fatalf("Extract() error = %v, want trailing-data limit error", err)
 	}
 }
 
@@ -170,26 +113,6 @@ func TestExtractZipNative(t *testing.T) {
 	}
 	if string(data) != "content" {
 		t.Fatalf("extracted content = %q, want content", string(data))
-	}
-}
-
-func TestExternalTarDecoderDoesNotReceiveDestination(t *testing.T) {
-	t.Parallel()
-	payload := plainTarBytes(t, []tarEntry{{
-		header: tar.Header{Name: "tool", Typeflag: tar.TypeReg, Mode: 0o644},
-		body:   []byte("x"),
-	}})
-	dir := t.TempDir()
-	src := filepath.Join(dir, "src.tar.xz")
-	dest := filepath.Join(dir, "sensitive-destination")
-	fr := &run.FakeRunner{Stdout: string(payload)}
-	if err := Extract(context.Background(), src, dest, ".tar.xz", fr, false, ""); err != nil {
-		t.Fatal(err)
-	}
-	for _, arg := range fr.Calls[0].Args {
-		if arg == dest {
-			t.Fatalf("decoder received extraction destination in argv: %+v", fr.Calls[0])
-		}
 	}
 }
 
@@ -383,25 +306,6 @@ func TestExtractCopyBinaryElevationUnavailable(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "mytool") {
 		t.Errorf("error should name the tool, got: %v", err)
-	}
-}
-
-func TestExtractExternalTarDecoderFailure(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	src := filepath.Join(dir, "src.tar.xz")
-	payload := plainTarBytes(t, []tarEntry{{
-		header: tar.Header{Name: "tool", Typeflag: tar.TypeReg, Mode: 0o644},
-		body:   []byte("binary"),
-	}})
-	fr := &run.FakeRunner{Stdout: string(payload), ExitCode: 1, Stderr: "corrupt xz stream"}
-
-	err := Extract(context.Background(), src, filepath.Join(dir, "dest"), ".tar.xz", fr, false, "")
-	if err == nil {
-		t.Fatal("expected decoder failure")
-	}
-	if !strings.Contains(err.Error(), "xz decoder") || !strings.Contains(err.Error(), "corrupt xz stream") {
-		t.Fatalf("decoder failure = %v", err)
 	}
 }
 
@@ -681,23 +585,20 @@ func TestExtractAllowsSafeTarGz(t *testing.T) {
 	}
 }
 
-// XZ/Zstd decoders are byte producers only; the rooted TAR materializer must
-// still reject a destination symlink pivot before any outside write occurs.
-func TestExternalTarExtractionRejectsPreexistingSymlinkPivot(t *testing.T) {
+// XZ/Zstd streams feed the rooted TAR materializer, which must still reject a
+// destination symlink pivot before any outside write occurs.
+func TestCompressedTarExtractionRejectsPreexistingSymlinkPivot(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink fixture requires platform symlink privileges")
 	}
-	payload := plainTarBytes(t, []tarEntry{{
-		header: tar.Header{Name: "pivot/escaped", Typeflag: tar.TypeReg, Mode: 0o644},
-		body:   []byte("payload"),
-	}})
-	for _, tt := range []struct {
-		ext     string
-		decoder string
+	tests := []struct {
+		ext   string
+		write func(*testing.T, string, *tar.Header, []byte)
 	}{
-		{ext: ".tar.xz", decoder: "xz"},
-		{ext: ".tar.zst", decoder: "zstd"},
-	} {
+		{ext: ".tar.xz", write: writeXZTarWithEntry},
+		{ext: ".tar.zst", write: writeZstdTarWithEntry},
+	}
+	for _, tt := range tests {
 		t.Run(tt.ext, func(t *testing.T) {
 			root := t.TempDir()
 			dest := filepath.Join(root, "dest")
@@ -713,13 +614,14 @@ func TestExternalTarExtractionRejectsPreexistingSymlinkPivot(t *testing.T) {
 			}
 
 			src := filepath.Join(root, "payload"+tt.ext)
-			fr := &run.FakeRunner{Stdout: string(payload)}
+			tt.write(t, src, &tar.Header{Name: "pivot/escaped", Typeflag: tar.TypeReg, Mode: 0o644}, []byte("payload"))
+			fr := &run.FakeRunner{}
 			err := Extract(context.Background(), src, dest, tt.ext, fr, false, "")
 			if err == nil {
 				t.Fatal("expected rooted extraction to reject staging symlink pivot")
 			}
-			if len(fr.Calls) != 1 || fr.Calls[0].Name != tt.decoder {
-				t.Fatalf("calls = %+v, want only %s decoder", fr.Calls, tt.decoder)
+			if len(fr.Calls) != 0 {
+				t.Fatalf("native compressed extraction invoked subprocesses: %+v", fr.Calls)
 			}
 			if _, statErr := os.Stat(filepath.Join(outside, "escaped")); !os.IsNotExist(statErr) {
 				t.Fatalf("outside path was materialized or became unreadable: %v", statErr)
