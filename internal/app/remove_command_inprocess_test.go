@@ -129,12 +129,20 @@ func TestRemoveAndUndoRefuseCorruptHostRegistry(t *testing.T) {
 	for _, mode := range []string{"explicit", "only", "all", "dry-run", "undo"} {
 		t.Run(mode, func(t *testing.T) {
 			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
 			t.Setenv("XDG_STATE_HOME", home)
-			t.Setenv("XDG_CONFIG_HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+			t.Setenv("APPDATA", filepath.Join(home, "config"))
+			t.Setenv("LOCALAPPDATA", filepath.Join(home, "cache"))
 			writeTestState(t, home, map[string]state.ToolState{
 				"tool": {Method: "cargo", MethodKind: "cargo", OwnerSchemaPath: "/project/schema.toml", Config: map[string]any{"pkg": "example/tool"}},
 			})
-			registry := filepath.Join(home, "depengine", "host-roots.json")
+			configDir, err := os.UserConfigDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry := filepath.Join(configDir, "depengine", "host-roots.json")
 			if err := os.MkdirAll(filepath.Dir(registry), 0o700); err != nil {
 				t.Fatal(err)
 			}

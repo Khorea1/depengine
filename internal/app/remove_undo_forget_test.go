@@ -76,6 +76,15 @@ func runCommandTo(t *testing.T, cmd string, extraEnv []string, stdout, stderr io
 	env = append(env, "DEPENGINE_TEST_HELPER_CMD="+cmd)
 	env = append(env, "DEPENGINE_TEST_ARGS="+strings.Join(args, "\x1f"))
 	env = append(env, extraEnv...)
+	// macOS resolves os.UserConfigDir and os.UserCacheDir from HOME; keep the
+	// child hermetic even when a scenario only overrides XDG paths.
+	home := t.TempDir()
+	if !envContainsKey(env, "HOME") {
+		env = append(env, "HOME="+home)
+	}
+	if !envContainsKey(env, "USERPROFILE") {
+		env = append(env, "USERPROFILE="+home)
+	}
 	c.Env = env
 
 	c.Stdout = stdout
@@ -90,6 +99,16 @@ func runCommandTo(t *testing.T, cmd string, extraEnv []string, stdout, stderr io
 		code = ee.ExitCode()
 	}
 	return code
+}
+
+func envContainsKey(env []string, key string) bool {
+	prefix := key + "="
+	for _, kv := range env {
+		if strings.HasPrefix(kv, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // TestCommandHelperSubprocess is not a real test — it is the entry point for
@@ -1001,8 +1020,9 @@ func TestRemoveDoesNotRecurseThroughPrerequisites(t *testing.T) {
 	stateHome := t.TempDir()
 	binDir := t.TempDir()
 	homeDir := t.TempDir()
+	binaries := make(map[string]string, 3)
 	for _, binary := range []string{"owner", "helper", "subhelper"} {
-		fakeBinary(t, binDir, binary)
+		binaries[binary] = fakeBinary(t, binDir, binary)
 	}
 	helperResource, err := plan.PrerequisiteResource("helper")
 	if err != nil {
@@ -1032,11 +1052,11 @@ func TestRemoveDoesNotRecurseThroughPrerequisites(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("remove owner exit = %d, want 0 (output: %s)", code, out)
 	}
-	if _, err := os.Stat(filepath.Join(binDir, "owner")); !os.IsNotExist(err) {
+	if _, err := os.Stat(binaries["owner"]); !os.IsNotExist(err) {
 		t.Fatalf("owner remains after removal: %v", err)
 	}
 	for _, binary := range []string{"helper", "subhelper"} {
-		if _, err := os.Stat(filepath.Join(binDir, binary)); err != nil {
+		if _, err := os.Stat(binaries[binary]); err != nil {
 			t.Fatalf("prerequisite %s was removed: %v", binary, err)
 		}
 	}

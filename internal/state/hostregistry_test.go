@@ -7,11 +7,16 @@ import (
 	"testing"
 )
 
-// useRoots points the state file and the host registry at one isolated tree.
+// useRoots points the state file, host registry and host mutation lock at one
+// isolated tree on every OS.
 func useRoots(t *testing.T, tmp, stateHome string) {
 	t.Helper()
 	t.Setenv("TMPDIR", tmp)
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	t.Setenv("APPDATA", filepath.Join(tmp, "config"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(tmp, "cache"))
 	t.Setenv("XDG_STATE_HOME", stateHome)
 }
 

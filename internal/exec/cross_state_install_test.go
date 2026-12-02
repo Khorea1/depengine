@@ -31,6 +31,22 @@ func (a *versionedPkgAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool 
 	return &resolved, nil
 }
 
+// isolateHostConfig points the host registry and host mutation lock at tmp on
+// every OS and returns the registry file the command under test will read.
+func isolateHostConfig(t *testing.T, tmp string) string {
+	t.Helper()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("APPDATA", filepath.Join(tmp, "config"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(tmp, "cache"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(configDir, "depengine", "host-roots.json")
+}
+
 // seedOtherRoot records one tool in a second independent state root and leaves
 // the process pointed back at root A.
 func seedOtherRoot(t *testing.T, tmp string, tracked depstate.ToolState) {
@@ -54,11 +70,10 @@ func TestCrossStateInstallAndWhyRefuseUnreadableEvidence(t *testing.T) {
 		t.Run(corrupt, func(t *testing.T) {
 			tmp := t.TempDir()
 			t.Setenv("TMPDIR", tmp)
-			t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+			path := isolateHostConfig(t, tmp)
 			seedOtherRoot(t, tmp, depstate.ToolState{
 				Method: "npm", MethodKind: "npm", Config: map[string]any{"pkg": "probe"},
 			})
-			path := filepath.Join(tmp, "config", "depengine", "host-roots.json")
 			if corrupt == "state" {
 				path = filepath.Join(tmp, "root-b", "depengine", "state.json")
 			}
@@ -94,9 +109,8 @@ func TestCrossStateInstallAndWhyRefuseUnreadableEvidence(t *testing.T) {
 func TestCrossStateNativeBatchRefusesUnreadableRegistry(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	path := isolateHostConfig(t, tmp)
 	seedOtherRoot(t, tmp, depstate.ToolState{Method: "native", MethodKind: "native", Config: map[string]any{"pkg": "probe"}})
-	path := filepath.Join(tmp, "config", "depengine", "host-roots.json")
 	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
