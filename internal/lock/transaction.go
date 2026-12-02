@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/Khorea1/depengine/internal/filelock"
 )
 
 // AcquireTransaction serializes a read/resolve/write transaction against the
@@ -56,23 +58,9 @@ func AcquireTransaction(ctx context.Context, path string) (io.Closer, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("lock: inspect transaction guard: %w", err)
 	}
-	f, err := os.OpenFile(guard, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304,G703 -- derived next to caller-selected lock path.
+	held, err := filelock.Acquire(ctx, guard, filelock.Exclusive, "acquire transaction")
 	if err != nil {
-		return nil, fmt.Errorf("lock: open transaction guard: %w", err)
-	}
-	info, statErr := os.Lstat(guard) // #nosec G703 -- guard is derived from the canonicalized lockfile path.
-	opened, openErr := f.Stat()
-	if statErr != nil || openErr != nil || !info.Mode().IsRegular() || !os.SameFile(info, opened) {
-		_ = f.Close()
-		return nil, fmt.Errorf("lock: transaction guard changed during open")
-	}
-	if err := acquireOSFileLock(ctx, f); err != nil {
-		_ = f.Close()
 		return nil, fmt.Errorf("lock: acquire transaction for %q: %w", path, err)
 	}
-	return &transactionGuard{file: f}, nil
+	return held, nil
 }
-
-type transactionGuard struct{ file *os.File }
-
-func (g *transactionGuard) Close() error { return releaseOSFileLock(g.file) }
