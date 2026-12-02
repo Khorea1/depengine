@@ -5,61 +5,33 @@ package msi
 import (
 	"fmt"
 	"os"
-	"syscall"
 	"testing"
-	"unsafe"
+
+	"golang.org/x/sys/windows/registry"
 )
 
-var (
-	advapi32        = syscall.NewLazyDLL("advapi32.dll")
-	regCreateKeyExW = advapi32.NewProc("RegCreateKeyExW")
-	regSetValueExW  = advapi32.NewProc("RegSetValueExW")
-	regDeleteTreeW  = advapi32.NewProc("RegDeleteTreeW")
-)
-
-func testRegistryKey(t *testing.T) syscall.Handle {
+func testRegistryKey(t *testing.T) registry.Key {
 	t.Helper()
-	path, err := syscall.UTF16PtrFromString(fmt.Sprintf(`Software\depengine-registry-test-%d`, os.Getpid()))
+	path := fmt.Sprintf(`Software\depengine-registry-test-%d`, os.Getpid())
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, path, registry.READ|registry.SET_VALUE)
 	if err != nil {
-		t.Fatal(err)
-	}
-	var key syscall.Handle
-	var disposition uint32
-	status, _, _ := regCreateKeyExW.Call(
-		uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(path)), 0, 0, 0,
-		uintptr(syscall.KEY_READ|syscall.KEY_SET_VALUE), 0,
-		uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&disposition)),
-	)
-	if status != 0 {
-		t.Fatalf("RegCreateKeyExW status = %d", status)
+		t.Fatalf("CreateKey: %v", err)
 	}
 	t.Cleanup(func() {
-		_ = syscall.RegCloseKey(key)
-		_, _, _ = regDeleteTreeW.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(path)))
+		_ = key.Close()
+		_ = registry.DeleteKey(registry.CURRENT_USER, path)
 	})
 	return key
 }
 
-func setTestRegistryValue(t *testing.T, key syscall.Handle, name string, valueType uint32, data []byte) {
-	t.Helper()
-	valueName, err := syscall.UTF16PtrFromString(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var dataPtr uintptr
-	if len(data) != 0 {
-		dataPtr = uintptr(unsafe.Pointer(&data[0]))
-	}
-	status, _, _ := regSetValueExW.Call(uintptr(key), uintptr(unsafe.Pointer(valueName)), 0, uintptr(valueType), dataPtr, uintptr(len(data)))
-	if status != 0 {
-		t.Fatalf("RegSetValueExW(%q) status = %d", name, status)
-	}
-}
-
 func TestRegistryStringHandlesEmptyAndUnexpectedTypes(t *testing.T) {
 	key := testRegistryKey(t)
-	setTestRegistryValue(t, key, "Empty", syscall.REG_SZ, nil)
-	setTestRegistryValue(t, key, "Unexpected", syscall.REG_DWORD, []byte{1, 0, 0, 0})
+	if err := key.SetStringValue("Empty", ""); err != nil {
+		t.Fatalf("SetStringValue: %v", err)
+	}
+	if err := key.SetDWordValue("Unexpected", 1); err != nil {
+		t.Fatalf("SetDWordValue: %v", err)
+	}
 
 	got, err := registryString(key, "Empty")
 	if err != nil || got != "" {
