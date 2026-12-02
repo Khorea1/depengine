@@ -354,6 +354,38 @@ func TestResolveAssetURLRefNotFound(t *testing.T) {
 	}
 }
 
+func TestLatestTagAndAssetResolutionShareCache(t *testing.T) {
+	var hits int
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/cache-owner/cache-repo/releases/latest" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		hits++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name": "v3.0.0", "assets": [{"name": "tool-linux-amd64", "browser_download_url": "https://example.com/tool-linux-amd64"}]}`))
+	}))
+	t.Cleanup(ts.Close)
+	r := newTestResolver(ts.URL)
+
+	tag, err := r.ResolveLatestTag(context.Background(), "https://github.com/cache-owner/cache-repo/releases/download/{latest}/tool-linux-amd64", run.OSExecRunner{})
+	if err != nil {
+		t.Fatalf("ResolveLatestTag: %v", err)
+	}
+	if tag != "v3.0.0" {
+		t.Fatalf("tag = %q, want v3.0.0", tag)
+	}
+	assetURL, resolvedTag, err := r.ResolveAssetURL(context.Background(), "cache-owner/cache-repo", "tool-linux-{arch_any}", "amd64", "linux", "", run.OSExecRunner{})
+	if err != nil {
+		t.Fatalf("ResolveAssetURL: %v", err)
+	}
+	if assetURL != "https://example.com/tool-linux-amd64" || resolvedTag != "v3.0.0" {
+		t.Fatalf("ResolveAssetURL = (%q, %q), want asset URL and v3.0.0", assetURL, resolvedTag)
+	}
+	if hits != 1 {
+		t.Fatalf("latest endpoint hit %d times, want 1 shared cache lookup", hits)
+	}
+}
+
 func TestFetchReleaseByTagCachesSeparatelyFromLatest(t *testing.T) {
 	var latestHits, tagHits int
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
