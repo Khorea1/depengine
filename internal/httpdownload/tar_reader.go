@@ -41,7 +41,8 @@ func openTarReader(src, ext string) (io.ReadCloser, error) {
 			closers: []io.Closer{f},
 		}, nil
 	case ".tar.zst":
-		dec, err := zstd.NewReader(f, zstd.WithDecoderConcurrency(1))
+		// Match the default window limit of the previously used zstd CLI.
+		dec, err := zstd.NewReader(f, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(128<<20))
 		if err != nil {
 			_ = f.Close()
 			return nil, fmt.Errorf("open zstd tar archive %q: %w", src, err)
