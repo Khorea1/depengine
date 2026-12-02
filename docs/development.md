@@ -1,66 +1,61 @@
-# Project documentation
+# Development
 
-Keep information in Git when a future clone needs it to understand, change, or
-review the project. Keep temporary task notes in `.dev/`.
+## Build and test
+
+```sh
+go build -o depengine .
+go test -race ./...              # focused: go test -race ./internal/<pkg>/
+go vet ./...
+golangci-lint run
+go test ./tests/integration      # CLI against real schema files (builds a temporary binary)
+./tests/integration/run.sh       # container matrix: Docker or Podman, network access
+scripts/setup-hooks.sh           # once per worktree
+```
+
+The commit hook builds and vets the staged tree. The push hook builds, vets,
+race-tests and lints each commit tip being pushed, and needs `golangci-lint`.
+CI is authoritative for pinned tool versions and the full matrix. Fuzzing,
+property tests and platform suites: [testing](testing.md).
+
+## Contribution rules
+
+- Keep parse, order and execute in their packages
+  ([architecture](architecture.md)). CLI code never calls a package manager;
+  adapters go through `internal/run.Runner`.
+- Add tests for behavior changes. Update the [schema reference](schema-reference.md)
+  when a field or method changes, and the [adapter checklist](adapter-authoring.md)
+  when adding an adapter.
+- After changing a command or flag, regenerate the CLI reference:
+  `UPDATE_CLI_DOCS=1 go test ./internal/app -run TestCLIDocsGolden`.
 
 ## Where things belong
 
 | Content | Location |
 |---|---|
-| Architecture and engineering constraints | `docs/` |
+| User guides and reference | `docs/`, `README.md` |
+| Architecture and engineering constraints | `docs/architecture.md` |
 | Accepted design decisions | `docs/design/adr-*.md` |
-| Behavioral and compatibility contracts | `docs/specs/` |
-| Research that supports a lasting decision | `docs/research/` |
-| Shared agent/project instructions | `AGENTS.md` |
-| Local agent/operator instructions | `AGENTS.local.md` (optional, ignored) |
-| Long-lived unfinished work | `docs/roadmap.md` |
-| Task plans, scratch notes, temporary TODOs, generated reports | `.dev/` |
+| Active behavioral and compatibility contracts | `docs/specs/` |
+| Research behind a lasting decision | `docs/research/` |
+| Unfinished project work | `docs/roadmap.md` |
+| Shared agent instructions | `AGENTS.md` |
+| Local operator instructions (ignored) | `AGENTS.local.md` |
+| Task plans, scratch notes, generated reports | `.dev/` (ignored) |
 
-A simple rule: if the note should be reviewed with a code change because future
-work depends on it, commit it. If it only helps the current task, keep it in
-`.dev/`. Environment checks should distinguish required runtime executable
-availability from evidence that the package manager has installed the requested
-tool version; runtime presence alone does not establish tool installation.
+Commit a note when a future change needs it to be reviewed together with the
+code. Otherwise keep it in `.dev/`. When a local note becomes a rule, move it
+to `docs/`, an ADR, a spec or `AGENTS.md`, so there is one canonical copy.
 
-## `.dev/`
+Use an **ADR** to preserve a decision and its reasoning; ADRs stay after they
+are superseded. Use a **spec** for a contract the code or validation must
+follow; update it when the contract changes. Benchmark output and logs belong
+in CI artifacts or `.dev/`. Commit a baseline only as an acceptance criterion,
+with enough environment data to interpret it.
 
-`.dev/` is ignored by Git. It is for temporary task material, not project instruction discovery. Useful names include:
+## Instruction files
 
-- `TODO.md` for local work still in progress;
-- `plan-<feature>.md` for an implementation plan;
-- `ideas.md` for exploration;
-- `retrieved-<topic>.md` for cached external material;
-- `archive/` for local notes worth keeping around.
-
-When a local note becomes a project rule, move the rule into `docs/`, an ADR, a
-spec, or `AGENTS.md`. Avoid keeping two canonical copies.
-
-## `AGENTS.local.md`
-
-`AGENTS.local.md` is an optional operator-local instruction layer beside
-`AGENTS.md` at the project root. It is not version controlled.
-
-Use it for machine and workflow preferences such as preferred tools, local paths,
-or development shortcuts. It may refine execution details but must not override
-project contracts defined in `AGENTS.md`.
-
-Keep the discovery order deterministic:
-
-1. Load `AGENTS.md`.
-2. Load `AGENTS.local.md` when present.
-3. Apply local instructions with the project instructions as the contract.
-
-Do not store `AGENTS.local.md` under `.dev/`; `.dev/` is scratch space and is
-not an instruction boundary.
-
-## ADR or spec?
-
-Use an ADR when the thing worth preserving is a decision and why it was made. ADRs
-are historical and can remain after they are superseded.
-
-Use a spec when code or validation must follow an active contract. Update the
-spec when that contract changes.
-
-Benchmark output, logs, and generated analysis normally belong in CI artifacts
-or `.dev/`. Commit a benchmark baseline only when it is an intentional
-acceptance criterion with enough environment data to interpret it.
+`AGENTS.md` holds the shared project contract. `AGENTS.local.md`, beside it
+and not version controlled, holds local preferences (tools, paths, shortcuts)
+and may refine execution details but not override `AGENTS.md`. Load order:
+`AGENTS.md`, then `AGENTS.local.md`. `.dev/` is scratch space, not an
+instruction location.

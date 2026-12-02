@@ -1559,8 +1559,7 @@ yq = { github = { repo = "mikefarah/yq", asset = "yq_{os_any}_{arch_any}" } }
 
 ## Manifest merge rules
 
-See [the README](../README.md#schema-and-personal-manifest) for an overview
-of the two layers.
+See [schema, manifest and catalog](catalog.md) for an overview of the layers.
 
 `schema.toml` and `~/.config/depengine/manifest.toml` merge by field:
 

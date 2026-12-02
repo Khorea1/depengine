@@ -1,0 +1,78 @@
+# Lockfile and reproducible installs
+
+`depengine.lock` records how depengine resolved each tool so another machine
+can replay the same choices. It is optional for a normal install; frozen
+installs and offline bundles need it.
+
+```sh
+depengine update                      # resolve and write the lock
+depengine install --frozen-lockfile   # replay it; fail on drift
+```
+
+## Commands
+
+| Command | Lock behavior |
+|---|---|
+| `update` | The only writer. Writes a complete v2 lock, or fails and leaves the existing lock unchanged. |
+| `install` | Never writes the lock. Without one, it runs the current policy and creates no shared pins. |
+| `install --frozen-lockfile` | Replays pinned plans. Rejects drift from schema intent or resolved identity, and never re-resolves mutable selectors to fill gaps. |
+| `upgrade` (deprecated) | Replays pinned plans for outdated tracked tools. |
+
+Locking details:
+
+- `update` fails rather than write a partial lock when a tool has neither an
+  immutable identity nor a delegated entry. Delegated entries replay the
+  declared method but do not pin a version.
+- `update --profile` needs a readable v2 lock and exits 2 without one. It
+  carries omitted entries forward only while the result still covers every
+  non-virtual tool in the install closure; otherwise run a whole-schema update.
+- v1 locks stay readable and applicable. A whole-schema `update` rewrites them
+  as v2; an existing v2 lock is never downgraded.
+- Catalog recipes are pinned by content digest.
+- Exact package versions do not lock transitive dependency graphs.
+
+Format versions: [compatibility](compatibility.md). Per-method coverage and
+limits: [support boundaries](support-boundary.md#reproducibility).
+
+## Lock path
+
+The lock name follows the schema filename: `schema.toml` uses `depengine.lock`,
+`desktop.toml` uses `desktop.toml.lock`. Every command that reads or writes a
+lock uses the same default; `--lock <path>` overrides it. Use a separate
+`--lock` per optional-dependency selection when sharing locks.
+
+When renaming a schema, move its lock to the matching name, or regenerate it
+with `depengine update --schema <file>`. Frozen installs do not fall back to a
+neighboring lock. Rename a legacy `depengine.lock` only when you know which
+schema produced it.
+
+## Concurrency
+
+`update` and non-dry-run `install` on the same lock path are serialized by an
+OS file lock held on a sidecar, `.<lockfile-name>.depengine-txn`, next to the
+lock. Leave it in place (add `.*.depengine-txn` to `.gitignore`). A crash
+releases the lock. Different lock paths are independent.
+
+## Dry run
+
+`depengine install --dry-run` plans without running adapters or hooks, and
+writes no state, lock, package-source changes or cache entries. It may still
+run read-only probes and resolve over the network.
+
+## Offline artifact bundles (deprecated)
+
+A bundle carries the payloads of locked HTTP/GitHub artifacts that have a
+literal `sha256:<hex>` checksum.
+
+```sh
+depengine update
+depengine bundle export --lock depengine.lock --output ./depengine-bundle   # output must not exist
+depengine install --frozen-lockfile --bundle ./depengine-bundle              # on the target machine
+```
+
+Export needs a readable v2 lock and fails on artifacts without a fixed
+checksum or with signatures. Install checks bundle identities and checksums
+against the lock before executing. The schema and lock are still required. A
+bundle covers artifact bytes only; package managers may still use the network.
+Exact limits: [support boundaries](support-boundary.md#offline-artifact-bundles).
+Deprecation policy: [compatibility](compatibility.md#command-deprecations).

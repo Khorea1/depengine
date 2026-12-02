@@ -21,6 +21,7 @@ Use this checklist when adding or changing an installation adapter. It is a revi
 - [ ] Use `plan.Observation.Presence` deliberately: `PresenceAbsent` means the target was successfully checked and is absent; `PresenceUnknown` means evidence is insufficient; `PresenceBroken` means the target or its state is unusable; `PresencePresent` means a target exists. Probe errors are errors, not evidence of absence.
 - [ ] Populate `KnownFields` only for identity fields that the probe observed. Leave unobserved identity dimensions unknown rather than filling them from the request or defaults.
 - [ ] Keep diagnostics useful but safe to display. See `plan.Observation`, `plan.VerificationState`, and the reconciliation path in `internal/plan/verification.go`; unknown is not an alias for absent and broken state must not be silently adopted.
+- [ ] Environment checks separate runtime availability of an executable from evidence that the package manager installed the requested tool version. A present executable alone does not establish installation.
 
 ## Resolution
 
