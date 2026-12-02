@@ -111,11 +111,12 @@ func TestConflictingHostRootReportsUnreadableRegisteredState(t *testing.T) {
 	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	registered := CanonicalSchemaPath(path)
 	useRoots(t, tmp, rootA)
-	if _, _, _, err := ConflictingHostRoot("npm", "shared"); err == nil || !strings.Contains(err.Error(), path) {
+	if _, _, _, err := ConflictingHostRoot("npm", "shared"); err == nil || !strings.Contains(err.Error(), registered) {
 		t.Fatalf("unreadable registered state was not reported with its path: %v", err)
 	}
-	if _, err := ConflictingHostRootVersion("npm", "shared", "2.0.0"); err == nil || !strings.Contains(err.Error(), path) {
+	if _, err := ConflictingHostRootVersion("npm", "shared", "2.0.0"); err == nil || !strings.Contains(err.Error(), registered) {
 		t.Fatalf("version check did not report unreadable state with its path: %v", err)
 	}
 }
