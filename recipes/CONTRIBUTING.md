@@ -1,141 +1,125 @@
-# Authoring, auditing and distributing recipes
+# Writing, auditing and distributing recipes
 
-Recipe catalogs are **directories of standalone TOML files**, not a service.
-This contract applies to this repository's official library and to independent
-community Git repositories; a community registry is not required. Publishers
-maintain their own Git history and review process. depengine does not assign
-publisher identities or certify third-party catalogs.
+A catalog is a directory of standalone TOML files in a Git repository. The
+official library in this repository and independent community repositories
+follow the same format and the same offline audit. Each publisher owns its
+history and review process.
 
-The [scope decision](../docs/research/2026-11-29-product-scope-050.md) freezes
-expansion of the official catalog. Maintain the existing recipes; new recipes
-and new download matrices require an explicit scope review. Prefer existing
-manager metadata, and review trust, version, observation and removal contracts
-before converting any existing method. Independent catalogs are not restricted
-by this project maintenance decision.
+Maintenance of the official library only: new recipes and new download
+matrices need a [scope review](../docs/research/2026-11-29-product-scope-050.md).
+Prefer manager metadata that already exists, and review the trust, version,
+observation and removal contracts before converting an existing method.
+Independent catalogs are not bound by this.
 
-## Create and maintain
+Using recipes: [README.md](README.md). Layer model:
+[docs/catalog.md](../docs/catalog.md).
 
-1. Start from an existing recipe of the same method family (for example
-   [`black.toml`](black.toml) for pipx/uv or [`fd.toml`](fd.toml) for native/Cargo).
-   Name the new file `<tool>.toml` using the portable catalog-name rules.
-2. Set `recipe_version = 1`, declare exactly one `[packages.<tool>]`, and keep
-   methods declarative. Confirm each named manager/package really publishes
-   that tool; prefer narrow `when` conditions over unsupported platforms.
+## Write a recipe
+
+1. Start from a recipe of the same method family: [`black.toml`](black.toml)
+   (pipx/uv) or [`fd.toml`](fd.toml) (native/Cargo). Name the file `<tool>.toml`.
+2. Set `recipe_version = 1` and declare exactly one `[packages.<tool>]`. Confirm
+   each manager really publishes the tool, and use narrow `when` conditions.
 3. For a downloaded artifact, pin an explicit release and a verified literal
-   checksum for **each** platform distribution. Never copy a checksum from
-   another asset, use a dummy checksum, or assume the latest release is stable.
-4. Do not include commands, hooks, secret references, machine-specific paths,
-   or project-specific `requires`. Keep privileged or executable setup in the
-   operator's project schema or personal manifest, not shared recipes.
-5. When maintaining an existing file, review changes to the declared methods,
-   origins, release selectors, checksums and platform coverage. Recalculate
-   the canonical digest and describe compatibility changes for consumers.
+   checksum for **each** platform distribution. Take each checksum from its own
+   asset.
+4. Keep the recipe declarative: no commands, hooks, secret references,
+   machine-specific paths or project-specific `requires`. Privileged or
+   executable setup belongs in the project schema or personal manifest.
+5. When changing an existing recipe, review the methods, origins, release
+   selectors, checksums and platform coverage, and describe compatibility
+   changes for consumers. The canonical digest changes with the content.
 
-### Aqua-backed recipes via mise
+### Scaffold with `catalog new`
 
-For a CLI distributed by the [Aqua registry](https://github.com/aquaproj/aqua-registry),
-prefer delegating release-asset/platform selection to the existing mise `aqua`
-backend when that matches the project's security requirements. This avoids
-maintaining a parallel matrix of hard-coded URLs and checksums:
+`catalog new` prints a recipe for review. It never overwrites a file and does
+not check that the package exists or installs; use `--output <new file>` to
+write after review.
+
+From explicit package identifiers (ordered, not discovered; native managers
+get a host-family gate; ambiguous sources are rejected):
 
 ```sh
-# Works offline, prints a declarative recipe for review:
-depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --version v14.1.1
-# Consult mise's current registry, resolve one concrete version and write a new recipe:
+depengine catalog new fd --description "Fast file finder" \
+  --from pacman:fd --from apt:fd-find --from cargo:fd-find
+```
+
+From the [Aqua registry](https://github.com/aquaproj/aqua-registry), delegating
+asset and platform selection to mise's `aqua` backend (installing needs `mise`):
+
+```sh
+depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --version v14.1.1   # offline
 depengine catalog new ripgrep --from aqua:BurntSushi/ripgrep --latest --output recipes/ripgrep.toml
-# Periodically inspect updates; no recipe is modified:
-depengine catalog check-updates --catalog "$(pwd)/recipes" --json
+depengine catalog check-updates --catalog "$(pwd)/recipes" --json                # modifies nothing
 ```
 
-`--latest` requires mise (and possibly network); pass `--version` to scaffold
-offline. `catalog new` does not verify that the publisher or package exists,
-that a platform is supported, or that an install works. It never overwrites a
-file: generate to stdout, review, then merge desired changes yourself. Run the
-normal static audit and preview before contributing. `check-updates` reports
-exact-string differences from `mise latest`; it does not infer semver equality,
-mutate catalogs, or upgrade tools. Query failures are reported as unknown.
+`--version` and `--latest` apply to Aqua only; `--latest` and `check-updates`
+query mise and may use the network. `check-updates` compares exact strings with
+`mise latest` and reports query failures as unknown. Complex methods, existing
+recipes and platform-specific variants are curated by hand.
 
-**Trust boundary:** depengine does not parse or authenticate the Aqua registry
-or reproduce its checksum/signature logic. It delegates those operations to
-mise, according to the installed mise version, registry selection and
-verification settings. An exact `version` and recipe digest do **not** lock
-Aqua registry content, downloaded bytes or dependencies in `depengine.lock`.
-Do not claim a frozen, verified artifact without separate evidence. Avoid
-silently replacing checksum-pinned HTTP methods with an Aqua method during
-curation; review the changed trust policy and platform coverage explicitly.
+The generated recipe selects `asdf` with `backend = "aqua"` and runs
+`mise install`, not `mise use -g`; activate the tool with mise's own project
+configuration or `mise exec`.
 
-## Audit before submitting or using
+**Trust boundary.** mise owns artifact discovery and any checksum or signature
+verification its registry entry enables. An exact `version` and the recipe
+digest do not lock the registry content, the downloaded bytes, dependencies or
+the verification policy in `depengine.lock`. When curating, review the changed
+trust policy and platform coverage before replacing a checksum-pinned HTTP
+method with an Aqua method. See [support boundaries](../docs/support-boundary.md).
 
-Run from a checkout of **any** recipe repository (official or independent):
+Check a scaffold on each machine with `depengine why --all --json` and
+`depengine validate --check-env`, using the intended schema and catalog.
+
+## Audit
+
+Run from a checkout of any recipe repository:
 
 ```sh
-depengine catalog audit --catalog "$(pwd)/recipes"
-depengine catalog audit --catalog "$(pwd)/recipes" --json
-# Review one recipe, including declared origin and integrity warnings:
-depengine import recipes/fd.toml --dry-run --json
+depengine catalog audit --catalog "$(pwd)/recipes"          # add --json for a report
+depengine import recipes/fd.toml --dry-run --json           # one recipe: origins, integrity warnings
 ```
 
-For a repository whose top-level directory is the catalog, pass `--catalog
-"$(pwd)"` instead. `audit` checks **every** `*.toml` file, including ones
-shadowed by earlier roots. It reports malformed entries, filename/declared-name
-mismatches, non-regular files, case-insensitive name collisions, unsafe fields,
-and missing download checksums. It reports canonical digests, method candidates,
-declared origins and warnings in JSON. Exit code **2** means at least one recipe
-failed or the catalog could not be read. `catalog list` instead reports the
-**effective** (first-wins) names for consumers.
+For a repository whose top level is the catalog, pass `--catalog "$(pwd)"`.
 
-The audit is offline and read-only. Passing it does **not** prove the package
-exists, that URLs still work, that publisher identity is authentic, that a
-checksum was independently obtained, or that installation will succeed on a
-particular host. `sha256:auto` may pass with a trust-on-first-use warning; the
-**official** library requires verified literal checksums instead.
+`audit` is offline and read-only. It checks every `*.toml`, including files
+shadowed by earlier roots, for malformed entries, filename/declared-name
+mismatches, non-regular files, case-insensitive name collisions, unsafe
+fields and missing download checksums. JSON output adds canonical digests,
+candidates, declared origins and warnings. Exit code 2 means a recipe failed or
+the catalog was unreadable. `catalog list` shows the effective (first-wins)
+names instead.
 
-Official contributions should update `recipes/README.md` when adding a new
-recipe or changing method coverage. The repository CI runs catalog audit, and
-its Go tests check policy and parity with the binary-embedded recipes. A
-contribution should describe upstream sources, platform tests actually run,
-checksum verification, and any platform coverage not yet tested. Do not claim
-host verification from an offline audit.
+A passing audit does not show that the package exists, the URLs work or the
+install succeeds on a given host. `sha256:auto` passes with a trust-on-first-use
+warning; the official library requires literal checksums.
 
-Independent publishers can run the same CLI command in their own CI. No
-project-controlled naming reservation, account registration, or central index
-is necessary for publishing an independent Git repository.
+Official contributions update [README.md](README.md) when they add a recipe or
+change method coverage. CI runs the audit and Go tests for policy and parity
+with the embedded recipes. Describe the upstream sources, the platform tests
+you ran, how checksums were verified and which platforms were not tested.
 
 ## Distribute and adopt
 
-Publish a Git repository containing a `recipes/` folder (or a catalog at its
-root). Give consumers an immutable **full commit SHA** (and a signed release
-or another independently authenticated channel where available). Consumers
-review its contents before opting in:
+Publish a Git repository with a `recipes/` folder (or a catalog at its root).
+Give consumers an immutable full commit SHA, plus a signed release or another
+independently authenticated channel when available. Consumers review before
+opting in:
 
 ```sh
-# Run in a checked-out, separately obtained recipe repository at a vetted commit.
 git checkout --detach <full-commit-sha>
 depengine catalog audit --catalog "$(pwd)/recipes"
 depengine import recipes/fd.toml --dry-run --json
-# Use the digest published over a separately trusted channel:
-depengine import recipes/fd.toml --expected-digest sha256:<64-lowercase-hex>
+depengine import recipes/fd.toml --expected-digest sha256:<64-lowercase-hex>   # digest from a trusted channel
 ```
 
-Alternatively, run project commands with `--catalog <absolute-recipe-dir>`
-without copying recipes. Both paths are **explicit**; neither automatically
-fetches remote code, tracks upstream changes, or installs every recipe in a
-repository. Catalog root order controls precedence. The full Git commit SHA
-identifies content in one repository; it does not authenticate who published
-it. A recipe digest verifies canonical TOML content, not its author or the
-safety of remote artifacts. Obtain the digest from an independent trusted
-channel when protecting against source substitution.
+Or run project commands with `--catalog <absolute-recipe-dir>` without copying
+files. Both paths are explicit: nothing is fetched remotely, tracked upstream
+or installed wholesale, and root order sets precedence. A commit SHA identifies
+content, and a digest verifies canonical TOML content; neither authenticates the
+publisher or vouches for the artifacts a recipe downloads.
 
-When updating a source checkout or imported recipe, review diffs and rerun the
-audit. A project's lock v2 pins recipe content and `--frozen-lockfile`
-rejects unexpected changes; adopt updates deliberately with whole-schema
-`depengine update` after reviewing them.
-
-## Review and trust boundaries
-
-Maintainers of the official library review and merge recipes on the project
-repository. Independent communities own their repositories, reviews, licensing,
-and release policies. A future community index should only *discover* catalogs;
-it must not silently grant trust, override local roots, bypass explicit imports,
-or modify frozen locks. Avoid implementing a central registry until real
-publishers and consumers establish interoperability requirements.
+After updating a checkout or imported recipe, review the diff and rerun the
+audit. Lock v2 pins recipe content and `--frozen-lockfile` rejects unexpected
+changes; adopt reviewed updates with a whole-schema `depengine update`.

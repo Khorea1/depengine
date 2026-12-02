@@ -184,26 +184,10 @@ for operator-owned recipes but warns that integrity is trust-on-first-use.
 
 ## Managing depengine itself
 
-The depengine executable is not a catalog recipe. Catalog recipes must stay
-declarative, and `depengine import` and catalog lookup reject command fields
-such as `build`; a source build therefore cannot enter `recipes/*.toml`.
-
-Self-update is driven by its own project-schema recipe instead:
-
-```sh
-depengine self update          # rebuild from the embedded recipe and swap atomically
-depengine self update --check  # exit 1 when the running revision is behind
-depengine self update --recipe recipes/depengine.toml.example --dry-run
-```
-
-[`depengine.toml.example`](depengine.toml.example) is the public copy of the
-embedded self-update recipe. It is not importable and is deliberately not named
-`*.toml`. It declares one `depengine` Git method. The command resolves the
-requested revision, expands `{version}` in the build command, verifies the new
-executable, and replaces the running binary atomically. `--repo`, `--ref`,
-`--bin-dir`, and `--recipe` override the source, revision, destination, and
-recipe. On Unix, a failed build, install, or verification leaves the previous
-executable in place; Windows replacement remains manual.
+The depengine executable is not a catalog recipe: source builds run commands,
+and recipes are declarative. Update it with `depengine self update`
+([installation](../docs/installation.md#update); recipe copy:
+[`depengine.toml.example`](depengine.toml.example)).
 
 ## Common problems
 
@@ -218,36 +202,21 @@ executable in place; Windows replacement remains manual.
 
 ## Contributing
 
-See [the recipe lifecycle guide](CONTRIBUTING.md) for the full creation,
-audit, review and independent Git distribution workflow.
+Creation, audit, review and distribution:
+[CONTRIBUTING.md](CONTRIBUTING.md). In short:
 
-
-### Recipe rules
-
-- One portable file name, exactly one recipe, and no private
-  project-specific `requires`.
-- Do not declare the same method label twice. Prefer extending an existing
-  method with `when` or distribution overrides before adding a near-duplicate
-  block.
-- Prefer portable manager aliases over claiming a project is published in
-  package repositories where it is not. Include platform conditions.
-- Test from the repository root with
-  `go test ./internal/app ./tests/integration`. Update this README and any
-  bundled copy when changing a shipped recipe.
-
-### Safety and integrity
-
-- All shared recipes must pass `depengine import <file> --dry-run`. Hooks,
-  arbitrary-code plans, command fields, and credential references are rejected.
-- Downloaded artifacts require checksums. Shipped recipes use literal SHA-256
-  hashes. `sha256:auto` remains accepted for operator-owned recipes with a
-  trust-on-first-use warning.
-- Importing checks syntax and policy, not live availability, signatures, or
-  publisher identity.
-
-The test suite checks that each bundled file is byte-identical to its public
-equivalent, that every recipe stays declarative with literal checksums, and
-that the library still covers every portable method family.
+- One portable file name, exactly one recipe, no project-specific `requires`.
+- Extend an existing method with `when` or distribution overrides before adding
+  a near-duplicate; never declare the same method label twice.
+- Prefer portable manager aliases, with platform conditions, and claim only
+  repositories that publish the tool.
+- Every shared recipe passes `depengine import <file> --dry-run`: hooks,
+  arbitrary-code plans, command fields and credential references are rejected,
+  and downloads need checksums (literal SHA-256 in shipped recipes).
+- Run `go test ./internal/app ./tests/integration` from the repository root,
+  and update this README when changing a shipped recipe. The tests check that
+  bundled files match their public copies, that recipes stay declarative with
+  literal checksums, and that the library covers every portable method family.
 
 ## License
 

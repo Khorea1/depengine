@@ -1,17 +1,15 @@
 # Troubleshooting
 
-Start with the diagnostic command, which never mutates the host:
+Start with the diagnostic command. It never changes the host:
 
 ```sh
-depengine doctor
-depengine doctor --json
+depengine doctor          # add --json for machine output
 ```
 
-`doctor` reports the detected host, the schema/manifest/catalog layers it
-found and where they came from, available native managers, elevation
-availability, and the lockfile state. Add `--log-level debug` to any command
-for the resolution trace, and set `DEPENGINE_TRACE_ID` to correlate
-subprocesses in the logs.
+`doctor` reports the detected host, the schema, manifest and catalog layers and
+where they came from, available native managers, elevation, and lock state. For
+a resolution trace add `--log-level debug` to any command; set
+`DEPENGINE_TRACE_ID` to correlate subprocesses in the logs.
 
 ## Exit codes
 
@@ -22,18 +20,17 @@ subprocesses in the logs.
 | `2` | Usage or schema error (wrong argument count, invalid TOML, validation) |
 | `3` | Runtime error (subprocess, filesystem, or other infrastructure failure) |
 
-`0` means the requested work completed. `depengine install` still exits `0`
-when the plan is empty; use `--only`, `--skip`, or `--profile` typos as a
-signal instead, because a selector that matches nothing now exits `2`.
+`install` exits `0` on an empty plan. A selector that matches no tool
+(`--only`, `--skip`, `--profile`) exits `2`.
 
 ## Find your message
 
-Search this table for the message you saw. Each entry names the exit code,
-the usual cause, the fix, and the command that shows more detail.
+Search for the message you saw. Each row gives the exit code, the usual cause,
+the fix and a command with more detail.
 
-Strict schema-shape errors also carry the `line:column` of the offending TOML,
-a minimal valid example, a `did you mean` suggestion for unknown fields, and the
-`docs/schema-reference.md` anchor that documents the construct. For example:
+Schema-shape errors also carry the `line:column` of the offending TOML, a
+minimal valid example, a `did you mean` suggestion for unknown fields, and the
+[schema reference](schema-reference.md) anchor for the construct:
 
 ```text
 schema.toml: invalid schema:
@@ -54,8 +51,7 @@ schema.toml: invalid schema:
 | `--frozen-lockfile requires an up-to-date supported lock` | 2 | Schema intent or resolved identity drifted from the lock | Re-run `depengine update` and review the change | `depengine diff` |
 | `lockfile cannot pin catalog recipes` | 2 | Existing lock is missing or has a changed catalog recipe digest | Run a whole-schema `depengine update` | `depengine doctor` |
 | `lock: unsupported version` | 2 | The lockfile format is newer than this binary | Upgrade depengine or regenerate the lock | `depengine doctor` |
-| `lock: package, registry, or version request changed for` | 2 | A package or registry identity changed since the lock was written | Run `depengine update` to accept the change | `depengine why <tool>` |
-| `lock: package, registry, or version request changed for` | 2 | A package version or registry request changed since the lock was written | Run `depengine update` to accept the change | `depengine why <tool>` |
+| `lock: package, registry, or version request changed for` | 2 | A package, registry or version request changed since the lock was written | Run `depengine update` to accept the change | `depengine why <tool>` |
 | `this method requires a config table` | 2 | A method was written as a scalar or list where a table is required | Use the example in the diagnostic, `tool = { native = true }`, or a `[tools.tool.method]` block | `depengine validate` |
 | `expected table, got` | 2 | A section or tool was written with the wrong TOML shape | Use the table example in the diagnostic or `depengine explain` | `depengine validate` |
 | `unknown field` | 2 | A key is not part of the schema | Use the `did you mean` suggestion or remove the key | `depengine validate` |
@@ -72,7 +68,6 @@ schema.toml: invalid schema:
 | `requires --allow-arbitrary-code` | 2 | Hooks, build commands, or other arbitrary code are declared without authorization | Re-run with `--allow-arbitrary-code` after reviewing the code | `depengine install --dry-run` |
 | `No tools in state (nothing installed yet)` | 0 | `status` ran before anything was installed | Run `depengine install` or pass `--schema` | `depengine doctor` |
 | `No tools in state. Run 'depengine install' first.` | 0 | `status` has no tracked tools to compare | Run `depengine install` | `depengine doctor` |
-| `No orphan tools.` | 0 | `status --orphans` found nothing outside the schema | No action needed | `depengine status` |
 | `default native manager` | 1 | `doctor` cannot find the clan's default manager on `PATH` | Install the manager or choose another method | `depengine doctor` |
 | `native installs need elevation` | 1 | `doctor` found no working `sudo`/`doas`/`pkexec`/`run0` | Install an elevation helper or run as root | `depengine doctor` |
 | `--verbose is deprecated` | 0 | Detailed output is the default now | Use `--quiet` to suppress per-tool lines | `depengine install --help` |

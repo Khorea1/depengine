@@ -213,33 +213,20 @@ func TestInstallYoloAliasesAllowArbitraryCode(t *testing.T) {
 	}
 }
 
-// TestEnvironmentVariableTablesMatch keeps the hand-written environment
-// variable table in README.md and docs/cli-reference.md identical: both are
-// published copies of the same claim and must not drift apart.
-func TestEnvironmentVariableTablesMatch(t *testing.T) {
-	readme, err := os.ReadFile("../../README.md")
-	if err != nil {
-		t.Fatalf("read README: %v", err)
-	}
+// TestEnvironmentVariableTableDocumented keeps the environment-variable table
+// in docs/cli-reference.md, the single published copy, from disappearing.
+func TestEnvironmentVariableTableDocumented(t *testing.T) {
 	reference, err := os.ReadFile(markdownDocsPath)
 	if err != nil {
 		t.Fatalf("read CLI reference: %v", err)
 	}
 
-	got := environmentVariableTable(string(readme))
-	want := environmentVariableTable(string(reference))
+	got := environmentVariableTable(string(reference))
 	if got == "" {
-		t.Fatal("README is missing the environment-variable table")
-	}
-	if want == "" {
 		t.Fatalf("%s is missing the environment-variable table", markdownDocsPath)
 	}
-	if got != want {
-		t.Fatalf("environment-variable tables differ; keep README and %s in sync\n\nREADME:\n%s\n%s:\n%s",
-			markdownDocsPath, got, markdownDocsPath, want)
-	}
 	if !strings.Contains(got, "| `XDG_DATA_HOME` |") {
-		t.Fatal("environment-variable tables must document XDG_DATA_HOME; runtime placement coverage pins its behavior")
+		t.Fatal("environment-variable table must document XDG_DATA_HOME; runtime placement coverage pins its behavior")
 	}
 }
 
