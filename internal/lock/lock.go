@@ -53,6 +53,7 @@ import (
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/platform"
 
 	"github.com/pelletier/go-toml/v2"
@@ -497,13 +498,25 @@ func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts) error {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	var selector *exec.Executor
+	clan := ""
+	if facts != nil {
+		selector = exec.New()
+		exec.WithFacts(facts)(selector)
+		exec.WithDefaultMethodOrder(s.Defaults.MethodOrder)(selector)
+		clan = platform.ResolveFamily(facts)
+	}
 
 	for _, name := range names {
 		tool := s.Tools[name]
-		// A tool that no declared method can install on this host is outside
-		// the install closure, so the projection legitimately omits it.
-		if facts != nil && tool != nil && !config.ToolAppliesToHost(tool, facts) {
-			continue
+		if selector != nil && tool != nil && len(tool.Methods) != 0 {
+			applies, err := selector.LockToolApplies(tool, clan)
+			if err != nil {
+				return fmt.Errorf("lock: frozen validation for tool %q: %w", name, err)
+			}
+			if !applies {
+				continue
+			}
 		}
 		currentDigest := currentDigests[name]
 		storedDigest := l.RecipeDigest[name]

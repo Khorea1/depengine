@@ -33,3 +33,51 @@ func TestValidateFrozenForHostIgnoresInapplicableTools(t *testing.T) {
 		t.Fatal("strict ValidateFrozen() accepted a projection missing a tool")
 	}
 }
+
+func TestValidateFrozenForHostRejectsUncoveredCandidates(t *testing.T) {
+	facts := &platform.Facts{DistroID: "linuxmint", OS: "linux", TargetArch: "x86_64"}
+	for _, tc := range []struct {
+		name string
+		tool *config.Tool
+	}{
+		{"applicable", &config.Tool{Name: "foreign", Methods: []*config.MethodCandidate{{Kind: "cargo", Config: map[string]any{"pkg": "foreign"}}}}},
+		{"unmatched method_only", &config.Tool{Name: "foreign", MethodOnly: []string{"go"}, Methods: []*config.MethodCandidate{{Kind: "cargo"}}}},
+		{"ambiguous distributions", &config.Tool{Name: "foreign", Methods: []*config.MethodCandidate{{
+			Kind: "http", Config: map[string]any{"url": "https://example.test/tool"},
+			Distributions: []config.Distribution{
+				{When: &config.Condition{OS: []string{"linux"}}},
+				{When: &config.Condition{Arch: []string{"x86_64"}}},
+			},
+		}}}},
+		{"no matching distribution", &config.Tool{Name: "foreign", Methods: []*config.MethodCandidate{{
+			Kind: "http", Config: map[string]any{"url": "https://example.test/tool"},
+			Distributions: []config.Distribution{{When: &config.Condition{OS: []string{"windows"}}}},
+		}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := &config.Schema{Tools: map[string]*config.Tool{
+				"portable": {Name: "portable", Methods: []*config.MethodCandidate{{Kind: "http", Config: map[string]any{"url": "https://example.test/portable"}}}},
+				"foreign":  tc.tool,
+			}}
+			frozen := frozenV2TestLock(t, schema, "portable")
+			if err := ValidateFrozenForHost(schema, frozen, facts); err == nil {
+				t.Fatal("frozen validation accepted an uncovered or invalid tool")
+			}
+		})
+	}
+}
+
+func TestValidateFrozenForHostSelectsNativeAlias(t *testing.T) {
+	schema := &config.Schema{Tools: map[string]*config.Tool{
+		"portable": {Name: "portable", Methods: []*config.MethodCandidate{{Kind: "http", Config: map[string]any{"url": "https://example.test/portable"}}}},
+		"foreign": {Name: "foreign", MethodOnly: []string{"apt"}, Methods: []*config.MethodCandidate{
+			{Kind: "native", When: &config.Condition{DistroFamily: []string{"arch"}}},
+			{Kind: "http", Config: map[string]any{"url": "https://example.test/foreign"}},
+		}},
+	}}
+	frozen := frozenV2TestLock(t, schema, "portable")
+	facts := &platform.Facts{DistroID: "linuxmint", OS: "linux", TargetArch: "x86_64"}
+	if err := ValidateFrozenForHost(schema, frozen, facts); err != nil {
+		t.Fatalf("native alias did not select the inapplicable candidate: %v", err)
+	}
+}
