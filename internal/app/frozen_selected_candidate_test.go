@@ -29,7 +29,7 @@ func TestUniversalLockFrozenSelectedCandidate(t *testing.T) {
 		"go":    "#!/bin/sh\necho probed >> \"$PROBE_MARKER\"\nexit 1\n",
 		"npm":   "#!/bin/sh\necho probed >> \"$PROBE_MARKER\"\nexit 1\n",
 	} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(script), 0o700); err != nil {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(script), 0o700); err != nil { // #nosec G306 -- executable test fixture requires owner execute permission.
 			t.Fatal(err)
 		}
 	}
