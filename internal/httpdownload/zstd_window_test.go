@@ -44,7 +44,7 @@ func TestExtractZstdWindowLimit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := os.ReadFile(filepath.Join(dest, "tool"))
+			got, err := os.ReadFile(filepath.Join(dest, "tool")) // #nosec G304 -- dest is under t.TempDir.
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -28,7 +28,7 @@ func TestExtractXZFilterAndLargeDictionary(t *testing.T) {
 			plain := plainTarBytes(t, []tarEntry{{header: tar.Header{Name: "tool", Mode: 0o755}, body: payload}})
 			writeXZTar(t, src, plain, tc.options...)
 			if tc.largeDict {
-				data, err := os.ReadFile(src)
+				data, err := os.ReadFile(src) // #nosec G304 G703 -- src is under t.TempDir.
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -56,7 +56,7 @@ func TestExtractXZFilterAndLargeDictionary(t *testing.T) {
 				}
 				data[pos+2] = 32
 				binary.LittleEndian.PutUint32(data[end-4:end], crc32.ChecksumIEEE(data[12:end-4]))
-				if err := os.WriteFile(src, data, 0o600); err != nil {
+				if err := os.WriteFile(src, data, 0o600); err != nil { // #nosec G304 G703 -- src is under t.TempDir.
 					t.Fatal(err)
 				}
 			}
@@ -64,7 +64,7 @@ func TestExtractXZFilterAndLargeDictionary(t *testing.T) {
 			if err := Extract(context.Background(), src, dest, ".tar.xz", run.OSExecRunner{}, false, ""); err != nil {
 				t.Fatal(err)
 			}
-			got, err := os.ReadFile(filepath.Join(dest, "tool"))
+			got, err := os.ReadFile(filepath.Join(dest, "tool")) // #nosec G304 G703 -- dest is under t.TempDir.
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -79,12 +79,12 @@ func TestExtractXZRejectsCorruptStream(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "bad.tar.xz")
 	writeXZTar(t, src, plainTarBytes(t, []tarEntry{{header: tar.Header{Name: "tool", Mode: 0o755}, body: []byte("payload")}}))
-	data, err := os.ReadFile(src)
+	data, err := os.ReadFile(src) // #nosec G304 G703 -- src is under t.TempDir.
 	if err != nil {
 		t.Fatal(err)
 	}
 	data[len(data)-1] ^= 1
-	if err := os.WriteFile(src, data, 0o600); err != nil {
+	if err := os.WriteFile(src, data, 0o600); err != nil { // #nosec G304 G703 -- src is under t.TempDir.
 		t.Fatal(err)
 	}
 	if err := Extract(context.Background(), src, filepath.Join(dir, "dest"), ".tar.xz", run.OSExecRunner{}, false, ""); err == nil {

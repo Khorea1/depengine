@@ -327,7 +327,7 @@ func (a *GoAdapter) installedVersionAt(ctx context.Context, _ run.Runner, tool *
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
 			return "", err
 		}
-		return "", fmt.Errorf("%w: %s: %v", errGoBuildInfoMalformed, target, err)
+		return "", fmt.Errorf("%w: %s: %s", errGoBuildInfoMalformed, target, err.Error())
 	}
 	expectedPath := importPathFromTool(tool, mc)
 	if idx := strings.LastIndex(expectedPath, "@"); idx >= 0 {
