@@ -69,7 +69,7 @@ type candidateSelection struct {
 // returned as a status/error pair so each caller can project its own contract.
 // The returned method is the specialized effective candidate; ambiguity is a
 // terminal manifest error, never a silent fallback.
-func (ex *Executor) resolveCandidateForSelection(ctx context.Context, tool *config.Tool, method *config.MethodCandidate, clan string) candidateSelection {
+func (ex *Executor) staticCandidateSelection(tool *config.Tool, method *config.MethodCandidate, clan string) candidateSelection {
 	intent, mismatch := candidatePlanIntent(tool, method)
 	intent = ex.hostResolvedPlanIntent(method, intent, clan)
 	if mismatch != "" {
@@ -93,6 +93,36 @@ func (ex *Executor) resolveCandidateForSelection(ctx context.Context, tool *conf
 			return candidateSelection{intent: intent, method: method, status: "skip_capability", reason: ReasonCapabilityMismatch, err: fmt.Errorf("%s", mismatch)}
 		}
 	}
+	return candidateSelection{intent: intent, method: method}
+}
+
+// LockToolApplies reports whether selected candidates require lock coverage.
+// It performs no adapter or source probes.
+func (ex *Executor) LockToolApplies(tool *config.Tool, clan string) (bool, error) {
+	methods := ex.SelectedMethods(tool, clan)
+	if len(methods) == 0 {
+		return false, fmt.Errorf("resolve lock candidate for %q: no applicable method candidate", tool.Name)
+	}
+	for _, method := range methods {
+		selection := ex.staticCandidateSelection(tool, method, clan)
+		switch selection.status {
+		case "skip_when", "skip_capability":
+			continue
+		case "failed":
+			return false, selection.err
+		default:
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (ex *Executor) resolveCandidateForSelection(ctx context.Context, tool *config.Tool, method *config.MethodCandidate, clan string) candidateSelection {
+	selection := ex.staticCandidateSelection(tool, method, clan)
+	if selection.err != nil {
+		return selection
+	}
+	intent, method := selection.intent, selection.method
 	displayKind := method.Kind
 	if method.Label != "" {
 		displayKind = method.Label
