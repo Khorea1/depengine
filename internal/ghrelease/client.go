@@ -20,7 +20,7 @@ func WithGithubToken(ctx context.Context, token string) context.Context {
 }
 
 // Resolver is an injectable GitHub release-resolution client. It owns the
-// tag/release caches, the HTTP client, and the `gh auth token` cache that
+// release cache, the HTTP client, and the `gh auth token` cache that
 // used to live in package globals (reset by hand between tests). Most
 // callers keep using the package-level functions, which delegate to
 // Default; tests and concurrent workflows construct their own Resolver
@@ -28,7 +28,6 @@ func WithGithubToken(ctx context.Context, token string) context.Context {
 //
 // A Resolver must not be copied after first use.
 type Resolver struct {
-	tags     sync.Map
 	releases sync.Map
 
 	httpMu sync.RWMutex
