@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -300,6 +302,43 @@ func TestClassifyStatusTools_AllStatuses(t *testing.T) {
 	}
 	if len(got) != 3 {
 		t.Errorf("len = %d, want 3", len(got))
+	}
+}
+
+func TestStatusHumanSeparatesProvenanceAndCountsObserved(t *testing.T) {
+	s := statusTestSchema("managed", "external", "legacy", "missing")
+	rows := classifyStatusTools(map[string]state.ToolState{
+		"managed":  {Method: "native", OwnerSchemaPath: "/project/schema.toml"},
+		"external": {Method: "native", ObservedOnly: true},
+		"legacy":   {Method: "native"},
+	}, s, nil, false)
+	out := captureStderr(t, func() {
+		if err := renderStatusTable(rows, false); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, want := range []string{"Provenance", "1 observed", "not tracked"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q: %s", want, out)
+		}
+	}
+	for name, want := range map[string]string{"managed": "recorded", "external": "external", "legacy": "unknown", "missing": "not tracked"} {
+		found := false
+		for _, line := range strings.Split(out, "\n") {
+			if strings.Contains(line, name) && strings.Contains(line, want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s missing provenance %s: %s", name, want, out)
+		}
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "provenance") {
+		t.Fatalf("human-only provenance changed JSON: %s", data)
 	}
 }
 

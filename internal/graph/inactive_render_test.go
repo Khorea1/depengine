@@ -52,3 +52,23 @@ func TestInactiveRenderLabelRetainsMethodAndGuardContext(t *testing.T) {
 		t.Fatalf("edgeRenderLabel() = %q, want %q", got, want)
 	}
 }
+
+func TestTerminalRenderPreservesInactiveActivationAndGuard(t *testing.T) {
+	g := NewGraph()
+	g.AddNode(Node{ID: "curl"})
+	g.AddNode(Node{ID: "app"})
+	g.AddEdge(Edge{
+		From: "curl", To: "app", Kind: MethodRequire, Role: Activation,
+		State: InactiveEdge, Method: "http", Guard: testGuard("os = linux"),
+	})
+	for _, width := range []int{1, 120} {
+		out, err := RenderTerminalGraph(g, width)
+		if err != nil {
+			t.Fatalf("width %d: %v", width, err)
+		}
+		want := "curl -> app [inactive; http; os = linux]"
+		if !strings.Contains(out, want) {
+			t.Errorf("width %d: missing %q in:\n%s", width, want, out)
+		}
+	}
+}

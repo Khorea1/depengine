@@ -15,8 +15,23 @@ func OrderMethods(methods []*MethodCandidate, order []string) []*MethodCandidate
 // candidate label or every candidate of a kind. method_only is exhaustive;
 // method_prefer changes priority without removing fallbacks.
 func SelectMethods(tool *Tool, defaultOrder []string, nativeManagerName string) []*MethodCandidate {
-	order := EffectiveMethodOrder(tool, defaultOrder, nativeManagerName)
-	selected := selectMethods(tool.Methods, order, len(tool.MethodOnly) > 0)
+	var selected []*MethodCandidate
+	if tool.CandidateOrderError() != nil {
+		return nil
+	}
+	if tool.hasClosedCandidates {
+		for _, identity := range tool.closedCandidates {
+			for _, candidate := range tool.Methods {
+				if candidate.Kind == identity.kind && candidate.Label == identity.label {
+					selected = append(selected, candidate)
+					break
+				}
+			}
+		}
+	} else {
+		order := EffectiveMethodOrder(tool, defaultOrder, nativeManagerName)
+		selected = selectMethods(tool.Methods, order, len(tool.MethodOnly) > 0)
+	}
 	if tool.Version == "" {
 		return selected
 	}

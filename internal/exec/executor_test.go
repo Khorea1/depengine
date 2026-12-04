@@ -1533,6 +1533,58 @@ func TestExecutorDryRun(t *testing.T) {
 	}
 }
 
+func TestDryRunShowsDependenciesAndEvaluatedCandidates(t *testing.T) {
+	var out bytes.Buffer
+	ex := New()
+	WithOutput(&out)(ex)
+	WithDryRun()(ex)
+	s := &config.Schema{Tools: map[string]*config.Tool{
+		"app": {Name: "app", Requires: []string{"library", "windows-helper"}, RequiresWhen: map[string]*config.Condition{"windows-helper": {OS: []string{"windows"}}}},
+	}}
+	WithFacts(&platform.Facts{OS: "linux"})(ex)
+	rc := ex.newRunContext(context.Background(), s, "")
+	result := ToolResult{
+		Tool: "app", Status: StatusWouldInstall, Method: "second", MethodKind: "cargo",
+		Methods: []MethodAttempt{
+			{Kind: "native", Status: "skip_unavailable"},
+			{Kind: "cargo", Label: "second", Status: "success"},
+		},
+	}
+	ex.recordToolResult(context.Background(), rc, &result)
+	text := out.String()
+	for _, want := range []string{
+		"tool dependencies: library",
+		"evaluated candidates (later candidates, if any, were not evaluated)",
+		`kind="native" label="": skip_unavailable`,
+		`kind="cargo" label="second": would install`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in %q", want, text)
+		}
+	}
+	if strings.Contains(text, "windows-helper") {
+		t.Fatalf("preview included a dependency excluded on this host: %s", text)
+	}
+	if strings.Index(text, `kind="native"`) > strings.Index(text, `kind="cargo"`) {
+		t.Fatalf("candidate order changed: %s", text)
+	}
+}
+
+func TestDryRunLabelsDependenciesWhenFactsUnavailable(t *testing.T) {
+	var out bytes.Buffer
+	ex := New()
+	WithOutput(&out)(ex)
+	WithDryRun()(ex)
+	s := &config.Schema{Tools: map[string]*config.Tool{
+		"app": {Name: "app", Requires: []string{"helper"}, RequiresWhen: map[string]*config.Condition{"helper": {OS: []string{"windows"}}}},
+	}}
+	rc := ex.newRunContext(context.Background(), s, "")
+	ex.recordToolResult(context.Background(), rc, &ToolResult{Tool: "app", Status: StatusWouldInstall})
+	if !strings.Contains(out.String(), "declared tool dependencies (conditions not evaluated): helper") {
+		t.Fatalf("preview implies an unevaluated dependency is effective: %s", out.String())
+	}
+}
+
 func hasAttributedOutputLine(output, tool, phase string, details ...string) bool {
 	for _, line := range strings.Split(output, "\n") {
 		if !strings.Contains(line, tool) || !strings.Contains(line, phase) {

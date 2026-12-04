@@ -11,6 +11,63 @@ A schema declares **tools** and one or more **install methods** for each tool.
 depengine tries candidates in configured priority order until one succeeds.
 TOML declaration order does not choose that priority.
 
+### Explicit candidates and closed order
+
+The opt-in `candidates` and `candidate_order` fields use the same syntax in
+project `[tools.NAME]`, manifest `[packages.NAME]`, and catalog recipes:
+
+```toml
+[tools.example]
+candidates = [
+  { kind = "go", label = "primary", config = { pkg = "example.org/tool" } },
+  { kind = "native", config = { pkg = "tool" } },
+]
+candidate_order = [
+  { kind = "go", label = "primary" },
+  { kind = "native" },
+]
+```
+
+Each entry is a complete method table with a `kind`, optional `label`, and
+`config`; no native fallback is inferred. The identity is the pair of kind and
+label. A candidate declared through `candidates` replaces the entire lower
+candidate with that identity; an upper legacy declaration retains legacy
+field-merge behavior. Other identities remain available, so `candidates = []`
+does not remove lower candidates. An explicit `candidate_order` is an
+exhaustive literal sequence, not a kind selector: an empty list selects no
+candidates. It replaces a lower layer's order. Do not combine `candidates`
+with legacy method declarations in one tool table, or `candidate_order` with
+`method_prefer` or `method_only`. Legacy declarations without these fields
+retain their existing v1 behavior.
+
+`depengine migrate-preview --file FILE --kind project --isolated` prints a
+read-only migration for an isolated project, personal manifest (`--kind
+manifest`), or catalog recipe (`--kind recipe`). It translates supported
+legacy methods and preserves tool metadata, defaults and candidate
+configuration. When shorthand creates an inferred native fallback, the
+shorthand remains in place and the preview adds a closed order instead of
+falsifying the fallback's identity. The preview compares candidates and their
+order for native managers and refuses cases it cannot establish as equivalent.
+For a manifest used with a project, use `--kind manifest --project PROJECT`
+with `--no-catalog` or explicit `--catalog ROOT` flags instead of `--isolated`.
+Explicit catalog roots also include builtin recipes. The project may declare
+methods and policy: the preview accepts them only when resolution preserves
+the effective candidates, ordering, defaults, warnings and existing field and
+candidate provenance in the supplied project, for the resolved tools and
+default optional selection. It does not compare other projects, manifest or
+catalog tools filtered out of that resolution, or alternate optional selections.
+The new candidate order has its own provenance entry. Catalog recipes that
+would be replaced or whose fallback would be excluded are refused.
+`--isolated` confirms that no other layer contributes; it does not establish
+safety in a layered project. Review the output and effective-diff notice.
+Leading document comments are preserved. For named tool tables without an
+existing method or candidate policy, internal comments are preserved byte for
+byte by retaining the legacy methods and inserting only `candidate_order`.
+Other internal-comment layouts are refused rather than moved. Preview output
+may contain credentials; the closed order excludes future lower-layer candidates.
+No files, state or locks are changed; a changed definition or catalog digest
+may require a deliberate lock update.
+
 Unless a section says "complete", examples below are fragments. Bare tool
 assignments belong under `[tools]`; `[tools.NAME...]` examples assume the file
 already contains `schema_version = 1`. See
@@ -78,6 +135,23 @@ personal-tool = { git = { url = "https://github.com/example/personal-tool", dept
 ---
 
 ## Naming a tool
+
+`depengine add ripgrep` adds `[tools.ripgrep]` to an existing schema without
+installing anything or selecting a method. A catalog recipe or personal manifest
+can supply its methods. Without one, the identity alone is inert: declare a
+method explicitly, such as `native = "ripgrep"`, or supply a recipe. Run
+`depengine why ripgrep --fields` with the same schema and catalog options to
+inspect the effective candidates and their origins before installation.
+`depengine add ripgrep --dry-run` prints the resulting schema without writing it.
+
+Project fields take precedence over personal manifest fields, which take
+precedence over catalog recipe fields. An empty identity does not override
+methods supplied by a lower layer. This differs from `simple` below, which
+declares a native method.
+
+An Aqua registry entry is not a depengine recipe. `add` does not extract Aqua
+metadata or generate one; using a delegate that supports Aqua is distinct from
+translating the registry's platform, version and integrity rules.
 
 ### Simple tool (name = package everywhere)
 

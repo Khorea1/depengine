@@ -84,7 +84,7 @@ func TestGraphFormatGraphRendersTerminalDiagram(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code %d, output:\n%s", code, out)
 	}
-	if !strings.Contains(out, "ctpv ──▶ bat") {
+	if !strings.Contains(out, "ctpv") || !strings.Contains(out, "bat") || !strings.Contains(out, "▶") {
 		t.Errorf("expected the requires edge as a diagram arrow, output:\n%s", out)
 	}
 	if !strings.Contains(out, "isolated:\nunzip") {

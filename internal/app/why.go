@@ -243,14 +243,22 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 	}
 
 	c := newCLIStyle(os.Stdout)
-	selection := ", first available wins"
-	if len(report.Recovery) != 0 {
-		selection = ", selection deferred until recovery"
+	detail := plural(len(attempts), "candidate method") + ", evaluated in order; fallback depends on a safe outcome"
+	if len(tool.Methods) == 0 {
+		detail = "no installation methods declared"
+	} else if len(report.Recovery) != 0 {
+		detail = plural(len(attempts), "candidate method") + ", selection deferred until recovery"
 	}
-	_, _ = fmt.Fprintf(c.w, "%s  %s\n\n", c.bold(fmt.Sprintf("Why %s?", toolName)), c.dim(plural(len(attempts), "candidate method")+selection))
+	_, _ = fmt.Fprintf(c.w, "%s  %s\n\n", c.bold(fmt.Sprintf("Why %s?", toolName)), c.dim(detail))
 	if report.Description != "" {
 		_, _ = fmt.Fprintln(c.w, report.Description)
 	}
+	selected, reason := whyAllSummary(report)
+	_, _ = fmt.Fprintf(c.w, "Selected: %s (%s)\n", selected, reason)
+	if !*whyFields {
+		_, _ = fmt.Fprintln(c.w, "Field origins: use --fields")
+	}
+	_, _ = fmt.Fprintln(c.w)
 	kindW := 0
 	renderWhyRecovery(c.w, report.Recovery)
 	names := disambiguatedWhyNames(attempts)

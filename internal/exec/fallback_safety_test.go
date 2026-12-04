@@ -4,8 +4,10 @@ package exec
 // adapters only; no host package manager is invoked.
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -25,6 +27,8 @@ func TestFailedInstallAfterMutationDoesNotTryAnotherManager(t *testing.T) {
 	fallbackCalls := 0
 	fallback := &terminalResolveAdapter{testMockAdapter: testMockAdapter{kindValue: "cargo", stateful: true, installFunc: func(string) error { fallbackCalls++; return nil }}}
 	ex := New()
+	var output bytes.Buffer
+	WithOutput(&output)(ex)
 	WithRunner(&run.FakeRunner{})(ex)
 	WithAdapters(first, fallback)(ex)
 	WithFacts(&platform.Facts{OS: "linux", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
@@ -38,6 +42,12 @@ func TestFailedInstallAfterMutationDoesNotTryAnotherManager(t *testing.T) {
 	got := report.Tools[0]
 	if got.Status != StatusFailed || len(got.Methods) != 1 || fallbackCalls != 0 {
 		t.Fatalf("unsafe fallback: status=%v method=%s attempts=%d fallback_installs=%d; want failed/one/no fallback", got.Status, got.Method, len(got.Methods), fallbackCalls)
+	}
+	if !strings.Contains(output.String(), "fallback stopped; effects may remain") || !strings.Contains(report.Detail(), "fallback stopped; effects may remain") {
+		t.Fatalf("uncertain failure lacks human guidance: %s", output.String())
+	}
+	if strings.Contains(string(report.JSON()), "fallback stopped") {
+		t.Fatal("human-only guidance changed JSON")
 	}
 }
 

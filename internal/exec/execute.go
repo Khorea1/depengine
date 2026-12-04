@@ -104,6 +104,11 @@ func methodTimeoutError(cause error, toolTimeout, methodTimeout time.Duration, e
 }
 
 func (ex *Executor) Execute(ctx context.Context, s *config.Schema, clan string) (*ExecReport, error) {
+	for _, tool := range s.Tools {
+		if err := tool.CandidateOrderError(); err != nil {
+			return nil, err
+		}
+	}
 	start := time.Now()
 	rc := ex.newRunContext(ctx, s, clan)
 	report := rc.report

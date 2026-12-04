@@ -216,6 +216,7 @@ type toolStatus struct {
 	Version      string                   `json:"version,omitempty"`
 	Updated      string                   `json:"updated,omitempty"`
 	Verification *plan.VerificationResult `json:"verification,omitempty"`
+	provenance   string
 }
 
 // statusToolOutdated reports whether an installed tool drifted from desired
@@ -302,6 +303,12 @@ func classifyStatusTools(installed map[string]state.ToolState, s *config.Schema,
 	var tools []toolStatus
 
 	for name, ts := range installed {
+		provenance := "unknown"
+		if ts.ObservedOnly {
+			provenance = "external"
+		} else if ts.OwnerSchemaPath != "" {
+			provenance = "recorded"
+		}
 		status := "installed"
 		if ts.ObservedOnly {
 			status = "observed"
@@ -328,6 +335,7 @@ func classifyStatusTools(installed map[string]state.ToolState, s *config.Schema,
 			Method:       ts.Method,
 			Version:      ts.Version,
 			Updated:      ts.InstalledAt,
+			provenance:   provenance,
 		})
 	}
 
@@ -335,8 +343,9 @@ func classifyStatusTools(installed map[string]state.ToolState, s *config.Schema,
 		for name := range s.Tools {
 			if _, inState := installed[name]; !inState {
 				tools = append(tools, toolStatus{
-					Name:   name,
-					Status: "missing",
+					Name:       name,
+					Status:     "missing",
+					provenance: "not tracked",
 				})
 			}
 		}
@@ -397,8 +406,8 @@ func renderStatusTable(tools []toolStatus, orphansOnly bool) error {
 		}
 	}
 
-	_, _ = fmt.Fprintf(c.w, "  %s  %s  %s  %s  %s\n",
-		c.dim(padRight("Tool", nameW)), c.dim(padRight("Status", stW)),
+	_, _ = fmt.Fprintf(c.w, "  %s  %s  %-11s  %s  %s  %s\n",
+		c.dim(padRight("Tool", nameW)), c.dim(padRight("Status", stW)), c.dim("Provenance"),
 		c.dim(padRight("Method", methW)), c.dim(padRight("Version", verW)), c.dim("Installed"))
 	counts := map[string]int{}
 	for _, t := range tools {
@@ -419,14 +428,18 @@ func renderStatusTable(tools []toolStatus, orphansOnly bool) error {
 		} else if t.Updated != "" {
 			installed = t.Updated
 		}
-		_, _ = fmt.Fprintf(c.w, "  %s  %s  %s  %s  %s\n",
-			padRight(t.Name, nameW), statusStyled(c, padRight(t.Status, stW), t.Status),
+		provenance := t.provenance
+		if provenance == "" {
+			provenance = "unknown"
+		}
+		_, _ = fmt.Fprintf(c.w, "  %s  %s  %-11s  %s  %s  %s\n",
+			padRight(t.Name, nameW), statusStyled(c, padRight(t.Status, stW), t.Status), provenance,
 			padRight(method, methW), c.dim(padRight(version, verW)), c.dim(installed))
 	}
 
 	_, _ = fmt.Fprintln(c.w)
 	var parts []string
-	for _, st := range []string{"broken", "outdated", "missing", "unknown", "orphaned", "installed"} {
+	for _, st := range []string{"broken", "outdated", "missing", "unknown", "orphaned", "observed", "installed"} {
 		if n := counts[st]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", n, st))
 		}

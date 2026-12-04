@@ -94,6 +94,9 @@ func (ex *Executor) ExplainToolWithTrackedTools(ctx context.Context, tool *confi
 // Install resolves all pending recovery before evaluating any new candidate.
 // Do not probe candidates or predict their selection until recovery is complete.
 func (ex *Executor) ExplainToolWithRecovery(ctx context.Context, tool *config.Tool, clan string, tools map[string]depstate.ToolState, recovery []RecoveryFinding) []MethodAttempt {
+	if err := tool.CandidateOrderError(); err != nil {
+		return []MethodAttempt{{Status: "failed", ReasonCode: "invalid_candidate_order", Error: err.Error()}}
+	}
 	if len(recovery) != 0 && len(tool.Methods) != 0 {
 		return blockedByRecovery(tool, ex.SelectedMethods(tool, clan), recovery[0])
 	}
@@ -129,6 +132,9 @@ func blockedByRecovery(tool *config.Tool, methods []*config.MethodCandidate, fin
 }
 
 func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan string, manager *source.Manager, trackedTools map[string]depstate.ToolState) []MethodAttempt {
+	if err := tool.CandidateOrderError(); err != nil {
+		return []MethodAttempt{{Status: "failed", ReasonCode: "invalid_candidate_order", Error: err.Error()}}
+	}
 	ctx = omitToolSecretEnvironment(ctx, tool)
 	var tracked *depstate.ToolState
 	if candidate, ok := trackedTools[tool.Name]; ok {
@@ -378,7 +384,7 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 		appendAttempt(attempt, method)
 	}
 
-	if len(tool.MethodOnly) > 0 {
+	if len(tool.MethodOnly) > 0 || tool.HasClosedCandidateOrder() {
 		selected := make(map[*config.MethodCandidate]bool, len(orderedMethods))
 		for _, method := range orderedMethods {
 			selected[method] = true
@@ -391,12 +397,16 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 				continue
 			}
 			candidate, candidateKnown := declaredCandidateOrdinal(tool, method)
+			reasonCode, explanation := ReasonMethodOnly, "excluded by method_only"
+			if tool.HasClosedCandidateOrder() {
+				reasonCode, explanation = "candidate_order", "excluded by candidate_order"
+			}
 			attempt := MethodAttempt{
 				Kind:           method.Kind,
 				Label:          method.Label,
 				Status:         "skip_policy",
-				ReasonCode:     ReasonMethodOnly,
-				Error:          "excluded by method_only",
+				ReasonCode:     reasonCode,
+				Error:          explanation,
 				Candidate:      candidate,
 				CandidateKnown: candidateKnown,
 			}
@@ -419,6 +429,9 @@ type CheckResult struct {
 }
 
 func (ex *Executor) CheckDesiredState(ctx context.Context, tool *config.Tool, clan string, live bool) (CheckResult, error) {
+	if err := tool.CandidateOrderError(); err != nil {
+		return CheckResult{}, err
+	}
 	ctx = omitToolSecretEnvironment(ctx, tool)
 	var first CheckResult
 	haveFirst := false

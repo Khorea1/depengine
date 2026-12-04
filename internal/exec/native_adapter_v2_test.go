@@ -85,6 +85,16 @@ func TestNativeAdapterV2ResolvePreviewsInstallCommand(t *testing.T) {
 	}
 }
 
+func TestOperationPreviewReportsUnknowns(t *testing.T) {
+	resolved := plan.New("demo", "custom", true)
+	resolved.Operations = []plan.Operation{{Kind: "install", Effect: plan.EffectMutation, ArbitraryCode: true}}
+	lines := operationPreviewLines(&resolved)
+	if len(lines) != 1 || !strings.Contains(lines[0], "command unknown") ||
+		!strings.Contains(lines[0], "elevation: unknown") || !strings.Contains(lines[0], "arbitrary code") {
+		t.Fatalf("preview omitted unknowns or arbitrary code: %v", lines)
+	}
+}
+
 func TestNativeByManagerAdapterV2ResolveUsesPlannerPackageFallback(t *testing.T) {
 	tool := &config.Tool{Name: "demo"}
 	method := &config.MethodCandidate{Kind: "apt", Config: map[string]any{}}

@@ -99,6 +99,32 @@ func (ex *Executor) recordToolResult(ctx context.Context, rc *runContext, result
 	}
 	if !ex.quiet {
 		ex.outputf("%s", ex.colorizeStatusSymbol(formatToolResult(result.Tool, result.Status, presentedMethod, result.Error)))
+		if result.fallbackStopped {
+			ex.outputf("    fallback stopped; effects may remain, inspect before retrying\n")
+		}
+		if ex.dryRun {
+			if rc.schema != nil {
+				if tool := rc.schema.Tools[result.Tool]; tool != nil {
+					if dependencies := tool.EffectiveRequires(ex.facts); len(dependencies) > 0 {
+						label := "tool dependencies"
+						if ex.facts == nil && len(tool.RequiresWhen) > 0 {
+							label = "declared tool dependencies (conditions not evaluated)"
+						}
+						ex.outputf("    %s: %s\n", label, strings.Join(dependencies, ", "))
+					}
+				}
+			}
+			if len(result.Methods) > 1 {
+				ex.outputf("    evaluated candidates (later candidates, if any, were not evaluated):\n")
+				for _, attempt := range result.Methods {
+					status := attempt.Status
+					if status == "success" {
+						status = "would install"
+					}
+					ex.outputf("      kind=%q label=%q: %s\n", attempt.Kind, attempt.Label, status)
+				}
+			}
+		}
 		if ex.dryRun && result.Status == StatusWouldInstall {
 			for _, line := range operationPreviewLines(result.PlanIntent) {
 				ex.outputf("    %s\n", line)
@@ -110,28 +136,29 @@ func (ex *Executor) recordToolResult(ctx context.Context, rc *runContext, result
 	}
 }
 
-// operationPreviewLines renders what the resolved plan says a dry-run would
-// execute. Only steps whose adapter declared a preview argv or an elevation
-// decision are shown; everything else stays an explicit unknown in JSON rather
-// than being invented here.
+// Preview argv is adapter-provided and never used as execution input.
 func operationPreviewLines(p *plan.ResolvedInstallPlan) []string {
 	if p == nil {
 		return nil
 	}
 	var lines []string
 	for _, op := range p.Operations {
-		if len(op.Preview) == 0 && op.Elevation == "" {
-			continue
-		}
 		line := "step " + op.Kind
 		if len(op.Preview) > 0 {
 			line += ": " + formatPreviewArgv(op.Preview)
+		} else {
+			line += ": command unknown"
 		}
 		switch op.Elevation.Effective() {
 		case plan.ElevationRequired:
 			line += " (elevation: required)"
 		case plan.ElevationNone:
 			line += " (elevation: none)"
+		default:
+			line += " (elevation: unknown)"
+		}
+		if op.ArbitraryCode {
+			line += " (arbitrary code)"
 		}
 		lines = append(lines, line)
 	}

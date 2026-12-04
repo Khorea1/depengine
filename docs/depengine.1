@@ -22,6 +22,16 @@ detection still relies on a POSIX shell and standard base utilities.
 .B "depengine [flags]"
 Distro\-agnostic dependency installer
 .TP
+.B "depengine add <tool> [tool...] [flags]"
+Declare tool identities without choosing an installation method or installing them. Recipes and manifests can supply methods; otherwise the declaration will not install anything. Existing declarations are kept. Review the result with why before installing.
+.PP
+Examples:
+.nf
+  depengine add bat ripgrep
+  depengine add bat \-\-dry\-run
+  depengine add bat \-\-schema project/schema.toml
+.fi
+.TP
 .B "depengine audit [flags]"
 Reconciles the effective schema, the lockfile, tracked state and observed host identity. Every divergence carries a remediation, and one exit code aggregates the result (0 without errors, 1 with errors, 2 invalid schema, 3 runtime failure).
 .PP
@@ -51,6 +61,9 @@ Examples:
 .TP
 .B "depengine catalog [flags]"
 Explore catalog recipes
+.TP
+.B "depengine catalog aqua\-preview <name> [flags]"
+Read one local Aqua YAML entry, check its supplied SHA\-256, and print a linux/amd64 recipe for review. The revision and artifact hash are operator assertions, not authenticated provenance. Unsupported metadata is rejected. No installation or catalog write occurs.
 .TP
 .B "depengine catalog audit [flags]"
 Statically validate every TOML recipe in catalog roots, including shadowed entries. Never execute candidates, contact remote sources or authenticate publishers. Embedded recipes are checked by the project's tests.
@@ -213,6 +226,9 @@ Examples:
   depengine journal \-\-result failed \-\-json   # failures as machine output
 .fi
 .TP
+.B "depengine migrate\-preview [flags]"
+Print reviewable TOML for supported project, manifest or catalog\-recipe declarations. Use \-\-isolated only when no other layers contribute. For a manifest with a project, use \-\-project and either \-\-no\-catalog or explicit \-\-catalog roots; migrations that change effective behavior or provenance are rejected. Lock and state are never rewritten.
+.TP
 .B "depengine remove [tool...] [flags]"
 Observes the tracked target before removal. Proven\-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually. When another tracked tool declares the same method kind and package, removal is refused so a possibly shared package is preserved. With \-\-all, refused tools do not abort the run: unrelated tools are still removed, the refused records stay intact, and the command exits non\-zero. With \-\-schema, \-\-all only releases records that schema created; records from other projects and legacy records without a recorded owner are preserved and reported. An explicit single\-tool removal under a schema refuses a record owned by a different schema unless that schema declares the tool, and legacy records without an owner keep their previous behavior. Refuses all removals while an install attempt or preparation or replacement journal is unresolved in this state root. \-\-force does not bypass the guard; \-\-dry\-run remains available.
 Aliases: rm, uninstall.
@@ -221,7 +237,7 @@ Examples:
 .nf
   depengine remove bat                  # remove one tool
   depengine remove bat lsd \-\-dry\-run    # preview the removal
-  depengine remove \-\-all \-\-force        # remove everything without prompting
+  depengine remove \-\-all \-\-dry\-run       # inspect tracked targets and removal checks
 .fi
 .TP
 .B "depengine sbom [flags]"
@@ -333,6 +349,16 @@ help for depengine Scope: local. Default: false.
 .TP
 .B "\-v, \-\-version"
 Show version Scope: local. Default: false.
+.SS "depengine add flags"
+.TP
+.B "\-\-dry\-run"
+print the resulting schema without writing it Scope: local. Default: false.
+.TP
+.B "\-h, \-\-help"
+help for add Scope: local. Default: false.
+.TP
+.B "\-\-schema <string>"
+existing project schema to update Scope: local. Default: schema.toml.
 .SS "depengine audit flags"
 .TP
 .B "\-\-catalog <stringArray>"
@@ -394,6 +420,25 @@ new bundle directory to create (required) Scope: local. Default: .
 .TP
 .B "\-h, \-\-help"
 help for catalog Scope: local. Default: false.
+.SS "depengine catalog aqua\-preview flags"
+.TP
+.B "\-\-artifact\-sha256 <string>"
+operator\-supplied SHA\-256 of the linux/amd64 artifact Scope: local. Default: .
+.TP
+.B "\-h, \-\-help"
+help for aqua\-preview Scope: local. Default: false.
+.TP
+.B "\-\-input <string>"
+local Aqua registry YAML Scope: local. Default: .
+.TP
+.B "\-\-revision <string>"
+operator\-asserted 40\-hex registry commit (not authenticated) Scope: local. Default: .
+.TP
+.B "\-\-source\-sha256 <string>"
+expected SHA\-256 of the exact input bytes Scope: local. Default: .
+.TP
+.B "\-\-version <string>"
+exact release tag Scope: local. Default: .
 .SS "depengine catalog audit flags"
 .TP
 .B "\-\-catalog <stringArray>"
@@ -798,6 +843,28 @@ only entries for this tool Scope: local. Default: .
 .TP
 .B "\-\-until <string>"
 end of the time window (same formats as \-\-since) Scope: local. Default: .
+.SS "depengine migrate\-preview flags"
+.TP
+.B "\-\-catalog <stringArray>"
+Recipe catalog root (repeatable; includes builtin recipes) Scope: local. Default: [].
+.TP
+.B "\-\-file <string>"
+Declaration file to preview Scope: local. Default: .
+.TP
+.B "\-h, \-\-help"
+help for migrate\-preview Scope: local. Default: false.
+.TP
+.B "\-\-isolated"
+Confirm no other layers contribute Scope: local. Default: false.
+.TP
+.B "\-\-kind <string>"
+Declaration kind: project, manifest, or recipe Scope: local. Default: project.
+.TP
+.B "\-\-no\-catalog"
+Confirm no catalog layer contributes Scope: local. Default: false.
+.TP
+.B "\-\-project <string>"
+Project to resolve with a manifest migration Scope: local. Default: .
 .SS "depengine remove flags"
 .TP
 .B "\-\-all"

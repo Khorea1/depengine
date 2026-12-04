@@ -42,14 +42,15 @@ const (
 
 // ToolResult is the outcome for ONE tool after execution.
 type ToolResult struct {
-	Tool       string
-	Status     StatusEnum
-	Method     string          // schema/display method that succeeded (or last one that failed)
-	Provider   string          // concrete runtime provider when it differs (e.g. apt/xbps for native)
-	MethodKind string          // technical kind (e.g. "http"), not display label
-	Error      string          // populated only if StatusFailed
-	Methods    []MethodAttempt // history of attempts (for --verbose)
-	Duration   string          // human-readable duration (e.g. "3.2s"), set by executor
+	Tool            string
+	Status          StatusEnum
+	Method          string          // schema/display method that succeeded (or last one that failed)
+	Provider        string          // concrete runtime provider when it differs (e.g. apt/xbps for native)
+	MethodKind      string          // technical kind (e.g. "http"), not display label
+	Error           string          // populated only if StatusFailed
+	Methods         []MethodAttempt // history of attempts (for --verbose)
+	Duration        string          // human-readable duration (e.g. "3.2s"), set by executor
+	fallbackStopped bool
 	// PreinstallDone reports that the candidate/transition that actually
 	// committed the install crossed its pre-install hook boundary in this run.
 	// It is tied to that transition only: a losing candidate's successful hook

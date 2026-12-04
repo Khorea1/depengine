@@ -355,6 +355,7 @@ func renderInstallReport(report *exec.ExecReport, p installPlan, cs *cliStyle) {
 	if p.dryRun && !p.json {
 		fmt.Fprintln(os.Stderr)
 		fmt.Fprintln(os.Stderr, cs.cyan("Dry run — read-only resolution/checks may run; mutation steps were not executed. Remove --dry-run to install."))
+		fmt.Fprintln(os.Stderr, "The preview does not guarantee execution; unresolved install attempts are checked only during a real install.")
 	}
 }
 

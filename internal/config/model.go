@@ -77,6 +77,8 @@ type Tool struct {
 
 	// enabledOptionalRequires is derived from the merged defaults, never merged itself.
 	enabledOptionalRequires []string
+	closedCandidates        []candidateIdentity
+	hasClosedCandidates     bool
 
 	// Recipe is the catalog recipe that supplied this tool: winning root,
 	// canonical file path and content digest. It is transient metadata: never
@@ -87,6 +89,11 @@ type Tool struct {
 	// presence records fields explicitly declared by this layer. It keeps
 	// layering semantics distinct from Go zero values (false, "", [] and {}).
 	presence fieldPresence
+}
+
+// HasClosedCandidateOrder reports whether explicit candidate ordering is active.
+func (t *Tool) HasClosedCandidateOrder() bool {
+	return t.hasClosedCandidates
 }
 
 // RecipeOrigin identifies the catalog recipe a tool was resolved from. Root is
@@ -177,6 +184,7 @@ func cloneTool(tool *Tool) *Tool {
 	out.Tags = append([]string(nil), tool.Tags...)
 	out.MethodPrefer = append([]string(nil), tool.MethodPrefer...)
 	out.MethodOnly = append([]string(nil), tool.MethodOnly...)
+	out.closedCandidates = append([]candidateIdentity(nil), tool.closedCandidates...)
 	out.Methods = cloneMethods(tool.Methods)
 	return &out
 }
@@ -366,9 +374,10 @@ type Distribution struct {
 
 // MethodCandidate is one way to install the parent Tool.
 type MethodCandidate struct {
-	Kind     string
-	Label    string
-	Inferred bool // synthesized by depengine rather than explicitly declared
+	Kind             string
+	Label            string
+	replaceCandidate bool
+	Inferred         bool // synthesized by depengine rather than explicitly declared
 	// DeclaredCandidate connects an effective versioned copy to its schema
 	// candidate, preserving ordinal diagnostics without changing the schema.
 	DeclaredCandidate *MethodCandidate `json:"-"`

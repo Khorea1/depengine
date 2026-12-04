@@ -238,3 +238,49 @@ func TestUpgradeBeforeHookMarkerSurvivesFailedWALBegin(t *testing.T) {
 		t.Fatalf("tracked version = %q, want 1.0.0", got)
 	}
 }
+
+func TestResolvedUpgradeRejectsExcludedDangerousCandidateBeforeMutation(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	schema, err := config.ParseProjectSchemaBytes("schema.toml", []byte(`schema_version=1
+[tools.demo]
+candidates=[{kind="npm", config={pkg="demo", version="2.0.0", pre_install={run=["dangerous"]}}}]
+candidate_order=[]
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := schema.Tools["demo"]
+	resolved := plan.New("demo", "npm", true)
+	resolved.Identity.Package = "demo"
+	resolved.Identity.Version = "2.0.0"
+	for _, allow := range []bool{false, true} {
+		runner := &run.FakeRunner{}
+		ex := New()
+		WithRunner(runner)(ex)
+		WithOutput(io.Discard)(ex)
+		if allow {
+			WithAllowArbitraryCode()(ex)
+		}
+		_, err := ex.ExecuteResolvedUpgradeCandidate(context.Background(), schema, "linux", tool, tool.Methods[0], &resolved, depstate.ToolState{})
+		if err == nil || !strings.Contains(err.Error(), "not selected") {
+			t.Fatalf("allow=%v: error=%v, want selection refusal", allow, err)
+		}
+		if len(runner.Calls) != 0 {
+			t.Fatalf("allow=%v: runner invoked: %+v", allow, runner.Calls)
+		}
+	}
+}
+
+func TestResolvedUpgradeChecksExactCandidateForArbitraryCode(t *testing.T) {
+	tool, resolved := upgradeToolAndPlan(t, false)
+	declared := tool.Methods[0]
+	method := *declared
+	method.DeclaredCandidate = declared
+	method.PreInstall = []config.Hook{{Run: []string{"dangerous"}}}
+	schema := &config.Schema{Tools: map[string]*config.Tool{tool.Name: tool}}
+	ex := New()
+	_, err := ex.ExecuteResolvedUpgradeCandidate(context.Background(), schema, "linux", tool, &method, resolved, depstate.ToolState{})
+	if err == nil || !strings.Contains(err.Error(), "--allow-arbitrary-code") {
+		t.Fatalf("error=%v, want arbitrary-code refusal", err)
+	}
+}

@@ -271,6 +271,130 @@ func TestWhyFieldsTextShowsAuditSections(t *testing.T) {
 	}
 }
 
+func TestWhyFieldsCandidateProvenanceAcrossLayers(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := t.TempDir()
+	catalogRoot := filepath.Join(dir, "catalog")
+	if err := os.Mkdir(catalogRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeCatalogRecipe(t, catalogRoot, "demo", `
+[packages.demo]
+candidates = [
+  { kind = "native", config = { pkg = "old-native", arch_map = { amd64 = "x86_64" }, when = { os = ["plan9"] } } },
+  { kind = "cargo", config = { pkg = "old-cargo", when = { os = ["plan9"] } } },
+  { kind = "cargo", label = "alternative", config = { pkg = "alternative", when = { os = ["plan9"] } } },
+]
+`)
+	schemaPath := filepath.Join(dir, "schema.toml")
+	manifestPath := filepath.Join(dir, "manifest.toml")
+	for path, content := range map[string]string{
+		schemaPath: `schema_version = 1
+[tools.demo]
+candidates = [{ kind = "native", config = { pkg = "new-native", when = { os = ["plan9"] } } }]
+`,
+		manifestPath: `schema_version = 1
+[packages.demo.native]
+pkg = "manifest-native"
+[packages.demo.cargo]
+pkg = "manifest-cargo"
+`,
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	catalog := config.NewCatalog([]string{catalogRoot})
+	noManifest, whyJSON, whyFields := false, false, true
+	out := captureStdout(t, func() {
+		if err := runWhy(context.Background(), "demo", &schemaPath, &manifestPath, &noManifest, &whyJSON, &whyFields, catalog); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, want := range []string{
+		`kind="native" label="": layers=schema replaced=catalog,manifest`,
+		`kind="cargo" label="": layers=catalog,manifest`,
+		`kind="cargo" label="alternative": layers=catalog`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in output:\n%s", want, out)
+		}
+	}
+	native := strings.SplitN(strings.SplitN(out, `kind="native" label=""`, 2)[1], `kind="cargo"`, 2)[0]
+	cargo := strings.SplitN(strings.SplitN(out, `kind="cargo" label=""`, 2)[1], `kind="cargo" label="alternative"`, 2)[0]
+	for _, want := range []string{"config.pkg: origin=schema", "when: origin=schema"} {
+		if !strings.Contains(native, want) {
+			t.Errorf("native missing %q: %s", want, native)
+		}
+	}
+	if strings.Contains(native, "arch_map:") {
+		t.Errorf("replacement retained omitted field provenance: %s", native)
+	}
+	for _, want := range []string{"config.pkg: origin=manifest", "when: origin=catalog"} {
+		if !strings.Contains(cargo, want) {
+			t.Errorf("cargo missing %q: %s", want, cargo)
+		}
+	}
+	whyJSON = true
+	out = captureStdout(t, func() {
+		if err := runWhy(context.Background(), "demo", &schemaPath, &manifestPath, &noManifest, &whyJSON, &whyFields, catalog); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if strings.Contains(out, "candidateProvenance") || strings.Contains(out, "candidate_provenance") {
+		t.Fatalf("human-only provenance changed JSON: %s", out)
+	}
+}
+
+func TestWhyCandidateProvenanceDoesNotExposeConfiguration(t *testing.T) {
+	method := &config.MethodCandidate{Kind: "cargo", Config: map[string]any{"token": "private-credential"}}
+	tool := &config.Tool{Methods: []*config.MethodCandidate{method}}
+	provenance := []config.FieldSource{{
+		Field: "Methods", Source: config.LayerCatalog, Merged: tool.Methods,
+		Values: map[string]any{config.LayerCatalog: tool.Methods},
+	}}
+	report := buildWhyReport("demo", tool, provenance, nil)
+	var out strings.Builder
+	renderWhyAudit(&out, report)
+	if !strings.Contains(out.String(), `kind="cargo" label="": layers=catalog`) {
+		t.Fatalf("missing candidate provenance: %s", out.String())
+	}
+	if strings.Contains(out.String(), "private-credential") {
+		t.Fatalf("configuration leaked: %s", out.String())
+	}
+}
+
+func TestWhyCandidateMapFieldProvenanceDoesNotExposeKeys(t *testing.T) {
+	catalog := &config.MethodCandidate{Kind: "native", Config: map[string]any{
+		"pkg_overrides": map[string]any{"private-key": "old", "other": "kept"},
+	}}
+	manifest := &config.MethodCandidate{Kind: "native", Config: map[string]any{
+		"pkg_overrides": map[string]any{"private-key": "new"},
+	}}
+	effective := &config.MethodCandidate{Kind: "native", Config: map[string]any{
+		"pkg_overrides": map[string]any{"private-key": "new", "other": "kept"},
+	}}
+	tool := &config.Tool{Methods: []*config.MethodCandidate{effective}}
+	provenance := []config.FieldSource{{Field: "Methods", Values: map[string]any{
+		config.LayerCatalog:  []*config.MethodCandidate{catalog},
+		config.LayerManifest: []*config.MethodCandidate{manifest},
+	}}}
+	var out strings.Builder
+	renderWhyAudit(&out, buildWhyReport("demo", tool, provenance, nil))
+	if !strings.Contains(out.String(), "config.pkg_overrides: origin=catalog,manifest") {
+		t.Fatalf("missing merged map origins: %s", out.String())
+	}
+	if strings.Contains(out.String(), "private-key") || strings.Contains(out.String(), "kept") {
+		t.Fatalf("map content leaked: %s", out.String())
+	}
+	manifest.Config["pkg_overrides"] = map[string]any{"private-key": "new", "other": "new"}
+	out.Reset()
+	renderWhyAudit(&out, buildWhyReport("demo", tool, provenance, nil))
+	if !strings.Contains(out.String(), "config.pkg_overrides: origin=manifest") {
+		t.Fatalf("overwritten map keys retained catalog origin: %s", out.String())
+	}
+}
+
 // TestRedactedPlanIntentKeepsSecretsOutOfJSON guards the audit contract against
 // credential leaks through candidate identity fields.
 func TestRedactedPlanIntentKeepsSecretsOutOfJSON(t *testing.T) {

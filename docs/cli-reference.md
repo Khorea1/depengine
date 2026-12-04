@@ -14,6 +14,24 @@ Distro-agnostic dependency installer
 | `-h, --help` | local | `false` | help for depengine |
 | `-v, --version` | local | `false` | Show version |
 
+## `depengine add <tool> [tool...] [flags]`
+
+Declare tool identities without choosing an installation method or installing them. Recipes and manifests can supply methods; otherwise the declaration will not install anything. Existing declarations are kept. Review the result with why before installing.
+
+Examples:
+
+```sh
+  depengine add bat ripgrep
+  depengine add bat --dry-run
+  depengine add bat --schema project/schema.toml
+```
+
+| Flag | Scope | Default | Description |
+|---|---|---|---|
+| `--dry-run` | local | `false` | print the resulting schema without writing it |
+| `-h, --help` | local | `false` | help for add |
+| `--schema <string>` | local | `schema.toml` | existing project schema to update |
+
 ## `depengine audit [flags]`
 
 Reconciles the effective schema, the lockfile, tracked state and observed host identity. Every divergence carries a remediation, and one exit code aggregates the result (0 without errors, 1 with errors, 2 invalid schema, 3 runtime failure).
@@ -81,6 +99,19 @@ Explore catalog recipes
 | Flag | Scope | Default | Description |
 |---|---|---|---|
 | `-h, --help` | local | `false` | help for catalog |
+
+## `depengine catalog aqua-preview <name> [flags]`
+
+Read one local Aqua YAML entry, check its supplied SHA-256, and print a linux/amd64 recipe for review. The revision and artifact hash are operator assertions, not authenticated provenance. Unsupported metadata is rejected. No installation or catalog write occurs.
+
+| Flag | Scope | Default | Description |
+|---|---|---|---|
+| `--artifact-sha256 <string>` | local | `` | operator-supplied SHA-256 of the linux/amd64 artifact |
+| `-h, --help` | local | `false` | help for aqua-preview |
+| `--input <string>` | local | `` | local Aqua registry YAML |
+| `--revision <string>` | local | `` | operator-asserted 40-hex registry commit (not authenticated) |
+| `--source-sha256 <string>` | local | `` | expected SHA-256 of the exact input bytes |
+| `--version <string>` | local | `` | exact release tag |
 
 ## `depengine catalog audit [flags]`
 
@@ -466,6 +497,20 @@ Examples:
 | `--tool <string>` | local | `` | only entries for this tool |
 | `--until <string>` | local | `` | end of the time window (same formats as --since) |
 
+## `depengine migrate-preview [flags]`
+
+Print reviewable TOML for supported project, manifest or catalog-recipe declarations. Use --isolated only when no other layers contribute. For a manifest with a project, use --project and either --no-catalog or explicit --catalog roots; migrations that change effective behavior or provenance are rejected. Lock and state are never rewritten.
+
+| Flag | Scope | Default | Description |
+|---|---|---|---|
+| `--catalog <stringArray>` | local | `[]` | Recipe catalog root (repeatable; includes builtin recipes) |
+| `--file <string>` | local | `` | Declaration file to preview |
+| `-h, --help` | local | `false` | help for migrate-preview |
+| `--isolated` | local | `false` | Confirm no other layers contribute |
+| `--kind <string>` | local | `project` | Declaration kind: project, manifest, or recipe |
+| `--no-catalog` | local | `false` | Confirm no catalog layer contributes |
+| `--project <string>` | local | `` | Project to resolve with a manifest migration |
+
 ## `depengine remove [tool...] [flags]`
 
 Observes the tracked target before removal. Proven-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually.  When another tracked tool declares the same method kind and package, removal is refused so a possibly shared package is preserved. With --all, refused tools do not abort the run: unrelated tools are still removed, the refused records stay intact, and the command exits non-zero.  With --schema, --all only releases records that schema created; records from other projects and legacy records without a recorded owner are preserved and reported. An explicit single-tool removal under a schema refuses a record owned by a different schema unless that schema declares the tool, and legacy records without an owner keep their previous behavior.  Refuses all removals while an install attempt or preparation or replacement journal is unresolved in this state root. --force does not bypass the guard; --dry-run remains available.
@@ -477,7 +522,7 @@ Examples:
 ```sh
   depengine remove bat                  # remove one tool
   depengine remove bat lsd --dry-run    # preview the removal
-  depengine remove --all --force        # remove everything without prompting
+  depengine remove --all --dry-run       # inspect tracked targets and removal checks
 ```
 
 | Flag | Scope | Default | Description |

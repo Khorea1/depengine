@@ -83,3 +83,53 @@ func TestResolvedUpgradeSnapshotsExpectedStateBeforePrerequisiteWork(t *testing.
 		t.Fatalf("removed tools = %v, want only %q", adapter.removed, name)
 	}
 }
+
+func TestResolvedUpgradeEnforcesClosedCandidateOrder(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	schema, err := config.ParseProjectSchemaBytes("schema.toml", []byte(`schema_version=1
+[tools.demo]
+version="2.0.0"
+candidates=[
+  {kind="npm", label="allowed", config={pkg="demo"}},
+  {kind="cargo", label="excluded", config={pkg="demo", pre_install={run=["dangerous"]}}},
+]
+candidate_order=[{kind="npm", label="allowed"}]
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := schema.Tools["demo"]
+	previous := seedTrackedUpgrade(t, "1.0.0")
+	adapter := &replacementRecoveryAdapter{
+		executorAdapterV2Double: executorAdapterV2Double{testMockAdapter: testMockAdapter{kindValue: "npm"}},
+		installed:               map[string]string{"demo": "1.0.0"},
+	}
+	runner := &run.FakeRunner{}
+	ex := New()
+	WithRunner(runner)(ex)
+	WithAdapters(adapter)(ex)
+	WithSchemaInfo("schema.toml", time.Time{})(ex)
+	desired := plan.New("demo", "npm", true)
+	desired.Identity.Package = "demo"
+	desired.Identity.Version = "2.0.0"
+
+	excludedPlan := plan.New("demo", "cargo", true)
+	excludedPlan.Identity.Package = "demo"
+	excludedPlan.Identity.Version = "2.0.0"
+	excluded := config.ProjectToolVersion(tool, tool.Methods[1])
+	if _, err := ex.ExecuteResolvedUpgradeCandidate(context.Background(), schema, "", tool, excluded, &excludedPlan, previous); err == nil || !strings.Contains(err.Error(), "not selected") {
+		t.Fatalf("excluded candidate error = %v, want selection refusal", err)
+	}
+	if len(runner.Calls) != 0 || len(adapter.removed) != 0 || len(adapter.order) != 0 {
+		t.Fatal("excluded candidate performed work before refusal")
+	}
+
+	allowed := config.ProjectToolVersion(tool, tool.Methods[0])
+	result, err := ex.ExecuteResolvedUpgradeCandidate(context.Background(), schema, "", tool, allowed, &desired, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusInstalled {
+		t.Fatalf("allowed candidate status = %v, want installed: %+v", result.Status, result)
+	}
+}

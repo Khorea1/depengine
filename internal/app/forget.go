@@ -52,6 +52,7 @@ func runForgetContext(ctx context.Context, toolName string, jsonOut bool) error 
 	defer func() { _ = ls.Close() }()
 	st := ls.State()
 	_, pendingInstall := st.InstallAttempts[toolName]
+	_, tracked := st.Tools[toolName]
 	// Recovery processes ordinary attempts before either WAL. Do not deadlock
 	// that ordering, but preserve all tracking and resource claims until the
 	// WAL has been reconciled.
@@ -102,9 +103,13 @@ func runForgetContext(ctx context.Context, toolName string, jsonOut bool) error 
 	}
 
 	if attemptOnly {
-		log.Default.Warn("install attempt acknowledged; tracking and ownership preserved for pending transaction recovery; run forget again after recovery if needed", "tool", toolName)
+		log.Default.Warn("install attempt acknowledged; tracking and ownership preserved for pending transaction recovery; software was not removed; run forget again after recovery if needed", "tool", toolName)
+	} else if pendingInstall && tracked {
+		log.Default.Info("install attempt acknowledged; tracking forgotten; software was not removed", "tool", toolName)
+	} else if pendingInstall {
+		log.Default.Info("install attempt acknowledged; software was not removed", "tool", toolName)
 	} else {
-		log.Default.Info("forgotten", "tool", toolName)
+		log.Default.Info("tracking and applicable claims forgotten; software was not removed", "tool", toolName)
 	}
 	if jsonOut {
 		payload := map[string]any{"tool": toolName}

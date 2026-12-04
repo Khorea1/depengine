@@ -130,6 +130,11 @@ func ParseManifest(path string, m map[string]string) (*Schema, error) {
 	return parseDocument(path, m, "packages", "schema_version", false)
 }
 
+// ParseManifestBytes parses an already-read personal manifest.
+func ParseManifestBytes(path string, raw []byte, m map[string]string) (*Schema, error) {
+	return parseDocumentBytes(path, raw, m, "packages", "schema_version", false)
+}
+
 // ParseRecipeBytes loads and normalizes a single-recipe catalog file from
 // already-read bytes, used by catalog lookup so the file is read once for both
 // parsing and content identity. A recipe uses the manifest grammar (one entry
@@ -601,7 +606,15 @@ func normalizeTools(path string, rawTools map[string]any, defaults Defaults) (ma
 			tool.MethodOnly = anySliceToStrings(mo)
 		}
 
-		tool.Methods = OrderMethods(buildMethods(name, valMap), defaults.MethodOrder)
+		if raw, ok := valMap["candidates"]; ok {
+			tool.Methods = parseExplicitCandidates(raw)
+		} else {
+			tool.Methods = OrderMethods(buildMethods(name, valMap), defaults.MethodOrder)
+		}
+		if raw, ok := valMap["candidate_order"]; ok {
+			tool.closedCandidates = parseClosedCandidates(raw)
+			tool.hasClosedCandidates = true
+		}
 		tools[name] = tool
 	}
 	return tools, nil
@@ -777,7 +790,7 @@ func buildMethods(name string, valMap map[string]any) []*MethodCandidate {
 	var nativeBlockConfig map[string]any
 	hasShorthandNonNative := false
 
-	for _, k := range sortedKeys(valMap, "description", "version", "requires", "optional_requires", "requires_when", "dependency_only", "pre_install", "post_install", "tags", "method_prefer", "method_only", "when", "kind") {
+	for _, k := range sortedKeys(valMap, "description", "version", "requires", "optional_requires", "requires_when", "dependency_only", "pre_install", "post_install", "tags", "method_prefer", "method_only", "candidate_order", "when", "kind") {
 		if k == "native" {
 			if m, ok := valMap[k].(map[string]any); ok {
 				nativeBlockConfig = m
@@ -1193,6 +1206,23 @@ func Validate(s *Schema, knownKinds []string) ([]string, error) {
 	sort.Strings(names)
 	for _, toolName := range names {
 		tool := s.Tools[toolName]
+		if tool.hasClosedCandidates {
+			if len(tool.MethodOnly) != 0 || len(tool.MethodPrefer) != 0 {
+				hardErrors = append(hardErrors, fmt.Sprintf("tool %q: candidate_order conflicts with method_only or method_prefer", toolName))
+			}
+			for _, identity := range tool.closedCandidates {
+				found := false
+				for _, candidate := range tool.Methods {
+					if candidate.Kind == identity.kind && candidate.Label == identity.label {
+						found = true
+						break
+					}
+				}
+				if !found {
+					hardErrors = append(hardErrors, fmt.Sprintf("tool %q: candidate_order references an absent candidate", toolName))
+				}
+			}
+		}
 		if tool.Version != "" {
 			capable := false
 			// Eligibility must respect method_only, not count a candidate

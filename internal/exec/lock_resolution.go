@@ -99,6 +99,9 @@ func (ex *Executor) staticCandidateSelection(tool *config.Tool, method *config.M
 // LockToolApplies reports whether selected candidates require lock coverage.
 // It performs no adapter or source probes.
 func (ex *Executor) LockToolApplies(tool *config.Tool, clan string) (bool, error) {
+	if err := tool.CandidateOrderError(); err != nil {
+		return false, err
+	}
 	methods := ex.SelectedMethods(tool, clan)
 	if len(methods) == 0 {
 		return false, fmt.Errorf("resolve lock candidate for %q: no applicable method candidate", tool.Name)
@@ -168,6 +171,9 @@ func lockUnavailableReason(displayKind string, method *config.MethodCandidate, c
 func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool, clan string) (ResolvedCandidate, error) {
 	if tool == nil {
 		return ResolvedCandidate{}, fmt.Errorf("resolve lock candidate: nil tool")
+	}
+	if err := tool.CandidateOrderError(); err != nil {
+		return ResolvedCandidate{}, err
 	}
 	ctx = omitToolSecretEnvironment(ctx, tool)
 	manager := source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime)

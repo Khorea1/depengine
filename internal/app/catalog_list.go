@@ -64,7 +64,7 @@ func newCatalogCmd() *cobra.Command {
 	addCatalogFlags(list, &roots, &noCatalog)
 	list.Flags().BoolVar(&jsonOutput, "json", false, "shorthand for --format=json")
 	list.Flags().StringVar(&format, "format", "text", "output format: text or json")
-	cmd.AddCommand(list, newCatalogAuditCmd(), newCatalogNewCmd(), newCatalogCheckUpdatesCmd())
+	cmd.AddCommand(list, newCatalogAuditCmd(), newCatalogNewCmd(), newCatalogCheckUpdatesCmd(), newCatalogAquaPreviewCmd())
 	return cmd
 }
 

@@ -57,6 +57,8 @@ func validateOrderSelectorsBeforeExpansion(raw map[string]any, section string) e
 			for _, field := range []string{"method_prefer", "method_only"} {
 				validateNoPlaceholderSelectors(tool[field], section+"."+name+"."+field, &errs)
 			}
+			validateCandidateIdentityLiterals(tool["candidates"], section+"."+name+".candidates", &errs)
+			validateCandidateIdentityLiterals(tool["candidate_order"], section+"."+name+".candidate_order", &errs)
 		}
 	}
 	if len(errs) > 0 {
@@ -211,10 +213,30 @@ func validateTool(tool map[string]any, path string, errs *[]string) {
 			requires[dep] = true
 		}
 	}
+	if _, explicit := tool["candidates"]; explicit {
+		for _, key := range sortedMapKeys(tool) {
+			switch key {
+			case "candidates", "candidate_order", "description", "version", "requires", "optional_requires", "requires_when", "dependency_only", "pre_install", "post_install", "tags":
+			default:
+				*errs = append(*errs, path+"."+key+": cannot be combined with candidates")
+			}
+		}
+	}
+	if _, explicit := tool["candidate_order"]; explicit {
+		for _, key := range []string{"method_prefer", "method_only"} {
+			if _, present := tool[key]; present {
+				*errs = append(*errs, path+"."+key+": cannot be combined with candidate_order")
+			}
+		}
+	}
 
 	for _, key := range sortedMapKeys(tool) {
 		fieldPath := path + "." + key
 		switch key {
+		case "candidates":
+			validateExplicitCandidates(tool[key], fieldPath, errs, true)
+		case "candidate_order":
+			validateExplicitCandidates(tool[key], fieldPath, errs, false)
 		case "requires", "optional_requires":
 		case "dependency_only":
 			if _, ok := tool[key].(bool); !ok {

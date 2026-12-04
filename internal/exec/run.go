@@ -816,7 +816,8 @@ func (ex *Executor) runBatchPhase(rc *runContext, survivorLevel []string) ([]str
 					ex.recordToolResult(rc.ctx, rc, &ToolResult{
 						Tool: c.toolName, Status: StatusFailed, Method: displayMethodKind(c.method),
 						MethodKind: c.method.Kind, Error: reason, PlanIntent: c.resolvedPlan,
-						Methods: []MethodAttempt{{Kind: c.method.Kind, Status: "failed", Error: reason, PlanIntent: c.resolvedPlan}},
+						fallbackStopped: true,
+						Methods:         []MethodAttempt{{Kind: c.method.Kind, Status: "failed", Error: reason, PlanIntent: c.resolvedPlan}},
 					})
 				}
 			case batchNotStarted:

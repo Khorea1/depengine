@@ -207,6 +207,9 @@ func (r *ExecReport) Detail() string {
 			b.WriteString(errLine)
 			b.WriteByte('\n')
 		}
+		if tr.fallbackStopped {
+			b.WriteString("    ↳ fallback stopped; effects may remain, inspect before retrying\n")
+		}
 		for _, detail := range planDetailLines(tr) {
 			detailLine := "    ↳ " + detail
 			if color {

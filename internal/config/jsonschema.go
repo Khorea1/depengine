@@ -141,7 +141,15 @@ func toolJSONSchema() map[string]any {
 		"tags":              map[string]any{"type": "array", "description": "Labels selected by `depengine install --tag`.", "items": map[string]any{"type": "string"}},
 		"method_prefer":     map[string]any{"type": "array", "description": "Per-tool method priority prefix; methods not listed stay available.", "items": map[string]any{"type": "string"}},
 		"method_only":       map[string]any{"type": "array", "description": "Exclusive method list: only these methods are considered, in this order.", "items": map[string]any{"type": "string"}},
+		"candidates":        map[string]any{"type": "array", "description": "Complete candidates; a higher layer replaces an identity rather than merging its fields.", "items": explicitCandidateJSONSchema(true)},
+		"candidate_order":   map[string]any{"type": "array", "description": "Closed ordered candidate identities; an empty list selects no candidates.", "items": explicitCandidateJSONSchema(false), "uniqueItems": true},
 		"dependency_only":   map[string]any{"type": "boolean", "default": false, "description": "Declare a virtual tool that groups dependencies and has no install method."},
+	}
+	explicitProperties := make(map[string]any, len(properties))
+	for name := range properties {
+		if name != "method_only" && name != "method_prefer" {
+			explicitProperties[name] = map[string]any{}
+		}
 	}
 	for _, kind := range methodkind.KnownKinds() {
 		contract, ok := methodkind.Lookup(kind)
@@ -153,10 +161,33 @@ func toolJSONSchema() map[string]any {
 		properties[bucket] = map[string]any{"$ref": "#/definitions/bucketMethod"}
 	}
 	return map[string]any{
-		"type":                 "object",
-		"properties":           properties,
+		"type":       "object",
+		"properties": properties,
+		"allOf": []any{
+			map[string]any{"if": map[string]any{"required": []string{"candidates"}}, "then": map[string]any{"properties": explicitProperties, "additionalProperties": false}},
+			map[string]any{"not": map[string]any{"required": []string{"candidate_order", "method_only"}}},
+			map[string]any{"not": map[string]any{"required": []string{"candidate_order", "method_prefer"}}},
+		},
 		"additionalProperties": map[string]any{"$ref": "#/definitions/methodVariant"},
 	}
+}
+
+func explicitCandidateJSONSchema(configured bool) map[string]any {
+	options := make([]any, 0)
+	for _, kind := range methodkind.KnownKinds() {
+		contract, _ := methodkind.Lookup(kind)
+		properties := map[string]any{
+			"kind":  map[string]any{"const": kind},
+			"label": map[string]any{"type": "string", "minLength": 1, "pattern": `^[^\s{}\u0000](?:[^{}\u0000]*[^\s{}\u0000])?$`},
+		}
+		required := []string{"kind"}
+		if configured {
+			properties["config"] = methodObjectJSONSchema(contract, "")
+			required = append(required, "config")
+		}
+		options = append(options, map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false})
+	}
+	return map[string]any{"oneOf": options}
 }
 
 func methodValueJSONSchema(contract *methodkind.Contract, includeVariants bool) map[string]any {
