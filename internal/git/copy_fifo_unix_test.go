@@ -32,12 +32,20 @@ func TestCopyRegularRootFileRejectsFIFOReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer source.Close()
+	defer func() {
+		if err := source.Close(); err != nil {
+			t.Errorf("close source: %v", err)
+		}
+	}()
 	destination, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer destination.Close()
+	defer func() {
+		if err := destination.Close(); err != nil {
+			t.Errorf("close destination: %v", err)
+		}
+	}()
 
 	done := make(chan error, 1)
 	go func() { done <- copyRegularRootFile(source, destination, "tool", "tool", expected) }()
@@ -51,9 +59,9 @@ func TestCopyRegularRootFileRejectsFIFOReplacement(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unblock FIFO: %v", err)
 		}
-		<-done
+		err = <-done
 		_ = unix.Close(fd)
-		t.Fatal("copy blocked opening a substituted FIFO")
+		t.Fatalf("copy blocked opening a substituted FIFO: %v", err)
 	}
 	if _, err := destination.Lstat("tool"); !os.IsNotExist(err) {
 		t.Fatalf("destination created after FIFO replacement: %v", err)
