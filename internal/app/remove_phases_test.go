@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -345,20 +346,21 @@ func TestValidateRemoveFlagsOK(t *testing.T) {
 }
 
 func TestRemoveAllPreviewShowsScopedTargetsWithoutClaimingRemoval(t *testing.T) {
+	schema := filepath.Join(t.TempDir(), "schema.toml")
 	st := &state.State{Tools: map[string]state.ToolState{
-		"z":      {Method: "cargo", OwnerSchemaPath: "/project/schema.toml"},
-		"a":      {Method: "native", OwnerSchemaPath: "/project/schema.toml", ObservedOnly: true},
+		"z":      {Method: "cargo", OwnerSchemaPath: schema},
+		"a":      {Method: "native", OwnerSchemaPath: schema, ObservedOnly: true},
 		"legacy": {Method: "native"},
 	}}
 	all, only := true, ""
-	targets := collectRemovalTargets(st, &all, &only, nil, "/project/schema.toml")
+	targets := collectRemovalTargets(st, &all, &only, nil, schema)
 	var out bytes.Buffer
 	if err := renderRemoveAllTargets(&out, st, targets, true); err != nil {
 		t.Fatal(err)
 	}
 	text := out.String()
-	if !strings.Contains(text, `"a": method="native", provenance=externally observed, schema="/project/schema.toml"; consequence=refused: externally observed; tracking remains`) ||
-		!strings.Contains(text, `"z": method="cargo", provenance=recorded installation; ownership not yet verified, schema="/project/schema.toml"; consequence=unknown until identity and presence are verified`) ||
+	if !strings.Contains(text, fmt.Sprintf(`"a": method="native", provenance=externally observed, schema=%q; consequence=refused: externally observed; tracking remains`, schema)) ||
+		!strings.Contains(text, fmt.Sprintf(`"z": method="cargo", provenance=recorded installation; ownership not yet verified, schema=%q; consequence=unknown until identity and presence are verified`, schema)) ||
 		strings.Contains(text, `"legacy"`) || strings.Index(text, `"a"`) > strings.Index(text, `"z"`) ||
 		!strings.Contains(text, "checks can refuse") || !strings.Contains(text, "state snapshot") {
 		t.Fatalf("unexpected preview: %s", text)
