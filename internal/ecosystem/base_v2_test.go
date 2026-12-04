@@ -713,3 +713,38 @@ func TestBaseAdapterSpecializedInventoryObservations(t *testing.T) {
 		})
 	}
 }
+
+func TestFlatpakObserveApplicationRefs(t *testing.T) {
+	const inventory = "org.example.Demo\tlocal-user\tuser\taarch64\tstable\norg.example.Demo\tlocal-user\tuser\tx86_64\tbeta\norg.example.Demo\tlocal-user\tuser\tx86_64\tstable\n"
+	for _, tc := range []struct {
+		name, pkg, branch, arch, revision string
+		presence                          plan.PresenceState
+	}{
+		{"full ref", "app/org.example.Demo/x86_64/beta", "", "x86_64", "beta", plan.PresencePresent},
+		{"ref without kind", "org.example.Demo/aarch64/stable", "", "aarch64", "stable", plan.PresencePresent},
+		{"branch shorthand", "org.example.Demo//beta", "", "x86_64", "beta", plan.PresencePresent},
+		{"missing ref", "app/org.example.Demo/x86_64/missing", "", "", "", plan.PresenceAbsent},
+		{"conflicting branch", "app/org.example.Demo/x86_64/beta", "stable", "", "", plan.PresenceBroken},
+		{"ambiguous ref", "org.example.Demo//stable", "", "", "", plan.PresenceBroken},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			method := &config.MethodCandidate{Kind: "flatpak", Config: map[string]any{"pkg": tc.pkg, "branch": tc.branch, "scope": "user"}}
+			runner := &run.FakeRunner{Stdout: inventory}
+			got, err := NewBaseAdapter(Configs["flatpak"]).Observe(context.Background(), runner, &config.Tool{Name: "demo"}, method)
+			if err != nil || got.Presence != tc.presence || got.Identity.Architecture != tc.arch || got.Identity.Revision != tc.revision {
+				t.Fatalf("Observe() = %#v, %v; want %s, arch %q, branch %q", got, err, tc.presence, tc.arch, tc.revision)
+			}
+		})
+	}
+}
+
+func TestFlatpakCanceledInventoryIsUnknown(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	runner := &run.FakeRunner{Err: context.Canceled}
+	method := &config.MethodCandidate{Kind: "flatpak", Config: map[string]any{"pkg": "org.example.Demo"}}
+	got, err := NewBaseAdapter(Configs["flatpak"]).Observe(ctx, runner, &config.Tool{Name: "demo"}, method)
+	if err != nil || got.Presence != plan.PresenceUnknown {
+		t.Fatalf("Observe() = %#v, %v; want unknown after cancellation", got, err)
+	}
+}

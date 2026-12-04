@@ -839,6 +839,25 @@ func TestFlatpakRemoteBranchAndScope(t *testing.T) {
 	})
 }
 
+func TestFlatpakInstallPreservesRefBranch(t *testing.T) {
+	for _, tc := range []struct{ ref, want string }{
+		{"app/org.example.Demo/x86_64/stable", "app/org.example.Demo/x86_64/stable"},
+		{"org.example.Demo/x86_64/", "org.example.Demo/x86_64/stable"},
+		{"org.example.Demo//", "org.example.Demo//stable"},
+	} {
+		t.Run(tc.ref, func(t *testing.T) {
+			runner := &run.FakeRunner{}
+			method := &config.MethodCandidate{Config: map[string]any{"pkg": tc.ref, "branch": "stable"}}
+			if err := NewBaseAdapter(Configs["flatpak"]).Install(context.Background(), runner, &config.Tool{Name: "demo"}, method); err != nil {
+				t.Fatal(err)
+			}
+			if got := runner.Calls[len(runner.Calls)-1].Args; got[len(got)-1] != tc.want {
+				t.Fatalf("install args = %v; want ref %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSnapStructuredChannelAndTrackingCheck(t *testing.T) {
 	adapter := NewBaseAdapter(Configs["snap"])
 	tool := &config.Tool{Name: "demo"}

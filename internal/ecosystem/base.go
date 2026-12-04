@@ -330,6 +330,18 @@ func (a *BaseAdapter) observeSpecializedInventory(ctx context.Context, rn run.Ru
 		}
 		return plan.Observation{Presence: plan.PresenceAbsent, Identity: plan.ObservedIdentity{Package: pkg}, KnownFields: []plan.IdentityField{plan.FieldPackage}}, true
 	case "flatpak":
+		ref := strings.TrimPrefix(pkg, "app/")
+		parts := strings.Split(ref, "/")
+		if len(parts) != 1 && len(parts) != 3 || parts[0] == "" {
+			return plan.Observation{Presence: plan.PresenceBroken, Detail: "flatpak: invalid application ref"}, true
+		}
+		refArch, refBranch := "", ""
+		if len(parts) == 3 {
+			refArch, refBranch = parts[1], parts[2]
+		}
+		if branch, _ := mc.Config["branch"].(string); branch != "" && refBranch != "" && branch != refBranch {
+			return plan.Observation{Presence: plan.PresenceBroken, Detail: "flatpak: conflicting application branches"}, true
+		}
 		args := []string{"list"}
 		if scope := flatpakScopeArg(mc); scope != "" {
 			args = append(args, scope)
@@ -367,7 +379,8 @@ func (a *BaseAdapter) observeSpecializedInventory(ctx context.Context, rn run.Ru
 			default:
 				return plan.Observation{Presence: plan.PresenceBroken, Detail: "flatpak: unknown installation in application inventory"}, true
 			}
-			if fields[0] != pkg || (requestedScope != "" && requestedScope != rowScope) {
+			if fields[0] != parts[0] || (requestedScope != "" && requestedScope != rowScope) ||
+				(refArch != "" && refArch != fields[3]) || (refBranch != "" && refBranch != fields[4]) {
 				continue
 			}
 			matches++
@@ -814,8 +827,13 @@ func (a *BaseAdapter) checkSnap(ctx context.Context, rn run.Runner, tool *config
 
 func flatpakRef(tool *config.Tool, mc *config.MethodCandidate) string {
 	ref := resolvedPkg(tool, mc)
-	if branch, _ := mc.Config["branch"].(string); branch != "" && !strings.Contains(ref, "//") {
-		ref += "//" + branch
+	if branch, _ := mc.Config["branch"].(string); branch != "" {
+		switch {
+		case strings.HasSuffix(ref, "/"):
+			ref += branch
+		case !strings.Contains(strings.TrimPrefix(ref, "app/"), "/"):
+			ref += "//" + branch
+		}
 	}
 	return ref
 }

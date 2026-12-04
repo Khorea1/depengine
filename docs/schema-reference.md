@@ -848,6 +848,13 @@ every path and `Remove` deletes only those exact targets.
 
 `flatpak` no longer assumes Flathub. `remote` selects and verifies the origin, `branch` is appended to the application ref (`APP//BRANCH`), and `scope = "user" | "system"` is applied consistently to check/install/remove. If `remote` is omitted, depengine leaves remote resolution to Flatpak rather than silently forcing `flathub`.
 
+Flatpak application refs may include architecture and branch, for example
+`app/org.example.App/x86_64/stable` or `org.example.App//stable`. If both a ref
+and `branch` specify a branch, they must agree. When scope or ref components are
+omitted, Flatpak may find multiple installations or refs; depengine refuses
+ambiguous observations rather than choosing one. Named system installations
+are not selectable by this method.
+
 `snap` keeps `channel = "edge"`-style shorthand for risk-only selection
 (`latest/edge`). For full channel identity, use `track`, optional `risk`
 (default `stable`), and optional `branch`; depengine composes
