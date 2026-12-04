@@ -43,7 +43,7 @@ func TestPacstallAdapterV2ResolveAndObserve(t *testing.T) {
 }
 
 func TestPacstallAdapterV2ObserveReportsAbsent(t *testing.T) {
-	runner := &run.FakeRunner{ExitCode: 1}
+	runner := &run.FakeRunner{ExitCode: 1, Stderr: "[!] ERROR: Package is not installed\n"}
 	observation, err := NewPacstallAdapter().Observe(context.Background(), runner, &config.Tool{Name: "foo"}, &config.MethodCandidate{Kind: "pacstall", Config: map[string]any{"pkg": "foo"}})
 	if err != nil {
 		t.Fatalf("Observe() error = %v", err)

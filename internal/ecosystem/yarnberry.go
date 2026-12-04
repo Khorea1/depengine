@@ -3,7 +3,6 @@ package ecosystem
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -65,18 +64,6 @@ func parseMajorVersion(version string) (int, bool) {
 	return major, true
 }
 
-func (a *YarnBerryAdapter) Check(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) bool {
-	pkg := exec.SubstitutePkg([]string{"{pkg}"}, tool, mc)
-	if len(pkg) == 0 {
-		return false
-	}
-	// Use yarn node to check local resolution: exits 0 if package is installed,
-	// 1 if not. This avoids hitting the npm registry (unlike `yarn info`).
-	res := rn.Run(ctx, "yarn", "node", "-e",
-		"try{process.exit(require.resolve(process.argv[1])?0:1)}catch(e){process.exit(1)}", registryInventoryName(pkg[0]))
-	return res.Err == nil && res.ExitCode == 0
-}
-
 // ResolvePlan projects the package selected by the candidate into the plan
 // identity. Berry packages are project-local and cannot be removed by the
 // adapter without changing the project's package.json.
@@ -98,21 +85,26 @@ func (a *YarnBerryAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool *co
 	return &resolved, nil
 }
 
-// Observe uses the existing local-resolution check; it never queries the
-// registry and therefore remains project-local like installation.
 func (a *YarnBerryAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) (plan.Observation, error) {
 	pkg := exec.SubstitutePkg([]string{"{pkg}"}, tool, mc)
 	if len(pkg) == 0 || pkg[0] == "" {
-		return plan.Observation{Presence: plan.PresenceUnknown, Detail: "yarn-berry: no package name"}, nil
+		return plan.Observation{Presence: plan.PresenceUnknown}, errors.New("yarn-berry: no package name")
 	}
-	if !a.Check(ctx, rn, tool, mc) {
-		return plan.Observation{Presence: plan.PresenceAbsent}, nil
+	res := rn.Run(ctx, "yarn", "node", "-e",
+		`try { require.resolve(process.argv[1]); console.log("depengine:present") } catch(e) { if (e.code !== "MODULE_NOT_FOUND") throw e; console.log("depengine:absent") }`, registryInventoryName(pkg[0]))
+	observation := plan.Observation{Presence: plan.PresenceUnknown, Identity: plan.ObservedIdentity{Package: pkg[0]}, KnownFields: []plan.IdentityField{plan.FieldPackage}}
+	if err := run.CheckResultCompleteOutput(res, "yarn-berry: query"); err != nil {
+		return observation, err
 	}
-	return plan.Observation{
-		Presence:    plan.PresencePresent,
-		Identity:    plan.ObservedIdentity{Package: pkg[0]},
-		KnownFields: []plan.IdentityField{plan.FieldPackage},
-	}, nil
+	switch strings.TrimSpace(string(res.Stdout)) {
+	case "depengine:present":
+		observation.Presence = plan.PresencePresent
+	case "depengine:absent":
+		observation.Presence = plan.PresenceAbsent
+	default:
+		return observation, errors.New("yarn-berry: invalid query output")
+	}
+	return observation, nil
 }
 
 // InstallResolved consumes only the package identity resolved into the plan.
@@ -132,16 +124,6 @@ func (a *YarnBerryAdapter) InstallResolved(ctx context.Context, rn run.Runner, _
 		return errors.New("yarn-berry: no package name in resolved plan")
 	}
 	return run.CheckResult(rn.Run(ctx, "yarn", "add", resolved.Identity.Package), "yarn-berry: install")
-}
-
-func (a *YarnBerryAdapter) Install(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
-	pkg := exec.SubstitutePkg([]string{"{pkg}"}, tool, mc)
-	if len(pkg) == 0 {
-		return fmt.Errorf("yarn-berry: no package name")
-	}
-	cmd := []string{"yarn", "add", pkg[0]}
-	res := rn.Run(ctx, cmd[0], cmd[1:]...)
-	return run.CheckResult(res, "yarn-berry: install")
 }
 
 // CheckAvailable assumes availability: the npm registry has no cheap local

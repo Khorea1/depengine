@@ -100,20 +100,20 @@ func TestSpecializedVerificationFieldProbes(t *testing.T) {
 	})
 
 	t.Run("aur package", func(t *testing.T) {
-		runner := &verifyStateRunner{exitCodes: map[string]int{"paru -Qi demo-b": 1}}
+		runner := &verifyStateRunner{exitCodes: map[string]int{"paru -Qi demo-b": 1}, stderr: map[string]string{"paru -Qi demo-b": "error: package 'demo-b' was not found"}}
 		methods := [2]*config.MethodCandidate{{Kind: "aur", Config: map[string]any{"pkg": "demo-a"}}, {Kind: "aur", Config: map[string]any{"pkg": "demo-b"}}}
 		requireProbeStates(t, ecosystem.NewAURAdapter("paru"), runner, [2]plan.ResolvedIdentity{{Package: "demo-a"}, {Package: "demo-b"}}, methods)
 	})
 
 	t.Run("pacstall package", func(t *testing.T) {
-		runner := &verifyStateRunner{exitCodes: map[string]int{"pacstall -Ci demo-b": 1}}
+		runner := &verifyStateRunner{exitCodes: map[string]int{"pacstall -Ci demo-b": 1}, stderr: map[string]string{"pacstall -Ci demo-b": "Package is not installed"}}
 		methods := [2]*config.MethodCandidate{{Kind: "pacstall", Config: map[string]any{"pkg": "demo-a"}}, {Kind: "pacstall", Config: map[string]any{"pkg": "demo-b"}}}
 		requireProbeStates(t, ecosystem.NewPacstallAdapter(), runner, [2]plan.ResolvedIdentity{{Package: "demo-a"}, {Package: "demo-b"}}, methods)
 	})
 
 	t.Run("yarn berry package", func(t *testing.T) {
-		const check = "yarn node -e try{process.exit(require.resolve(process.argv[1])?0:1)}catch(e){process.exit(1)}"
-		runner := &verifyStateRunner{exitCodes: map[string]int{check + " demo-b": 1}}
+		const check = `yarn node -e try { require.resolve(process.argv[1]); console.log("depengine:present") } catch(e) { if (e.code !== "MODULE_NOT_FOUND") throw e; console.log("depengine:absent") }`
+		runner := &verifyStateRunner{responses: map[string]string{check + " demo-a": "depengine:present", check + " demo-b": "depengine:absent"}}
 		methods := [2]*config.MethodCandidate{{Kind: "yarn-berry", Config: map[string]any{"pkg": "demo-a"}}, {Kind: "yarn-berry", Config: map[string]any{"pkg": "demo-b"}}}
 		requireProbeStates(t, ecosystem.NewYarnBerryAdapter(), runner, [2]plan.ResolvedIdentity{{Package: "demo-a"}, {Package: "demo-b"}}, methods)
 	})

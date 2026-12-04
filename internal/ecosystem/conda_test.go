@@ -2,12 +2,14 @@ package ecosystem
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/plan"
+	"github.com/Khorea1/depengine/internal/planner"
 	"github.com/Khorea1/depengine/internal/run"
 )
 
@@ -20,20 +22,35 @@ func condaTool(name, pkg string) (*config.Tool, *config.MethodCandidate) {
 	return tool, mc
 }
 
+func installCondaAsdfSDKManCandidate(ctx context.Context, adapter interface {
+	ResolvePlan(context.Context, run.Runner, *config.Tool, *config.MethodCandidate, *plan.ResolvedInstallPlan) (*plan.ResolvedInstallPlan, error)
+	InstallResolved(context.Context, run.Runner, *config.Tool, *config.MethodCandidate, *plan.ResolvedInstallPlan) error
+}, runner run.Runner, tool *config.Tool, method *config.MethodCandidate) error {
+	intent, err := planner.BuildCandidateIntent(tool, method)
+	if err != nil {
+		return err
+	}
+	resolved, err := adapter.ResolvePlan(ctx, runner, tool, method, &intent)
+	if err != nil {
+		return err
+	}
+	return adapter.InstallResolved(ctx, runner, tool, method, resolved)
+}
+
 func TestCondaAdapterV2ResolvedPlanIsAuthoritative(t *testing.T) {
 	adapter := NewCondaAdapter()
 	tool, mc := condaTool("friendly", "numpy")
 	mc.Config["version"] = "2.1.0"
 	mc.Config["build"] = "py312_0"
 	mc.Config["environment"] = "data"
-	mc.Config["channels"] = []string{"conda-forge"}
+	mc.Config["channels"] = []string{"z-channel", "a-channel"}
 	intent := plan.New(tool.Name, adapter.Kind(), true)
 	intent.Identity.Package = "numpy"
 	intent.Identity.RequestedVersion = &plan.VersionIntent{Mode: plan.VersionExact, Value: "2.1.0"}
 	intent.Identity.Version = "2.1.0"
 	intent.Identity.Revision = "py312_0"
 	intent.Identity.Environment = &plan.EnvironmentTarget{Kind: plan.EnvironmentNamed, Value: "data"}
-	intent.Identity.Source = "conda-forge"
+	intent.Sources = []plan.SourceReference{{Role: plan.SourceChannel, Name: "z-channel"}, {Role: plan.SourceChannel, Name: "a-channel"}}
 	intent.Operations = []plan.Operation{{Kind: "install", Effect: plan.EffectMutation}}
 	resolved, err := adapter.ResolvePlan(context.Background(), &run.FakeRunner{}, tool, mc, &intent)
 	if err != nil {
@@ -43,11 +60,55 @@ func TestCondaAdapterV2ResolvedPlanIsAuthoritative(t *testing.T) {
 	mc.Config["version"] = "9.9.9"
 	mc.Config["build"] = "wrong"
 	mc.Config["environment"] = "wrong"
+	mc.Config["channels"] = []string{"wrong"}
 	runner := &run.FakeRunner{}
 	if err := adapter.InstallResolved(context.Background(), runner, tool, mc, resolved); err != nil {
 		t.Fatal(err)
 	}
-	assertCondaCall(t, runner, []string{"install", "-y", "-n", "data", "-c", "conda-forge", "numpy=2.1.0=py312_0"})
+	assertCondaCall(t, runner, []string{"install", "-y", "-n", "data", "-c", "z-channel", "-c", "a-channel", "numpy=2.1.0=py312_0"})
+}
+
+func TestCondaRejectsUnenforceableSourceIdentity(t *testing.T) {
+	adapter := NewCondaAdapter()
+	tool, mc := condaTool("numpy", "numpy")
+	intent := plan.New("numpy", "conda", true)
+	intent.Identity.Package = "numpy"
+	intent.Identity.Source = "conda-forge"
+	intent.Operations = []plan.Operation{{Kind: "install", Effect: plan.EffectMutation}}
+	if _, err := adapter.ResolvePlan(context.Background(), &run.FakeRunner{}, tool, mc, &intent); err == nil {
+		t.Fatal("ResolvePlan accepted an unenforceable source identity")
+	}
+	runner := &run.FakeRunner{}
+	if err := adapter.InstallResolved(context.Background(), runner, tool, mc, &intent); err == nil || len(runner.Calls) != 0 {
+		t.Fatalf("InstallResolved error = %v, calls = %+v", err, runner.Calls)
+	}
+}
+
+func TestCondaOldLockSourceFailsClosed(t *testing.T) {
+	adapter := NewCondaAdapter()
+	tool, mc := condaTool("numpy", "numpy")
+	intent := plan.New("numpy", "conda", true)
+	intent.Identity.Package = "numpy"
+	intent.Sources = []plan.SourceReference{{Role: plan.SourceChannel, Name: "conda-forge"}}
+	intent.Operations = []plan.Operation{{Kind: "install", Effect: plan.EffectMutation}}
+	old := intent.Clone()
+	old.Identity.Version = "2.1.0"
+	old.Identity.Source = "conda-forge"
+	doc, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{old})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := doc.PinnedPlanFor(intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &run.FakeRunner{}
+	if _, err := adapter.ResolvePlan(context.Background(), runner, tool, mc, &pinned); err == nil || len(runner.Calls) != 0 {
+		t.Fatalf("old lock resolution error = %v, calls = %+v", err, runner.Calls)
+	}
+	if err := adapter.InstallResolved(context.Background(), runner, tool, mc, &pinned); err == nil || len(runner.Calls) != 0 {
+		t.Fatalf("old lock install error = %v, calls = %+v", err, runner.Calls)
+	}
 }
 
 func TestCondaResolvedPrefixMatchesLifecycleTarget(t *testing.T) {
@@ -159,6 +220,24 @@ func TestCondaInvalidInventoryFailsClosed(t *testing.T) {
 	}
 }
 
+func TestCondaIncompleteInventoryFailsClosed(t *testing.T) {
+	adapter := NewCondaAdapter()
+	tool, mc := condaTool("numpy", "numpy")
+	for _, output := range []string{`[]`, `[{"name":"numpy","version":"2.1.0","build":"py312_0"}]`} {
+		runner := &run.FakeRunner{Stdout: output, WaitErr: errors.New("incomplete output")}
+		observed, err := adapter.Observe(context.Background(), runner, tool, mc)
+		if err == nil || observed.Presence != plan.PresenceBroken {
+			t.Fatalf("Observe(%s) = %+v, %v", output, observed, err)
+		}
+		if adapter.Check(context.Background(), runner, tool, mc) {
+			t.Fatalf("Check accepted incomplete output %s", output)
+		}
+		if _, err := adapter.InstalledVersion(context.Background(), runner, tool, mc); err == nil {
+			t.Fatalf("InstalledVersion accepted incomplete output %s", output)
+		}
+	}
+}
+
 func TestCondaObservedEnvironment(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -250,7 +329,7 @@ func TestCondaAdapterInstall(t *testing.T) {
 
 	a := &CondaAdapter{}
 	tool, mc := condaTool("python", "python")
-	if err := a.Install(context.Background(), fr, tool, mc); err != nil {
+	if err := installCondaAsdfSDKManCandidate(context.Background(), a, fr, tool, mc); err != nil {
 		t.Fatalf("unexpected Install error: %v", err)
 	}
 
@@ -269,9 +348,10 @@ func TestCondaAdapterInstallFailure(t *testing.T) {
 
 	a := &CondaAdapter{}
 	tool, mc := condaTool("python", "python")
-	if err := a.Install(context.Background(), fr, tool, mc); err == nil {
+	if err := installCondaAsdfSDKManCandidate(context.Background(), a, fr, tool, mc); err == nil {
 		t.Fatal("expected Install error, got nil")
 	}
+	assertCondaCall(t, fr, []string{"install", "-y", "-n", "base", "python"})
 }
 
 func TestCondaAdapterInstallNoPkg(t *testing.T) {
@@ -281,7 +361,7 @@ func TestCondaAdapterInstallNoPkg(t *testing.T) {
 	a := &CondaAdapter{}
 	tool := &config.Tool{Name: ""} // both tool name and config are empty
 	mc := &config.MethodCandidate{Kind: "conda"}
-	if err := a.Install(context.Background(), fr, tool, mc); err == nil {
+	if err := installCondaAsdfSDKManCandidate(context.Background(), a, fr, tool, mc); err == nil {
 		t.Fatal("expected error for missing package name")
 	}
 }
@@ -348,7 +428,7 @@ func TestCondaPkgFieldOverridesToolNameAcrossOperations(t *testing.T) {
 	assertCondaCall(t, checkRunner, []string{"list", "--json", "-n", "base", "actual-package"})
 
 	installRunner := &run.FakeRunner{ExitCode: 0}
-	if err := adapter.Install(ctx, installRunner, tool, mc); err != nil {
+	if err := installCondaAsdfSDKManCandidate(ctx, adapter, installRunner, tool, mc); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	assertCondaCall(t, installRunner, []string{"install", "-y", "-n", "base", "actual-package"})
@@ -387,7 +467,7 @@ func TestCondaEnvironmentTargetIsStableAcrossLifecycle(t *testing.T) {
 	assertCondaCall(t, check, []string{"list", "--json", "-n", "tools", "python"})
 
 	install := &run.FakeRunner{}
-	if err := adapter.Install(ctx, install, tool, mc); err != nil {
+	if err := installCondaAsdfSDKManCandidate(ctx, adapter, install, tool, mc); err != nil {
 		t.Fatal(err)
 	}
 	assertCondaCall(t, install, []string{"install", "-y", "-n", "tools", "python"})
@@ -412,7 +492,7 @@ func TestCondaPrefixVersionBuildAndChannels(t *testing.T) {
 	}}
 
 	install := &run.FakeRunner{}
-	if err := adapter.Install(ctx, install, tool, mc); err != nil {
+	if err := installCondaAsdfSDKManCandidate(ctx, adapter, install, tool, mc); err != nil {
 		t.Fatal(err)
 	}
 	wantPrefix := config.ExpandHomeDir("~/.conda/envs/data")
@@ -435,7 +515,7 @@ func TestCondaPrefixVersionBuildAndChannels(t *testing.T) {
 func TestCondaBuildRequiresVersionAtRuntime(t *testing.T) {
 	mc := &config.MethodCandidate{Kind: "conda", Config: map[string]any{"pkg": "numpy", "build": "py312_0"}}
 	fr := &run.FakeRunner{}
-	if err := NewCondaAdapter().Install(context.Background(), fr, &config.Tool{Name: "numpy"}, mc); err == nil {
+	if err := installCondaAsdfSDKManCandidate(context.Background(), NewCondaAdapter(), fr, &config.Tool{Name: "numpy"}, mc); err == nil {
 		t.Fatal("build without version should fail")
 	}
 	if len(fr.Calls) != 0 {

@@ -231,9 +231,6 @@ func TestGoAdapterV2ObserveRequiresBuildInfoIdentity(t *testing.T) {
 			if err == nil || observation.Presence != tc.presence || len(observation.KnownFields) != 0 {
 				t.Fatalf("Observe() = %#v, %v; want %s with error and no known identity", observation, err, tc.presence)
 			}
-			if adapter.Check(context.Background(), runner, tool, method) {
-				t.Fatal("Check() accepted package identity without matching build info")
-			}
 		})
 	}
 }
@@ -251,9 +248,6 @@ func TestGoAdapterV2ObserveAllowsMatchingUnversionedBuildInfo(t *testing.T) {
 	observation, err := adapter.Observe(context.Background(), runner, tool, method)
 	if err != nil || observation.Presence != plan.PresencePresent || observation.Identity.Package != "example.com/project/cmd/realbin" || observation.Identity.Version != "" {
 		t.Fatalf("Observe() = %#v, %v; want verified package without version", observation, err)
-	}
-	if !adapter.Check(context.Background(), runner, tool, method) {
-		t.Fatal("Check() rejected Go build info with matching package")
 	}
 }
 func resolveTempPath(t *testing.T, dir string) string {

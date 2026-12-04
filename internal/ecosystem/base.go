@@ -172,21 +172,6 @@ func (a *BaseAdapter) Check(ctx context.Context, rn run.Runner, tool *config.Too
 	return a.config.CheckOutput(string(res.Stdout), resolvedPkg(tool, mc))
 }
 
-// Install runs the install command template.
-// Returns an error immediately if the adapter's binary is not available.
-func (a *BaseAdapter) Install(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
-	if !a.Available(ctx, rn) {
-		return fmt.Errorf("%s: binary %q not available on PATH", a.config.KindName, a.config.Binary)
-	}
-	cmd := a.buildCmd(a.config.InstallTmpl, tool, mc)
-	if cmd == nil {
-		return fmt.Errorf("%s: no install command", a.config.KindName)
-	}
-	cmd = a.commandForAvailableBinary(ctx, rn, cmd)
-	res := rn.Run(ctx, cmd[0], cmd[1:]...)
-	return run.CheckResult(res, a.config.KindName+": install")
-}
-
 // ResolvePlan records the package selected by the candidate without rewriting
 // planner intent. Version, registry, and other identity dimensions stay
 // exactly as the planner projected them; InstallResolved consumes them as
@@ -279,6 +264,7 @@ func (a *BaseAdapter) observeSpecializedInventory(ctx context.Context, rn run.Ru
 		if err := run.CheckResultCompleteOutput(res, "apm: installed package inventory"); err != nil {
 			return plan.Observation{Presence: plan.PresenceUnknown, Detail: err.Error()}, true
 		}
+		var installedVersion string
 		for line := range strings.Lines(string(res.Stdout)) {
 			row := strings.TrimSpace(line)
 			if row == "" {
@@ -290,8 +276,14 @@ func (a *BaseAdapter) observeSpecializedInventory(ctx context.Context, rn run.Ru
 			}
 			name, version := row[:at], row[at+1:]
 			if name == pkg {
-				return plan.Observation{Presence: plan.PresencePresent, Identity: plan.ObservedIdentity{Package: pkg, Version: version}, KnownFields: []plan.IdentityField{plan.FieldPackage, plan.FieldVersion}}, true
+				if installedVersion != "" {
+					return plan.Observation{Presence: plan.PresenceBroken, Detail: "apm: duplicate installed package row"}, true
+				}
+				installedVersion = version
 			}
+		}
+		if installedVersion != "" {
+			return plan.Observation{Presence: plan.PresencePresent, Identity: plan.ObservedIdentity{Package: pkg, Version: installedVersion}, KnownFields: []plan.IdentityField{plan.FieldPackage, plan.FieldVersion}}, true
 		}
 		return plan.Observation{Presence: plan.PresenceAbsent, Identity: plan.ObservedIdentity{Package: pkg}, KnownFields: []plan.IdentityField{plan.FieldPackage}}, true
 	case "snap":
@@ -299,10 +291,42 @@ func (a *BaseAdapter) observeSpecializedInventory(ctx context.Context, rn run.Ru
 	case "vscode", "vscodium":
 		return a.observeEditorExtensions(ctx, rn, pkg), true
 	case "appman":
-		if a.Check(ctx, rn, tool, mc) {
+		if a.Available(ctx, rn) && run.LookPath(ctx, rn, pkg) {
 			return plan.Observation{Presence: plan.PresencePresent, Identity: plan.ObservedIdentity{Package: pkg}, KnownFields: []plan.IdentityField{plan.FieldPackage}}, true
 		}
 		return plan.Observation{Presence: plan.PresenceUnknown, Detail: "appman path lookup cannot prove package absence"}, true
+	case "mas":
+		for _, ch := range pkg {
+			if ch < '0' || ch > '9' {
+				return plan.Observation{Presence: plan.PresenceUnknown, Detail: "mas: app list reports numeric IDs only"}, true
+			}
+		}
+		res := a.runConfiguredBinary(ctx, rn, "list")
+		if err := run.CheckResultCompleteOutput(res, "mas: installed app inventory"); err != nil {
+			return plan.Observation{Presence: plan.PresenceUnknown, Detail: err.Error()}, true
+		}
+		found := false
+		seen := make(map[string]bool)
+		for line := range strings.Lines(string(res.Stdout)) {
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			if len(fields) < 2 || seen[fields[0]] {
+				return plan.Observation{Presence: plan.PresenceBroken, Detail: "mas: malformed app inventory"}, true
+			}
+			for _, ch := range fields[0] {
+				if ch < '0' || ch > '9' {
+					return plan.Observation{Presence: plan.PresenceBroken, Detail: "mas: malformed app inventory"}, true
+				}
+			}
+			seen[fields[0]] = true
+			found = found || fields[0] == pkg
+		}
+		if found {
+			return plan.Observation{Presence: plan.PresencePresent, Identity: plan.ObservedIdentity{Package: pkg}, KnownFields: []plan.IdentityField{plan.FieldPackage}}, true
+		}
+		return plan.Observation{Presence: plan.PresenceAbsent, Identity: plan.ObservedIdentity{Package: pkg}, KnownFields: []plan.IdentityField{plan.FieldPackage}}, true
 	case "cask":
 		// -1 makes the line-oriented inventory explicit even if the
 		// invocation environment is changed to a terminal.

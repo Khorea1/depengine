@@ -4,6 +4,7 @@ import (
 	"context"
 	"debug/buildinfo"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -69,6 +70,7 @@ func TestGoBinaryName(t *testing.T) {
 		{"golang.org/x/tools/cmd/stringer", "stringer"},
 		{"golang.org/x/tools/cmd/goimports", "goimports"},
 		{"github.com/foo/bar/cmd/baz", "baz"},
+		{"example.com/project/cmd/parent/child", "child"},
 		// Slop tolerance.
 		{"", ""},
 		{"/leading/trailing/", "trailing"},
@@ -77,6 +79,56 @@ func TestGoBinaryName(t *testing.T) {
 		if got := goBinaryName(tc.importPath); got != tc.want {
 			t.Errorf("goBinaryName(%q) = %q, want %q", tc.importPath, got, tc.want)
 		}
+	}
+}
+
+func TestGoNestedCommandInstallObserveAndRemove(t *testing.T) {
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "bin")
+	commandDir := filepath.Join(dir, "cmd", "parent", "child")
+	if err := os.MkdirAll(commandDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(binDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		filepath.Join(dir, "go.mod"):         "module example.com/local\n\ngo 1.23\n",
+		filepath.Join(commandDir, "main.go"): "package main\nfunc main() {}\n",
+	} {
+		if err := os.WriteFile(name, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("go", "install", "./cmd/parent/child")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOBIN="+binDir, "GOWORK=off", "GOPROXY=off")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go install: %v: %s", err, output)
+	}
+	t.Setenv("GOBIN", binDir)
+	parent := goFixturePath(binDir, "parent")
+	if err := os.WriteFile(parent, []byte("unrelated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	adapter := NewGoAdapter()
+	tool := &config.Tool{Name: "child"}
+	method := &config.MethodCandidate{Kind: "go", Config: map[string]any{"pkg": "example.com/local/cmd/parent/child"}}
+	runner := goV2Runner()
+	target := goFixturePath(binDir, "child")
+	runner.ResolvedPaths = map[string]string{target: target}
+	observation, err := adapter.Observe(context.Background(), runner, tool, method)
+	if err != nil || observation.Presence != plan.PresencePresent {
+		t.Fatalf("Observe() = %#v, %v; want present", observation, err)
+	}
+	if err := adapter.Remove(context.Background(), goV2Runner(), tool, method); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(goFixturePath(binDir, "child")); !os.IsNotExist(err) {
+		t.Fatalf("installed binary remains: %v", err)
+	}
+	if _, err := os.Stat(parent); err != nil {
+		t.Fatalf("unrelated parent binary changed: %v", err)
 	}
 }
 
@@ -224,7 +276,7 @@ func TestGoPkgFieldControlsInstallAndCheck(t *testing.T) {
 	mc := &config.MethodCandidate{Kind: "go", Config: map[string]any{"pkg": "example.com/project/cmd/realbin"}}
 
 	installRunner := &run.FakeRunner{LookPaths: map[string]bool{"go": true}}
-	if err := adapter.Install(ctx, installRunner, tool, mc); err != nil {
+	if err := installCargoGoCandidate(ctx, installRunner, adapter, tool, mc); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	assertLastGoCall(t, installRunner, []string{"install", "example.com/project/cmd/realbin@latest"})
@@ -236,8 +288,9 @@ func TestGoPkgFieldControlsInstallAndCheck(t *testing.T) {
 		Path: "example.com/project/cmd/realbin",
 		Main: debug.Module{Version: "v1.2.3"},
 	})
-	if !adapter.Check(ctx, checkRunner, tool, mc) {
-		t.Fatal("Check should look for the binary derived from go.pkg")
+	observation, err := adapter.Observe(ctx, checkRunner, tool, mc)
+	if err != nil || observation.Presence != plan.PresencePresent || observation.Identity.Package != "example.com/project/cmd/realbin" {
+		t.Fatalf("Observe() = %#v, %v; want package present", observation, err)
 	}
 	assertGoLookup(t, checkRunner, "realbin")
 }
@@ -378,7 +431,7 @@ func TestGoVersionControlsInstallAndCheck(t *testing.T) {
 	}}
 
 	installRunner := &run.FakeRunner{LookPaths: map[string]bool{"go": true}}
-	if err := adapter.Install(ctx, installRunner, tool, mc); err != nil {
+	if err := installCargoGoCandidate(ctx, installRunner, adapter, tool, mc); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	assertLastGoCall(t, installRunner, []string{"install", "example.com/project/cmd/realbin@v1.2.3"})
@@ -392,12 +445,14 @@ func TestGoVersionControlsInstallAndCheck(t *testing.T) {
 		Path: "example.com/project/cmd/realbin",
 		Main: debug.Module{Version: "v1.2.3"},
 	})
-	if !adapter.Check(ctx, checkRunner, tool, mc) {
-		t.Fatal("Check should accept the requested Go tool version when discoverable")
+	observation, err := adapter.Observe(ctx, checkRunner, tool, mc)
+	if err != nil || observation.Presence != plan.PresencePresent || observation.Identity.Version != "v1.2.3" {
+		t.Fatalf("Observe() = %#v, %v; want version v1.2.3 present", observation, err)
 	}
 	info.Main.Version = "v1.2.4"
-	if adapter.Check(ctx, checkRunner, tool, mc) {
-		t.Fatal("Check should reject a different installed Go tool version")
+	observation, err = adapter.Observe(ctx, checkRunner, tool, mc)
+	if err != nil || observation.Presence != plan.PresencePresent || observation.Identity.Version != "v1.2.4" {
+		t.Fatalf("Observe() = %#v, %v; want drifted version v1.2.4 present", observation, err)
 	}
 }
 
@@ -435,7 +490,7 @@ func TestGoLegacyPkgVersionSuffixIsNotDoubleSuffixed(t *testing.T) {
 	adapter := NewGoAdapter()
 	fr := &run.FakeRunner{LookPaths: map[string]bool{"go": true}}
 	mc := &config.MethodCandidate{Kind: "go", Config: map[string]any{"pkg": "example.com/project/cmd/realbin@v1.2.3"}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "realbin"}, mc); err != nil {
+	if err := installCargoGoCandidate(context.Background(), fr, adapter, &config.Tool{Name: "realbin"}, mc); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	assertLastGoCall(t, fr, []string{"install", "example.com/project/cmd/realbin@v1.2.3"})
@@ -450,7 +505,7 @@ func TestGoRejectsPkgVersionSuffixAndVersionFieldTogether(t *testing.T) {
 	mc := &config.MethodCandidate{Kind: "go", Config: map[string]any{
 		"pkg": "example.com/project/cmd/realbin@v1.2.3", "version": "v1.2.4",
 	}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "realbin"}, mc); err == nil {
+	if err := installCargoGoCandidate(context.Background(), fr, adapter, &config.Tool{Name: "realbin"}, mc); err == nil {
 		t.Fatal("Install should reject duplicate Go version declarations")
 	}
 }

@@ -67,15 +67,6 @@ func condaResolvedTargetArgs(target *plan.EnvironmentTarget) []string {
 	return []string{"-n", target.Value}
 }
 
-func condaChannelArgs(mc *config.MethodCandidate) []string {
-	channels := condaChannels(mc)
-	out := make([]string, 0, len(channels)*2)
-	for _, channel := range channels {
-		out = append(out, "-c", channel)
-	}
-	return out
-}
-
 func condaChannels(mc *config.MethodCandidate) []string {
 	if mc == nil {
 		return nil
@@ -120,25 +111,6 @@ func condaChannelMatches(installed condaPackage, requested string) bool {
 	return false
 }
 
-func condaPackageSpec(tool *config.Tool, mc *config.MethodCandidate) (string, error) {
-	pkg := condaPackageName(tool, mc)
-	if pkg == "" {
-		return "", fmt.Errorf("conda: no package name")
-	}
-	version, _ := mc.Config["version"].(string)
-	build, _ := mc.Config["build"].(string)
-	if build != "" && version == "" {
-		return "", fmt.Errorf("conda: build requires version")
-	}
-	if version == "" {
-		return pkg, nil
-	}
-	if build != "" {
-		return pkg + "=" + version + "=" + build, nil
-	}
-	return pkg + "=" + version, nil
-}
-
 func (a *CondaAdapter) queryPackage(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) (*condaPackage, error) {
 	pkg := condaPackageName(tool, mc)
 	if pkg == "" {
@@ -153,6 +125,9 @@ func (a *CondaAdapter) queryPackage(ctx context.Context, rn run.Runner, tool *co
 			return nil, fmt.Errorf("conda: list query: %w", res.Err)
 		}
 		return nil, fmt.Errorf("conda: list query exited with status %d", res.ExitCode)
+	}
+	if res.WaitErr != nil {
+		return nil, fmt.Errorf("conda: list output incomplete: %w", res.WaitErr)
 	}
 	var packages []condaPackage
 	if err := json.Unmarshal(res.Stdout, &packages); err != nil {
@@ -188,6 +163,9 @@ func (a *CondaAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool *config
 	if err := validateEnvironmentTarget("conda", resolved.Identity.Environment, plan.EnvironmentNamed, plan.EnvironmentPrefix); err != nil {
 		return nil, err
 	}
+	if resolved.Identity.Source != "" {
+		return nil, errors.New("conda: a source identity cannot be enforced by channel preferences")
+	}
 	if resolved.Identity.Package == "" {
 		return nil, errors.New("conda: no package name in plan intent")
 	}
@@ -196,9 +174,6 @@ func (a *CondaAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool *config
 			return nil, errors.New("conda: build requires version")
 		}
 		resolved.Identity.Revision = build
-	}
-	if channels := condaChannels(mc); len(channels) > 0 {
-		resolved.Identity.Source = channels[0]
 	}
 	return &resolved, nil
 }
@@ -253,6 +228,9 @@ func (a *CondaAdapter) InstallResolved(ctx context.Context, rn run.Runner, tool 
 	if err := validateEnvironmentTarget("conda", resolved.Identity.Environment, plan.EnvironmentNamed, plan.EnvironmentPrefix); err != nil {
 		return err
 	}
+	if resolved.Identity.Source != "" {
+		return errors.New("conda: a source identity cannot be enforced by channel preferences")
+	}
 	pkg := resolved.Identity.Package
 	if pkg == "" {
 		return errors.New("conda: resolved plan has no package name")
@@ -266,8 +244,14 @@ func (a *CondaAdapter) InstallResolved(ctx context.Context, rn run.Runner, tool 
 	}
 	args := []string{"install", "-y"}
 	args = append(args, condaResolvedTargetArgs(resolved.Identity.Environment)...)
-	if resolved.Identity.Source != "" {
-		args = append(args, "-c", resolved.Identity.Source)
+	for _, source := range resolved.Sources {
+		if source.Role == plan.SourceChannel {
+			channel := source.Name
+			if source.URL != "" {
+				channel = source.URL
+			}
+			args = append(args, "-c", channel)
+		}
 	}
 	args = append(args, spec)
 	return run.CheckResult(rn.Run(ctx, "conda", args...), "conda: install")
@@ -305,19 +289,6 @@ func (a *CondaAdapter) InstalledVersion(ctx context.Context, rn run.Runner, tool
 		return "", err
 	}
 	return installed.Version, nil
-}
-
-func (a *CondaAdapter) Install(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
-	spec, err := condaPackageSpec(tool, mc)
-	if err != nil {
-		return err
-	}
-	args := []string{"install", "-y"}
-	args = append(args, condaTargetArgs(mc)...)
-	args = append(args, condaChannelArgs(mc)...)
-	args = append(args, spec)
-	res := rn.Run(ctx, "conda", args...)
-	return run.CheckResult(res, "conda: install")
 }
 
 // CanRemove reports whether this adapter supports removal.

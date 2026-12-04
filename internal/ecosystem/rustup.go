@@ -35,11 +35,6 @@ func (a *RustupAdapter) Available(ctx context.Context, rn run.Runner) bool {
 	return run.LookPath(ctx, rn, "rustup")
 }
 
-func (a *RustupAdapter) Check(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) bool {
-	observation, err := a.Observe(ctx, rn, tool, mc)
-	return err == nil && observation.Presence == plan.PresencePresent
-}
-
 // CheckAvailable is unconditional: every toolchain selector is a candidate
 // for rustup, and an unavailable or misspelled selector fails during install
 // rather than silently skipping the tool here.
@@ -80,26 +75,24 @@ func (a *RustupAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool *confi
 // dated nightly therefore never satisfies a bare “nightly” declaration.
 func (a *RustupAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) (plan.Observation, error) {
 	if tool == nil || mc == nil {
-		return plan.Observation{}, errors.New("rustup: tool and method are required")
+		return plan.Observation{Presence: plan.PresenceUnknown}, errors.New("rustup: tool and method are required")
 	}
 	name := rustupToolchain(tool, mc)
 	if name == "" {
-		return plan.Observation{}, errors.New("rustup: no toolchain name")
+		return plan.Observation{Presence: plan.PresenceUnknown}, errors.New("rustup: no toolchain name")
 	}
-	identity := plan.ObservedIdentity{Package: name}
-	known := []plan.IdentityField{plan.FieldPackage}
-	absent := plan.Observation{Presence: plan.PresenceAbsent, Identity: identity, KnownFields: known}
-
+	observation := plan.Observation{Presence: plan.PresenceUnknown, Identity: plan.ObservedIdentity{Package: name}, KnownFields: []plan.IdentityField{plan.FieldPackage}}
 	res := rn.Run(ctx, "rustup", "toolchain", "list")
-	if res.Err != nil || res.ExitCode != 0 {
-		detail := rustupFailureDetail(res)
-		return plan.Observation{Presence: plan.PresenceUnknown, Detail: detail},
-			fmt.Errorf("rustup: list toolchains: %s", detail)
+	if err := run.CheckResultCompleteOutput(res, "rustup: list toolchains"); err != nil {
+		observation.Detail = rustupFailureDetail(res)
+		return observation, err
 	}
-	if !rustupToolchainListed(string(res.Stdout), name) {
-		return absent, nil
+	if rustupToolchainListed(string(res.Stdout), name) {
+		observation.Presence = plan.PresencePresent
+	} else {
+		observation.Presence = plan.PresenceAbsent
 	}
-	return plan.Observation{Presence: plan.PresencePresent, Identity: identity, KnownFields: known}, nil
+	return observation, nil
 }
 
 // InstallResolved installs exactly the toolchain resolved into the plan.

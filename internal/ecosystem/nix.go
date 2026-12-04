@@ -201,16 +201,6 @@ func (a *NixAdapter) find(ctx context.Context, rn run.Runner, t nixTarget) ([]ni
 	return matched, nil
 }
 
-// Check reports whether the target is in the user's profile.
-func (a *NixAdapter) Check(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) bool {
-	t, err := newNixTarget(tool, mc)
-	if err != nil {
-		return false
-	}
-	matched, err := a.find(ctx, rn, t)
-	return err == nil && len(activeNixProfileElements(matched)) > 0
-}
-
 // ResolvePlan validates the candidate's identity and records it unchanged.
 func (a *NixAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool *config.Tool, mc *config.MethodCandidate, intent *plan.ResolvedInstallPlan) (*plan.ResolvedInstallPlan, error) {
 	if intent == nil {

@@ -99,3 +99,49 @@ func TestAURAdapterV2RejectsExplicitOperations(t *testing.T) {
 		t.Fatalf("InstallResolved() error = %v, want unsupported operations", err)
 	}
 }
+
+func TestObservationQueryFailuresRemainUnknown(t *testing.T) {
+	tool := &config.Tool{Name: "foo"}
+	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "foo"}}
+	adapters := map[string]exec.AdapterV2{
+		"aur":      NewAURAdapter("paru"),
+		"pacstall": NewPacstallAdapter(),
+		"yarn":     NewYarnBerryAdapter(),
+		"rustup":   NewRustupAdapter(),
+	}
+	for name, adapter := range adapters {
+		for _, tc := range []struct {
+			name   string
+			runner *run.FakeRunner
+		}{
+			{"failure", &run.FakeRunner{ExitCode: 1, Stderr: "database unavailable"}},
+			{"cancelled", &run.FakeRunner{Err: context.Canceled}},
+			{"incomplete", &run.FakeRunner{WaitErr: errors.New("truncated output")}},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				got, err := adapter.Observe(context.Background(), tc.runner, tool, mc)
+				if err == nil || got.Presence != plan.PresenceUnknown {
+					t.Fatalf("Observe() = %#v, %v; want unknown and error", got, err)
+				}
+			})
+		}
+	}
+}
+
+func TestAURObserveRequiresSpecificMissingPackageEvidence(t *testing.T) {
+	tool := &config.Tool{Name: "foo"}
+	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "foo"}}
+	for _, tc := range []struct {
+		stderr string
+		want   plan.PresenceState
+	}{
+		{"error: package 'foo' was not found\n", plan.PresenceAbsent},
+		{"error: package 'other' was not found\n", plan.PresenceUnknown},
+		{"error: database unavailable\n", plan.PresenceUnknown},
+	} {
+		got, err := NewAURAdapter("paru").Observe(context.Background(), &run.FakeRunner{ExitCode: 1, Stderr: tc.stderr}, tool, mc)
+		if got.Presence != tc.want || (err != nil) != (tc.want == plan.PresenceUnknown) {
+			t.Fatalf("Observe(%q) = %#v, %v", tc.stderr, got, err)
+		}
+	}
+}

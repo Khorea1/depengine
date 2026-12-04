@@ -189,9 +189,6 @@ func TestCargoAdapterV2InventoryQueryFailures(t *testing.T) {
 			if version, err := adapter.InstalledVersion(context.Background(), tc.runner, tool, method); err == nil || version != "" {
 				t.Fatalf("InstalledVersion() = %q, %v; want empty version with error", version, err)
 			}
-			if adapter.Check(context.Background(), tc.runner, tool, method) {
-				t.Fatal("Check() must not accept failed inventory query")
-			}
 		})
 	}
 }
@@ -223,9 +220,6 @@ func TestCargoAdapterV2RejectsMalformedInventories(t *testing.T) {
 			}
 			if version, err := adapter.InstalledVersion(context.Background(), runner, tool, method); err == nil || version != "" {
 				t.Fatalf("InstalledVersion() = %q, %v; want empty version and error", version, err)
-			}
-			if adapter.Check(context.Background(), runner, tool, method) {
-				t.Fatal("Check() must not accept malformed inventory")
 			}
 		})
 	}
@@ -270,6 +264,34 @@ func TestCargoAdapterV2SelectsRepeatedPackageByBinaries(t *testing.T) {
 	observation, err = adapter.Observe(context.Background(), cargoV2Runner(stdout), tool, method)
 	if err != nil || observation.Presence != plan.PresencePresent || observation.Identity.Version != "1.2.4" {
 		t.Fatalf("Observe() with git-bin = %#v, %v; want present version 1.2.4", observation, err)
+	}
+}
+
+func TestCargoAdapterV2SameVersionDifferentSources(t *testing.T) {
+	adapter := NewCargoAdapter()
+	tool := &config.Tool{Name: "crate-name"}
+	stdout := "crate-name v1.2.3 (/work/crate):\n    local-bin\n" +
+		"crate-name v1.2.3 (git+https://example.com/crate#abc123):\n    git-bin\n"
+	for _, tc := range []struct {
+		name    string
+		bins    []string
+		present bool
+	}{
+		{"ambiguous sources", nil, false},
+		{"select git source", []string{"git-bin"}, true},
+		{"bins cannot be combined", []string{"local-bin", "git-bin"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			method := &config.MethodCandidate{Kind: "cargo", Config: map[string]any{"version": "1.2.3", "bins": tc.bins}}
+			observation, err := adapter.Observe(context.Background(), cargoV2Runner(stdout), tool, method)
+			if tc.present {
+				if err != nil || observation.Presence != plan.PresencePresent || observation.Identity.Version != "1.2.3" {
+					t.Fatalf("Observe() = %#v, %v; want present", observation, err)
+				}
+			} else if err == nil || observation.Presence != plan.PresenceBroken {
+				t.Fatalf("Observe() = %#v, %v; want ambiguous inventory", observation, err)
+			}
+		})
 	}
 }
 func TestCargoAdapterV2ObserveMissingBinIsAbsent(t *testing.T) {

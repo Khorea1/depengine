@@ -974,6 +974,11 @@ installer-script payloads (`.sh`, `.bash`, `.zsh`, `.ksh`, `.ps1`, `.psm1`,
 | `http` | Download + extract + checksum (see field table above) | `fastfetch = { http = { url = "...", checksum = "sha256:auto" } }` |
 | `deb` | Download a Debian package and track its exact dpkg package identity for observe/remove | `delta = { deb = { url = "https://example.test/git-delta_0.20.1_amd64.deb", pkg = "git-delta" } }` |
 
+Conda channels are searched in declaration order; they do not prove the
+origin of an installed package. Older v2 locks that recorded the first channel
+as the package source cannot be used safely. Regenerate those locks with a
+whole-schema `depengine update` before installing.
+
 `rustup` manages whole toolchains, so its managed identity is the declared
 selector rather than a crate or binary name: observation matches only that
 selector (a dated nightly never satisfies a bare `nightly`), and removal

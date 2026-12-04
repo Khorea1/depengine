@@ -49,14 +49,6 @@ func (a *AsdfAdapter) Check(ctx context.Context, rn run.Runner, tool *config.Too
 	return false
 }
 
-func (a *AsdfAdapter) Install(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
-	pkg := exec.SubstitutePkg([]string{"{pkg}"}, tool, mc)
-	if len(pkg) == 0 || pkg[0] == "" {
-		return fmt.Errorf("asdf: no package name")
-	}
-	return installAsdfOrMise(ctx, rn, misePackage(miseBackend(mc), pkg[0]), asdfVersion(mc))
-}
-
 func installAsdfOrMise(ctx context.Context, rn run.Runner, pkg, version string) error {
 	if isMiseBackendPackage(pkg) {
 		if !run.LookPath(ctx, rn, "mise") {

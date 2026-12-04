@@ -1759,3 +1759,38 @@ func TestLockDocumentRejectsDiagnosticUnavailableEntry(t *testing.T) {
 		t.Fatalf("Validate() = %v, want ErrLockUnavailable", err)
 	}
 }
+
+func TestCondaLockPreservesDeclaredChannelOrder(t *testing.T) {
+	resolved := plan.New("numpy", "conda", true)
+	resolved.Identity.Package = "numpy"
+	resolved.Identity.Version = "2.1.0"
+	resolved.Sources = []plan.SourceReference{
+		{Role: plan.SourceChannel, Name: "z-channel"},
+		{Role: plan.SourceChannel, Name: "a-channel"},
+	}
+	doc, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{resolved})
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent := resolved.Clone()
+	intent.Identity.Version = ""
+	pinned, err := doc.PinnedPlanFor(intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pinned.Sources[0].Name != "z-channel" || pinned.Sources[1].Name != "a-channel" {
+		t.Fatalf("channel order = %+v", pinned.Sources)
+	}
+	intent.Sources[0], intent.Sources[1] = intent.Sources[1], intent.Sources[0]
+	reordered, err := doc.PinnedPlanFor(intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reordered.Sources[0].Name != "a-channel" || reordered.Sources[1].Name != "z-channel" {
+		t.Fatalf("reordered channels = %+v", reordered.Sources)
+	}
+	intent.Sources[1].Name = "other"
+	if _, err := doc.PinnedPlanFor(intent); !errors.Is(err, plan.ErrLockMismatch) {
+		t.Fatalf("changed channels error = %v, want lock mismatch", err)
+	}
+}

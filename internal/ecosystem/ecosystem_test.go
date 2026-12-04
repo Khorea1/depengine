@@ -10,6 +10,8 @@ import (
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
+	"github.com/Khorea1/depengine/internal/plan"
+	"github.com/Khorea1/depengine/internal/planner"
 	"github.com/Khorea1/depengine/internal/run"
 )
 
@@ -20,6 +22,29 @@ func tool(name, pkg string) (*config.Tool, *config.MethodCandidate) {
 		Config: map[string]any{"pkg": pkg},
 	}
 	return t, mc
+}
+
+func installWithResolvedPlan(adapter exec.AdapterV2, runner run.Runner, tool *config.Tool, method *config.MethodCandidate) error {
+	candidate := *method
+	candidate.Kind = adapter.Kind()
+	var intent plan.ResolvedInstallPlan
+	if strings.HasPrefix(candidate.Kind, "test-") {
+		intent = plan.New(tool.Name, candidate.Kind, true)
+		intent.Identity.Package = resolvedPkg(tool, &candidate)
+		intent.Operations = []plan.Operation{{Kind: "install", Effect: plan.EffectMutation}}
+	} else {
+		var err error
+		intent, err = planner.BuildCandidateIntent(tool, &candidate)
+		if err != nil {
+			return err
+		}
+	}
+	ctx := context.Background()
+	resolved, err := adapter.ResolvePlan(ctx, runner, tool, &candidate, &intent)
+	if err != nil {
+		return err
+	}
+	return adapter.InstallResolved(ctx, runner, tool, &candidate, resolved)
 }
 
 func TestBaseAdapterAvailable(t *testing.T) {
@@ -44,7 +69,7 @@ func TestSnapTypedOptionsArgv(t *testing.T) {
 	fr := &run.FakeRunner{}
 	adapter := NewBaseAdapter(Configs["snap"])
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "nvim", "confinement": "classic", "channel": "beta"}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "nvim"}, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, &config.Tool{Name: "nvim"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(fr.Calls[len(fr.Calls)-1].Args, " ")
@@ -92,7 +117,7 @@ func TestBaseAdapterInstallUsesAvailableExtra(t *testing.T) {
 	})
 	tl, mc := tool("test-tool", "test-pkg")
 
-	if err := adapter.Install(context.Background(), fr, tl, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, tl, mc); err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
 	got := fr.Calls[len(fr.Calls)-1]
@@ -118,7 +143,7 @@ func TestPipFallbackUsesPip3ForCheckAndInstall(t *testing.T) {
 		t.Fatalf("Check() call = %s %v, want pip3 show sample", check.Name, check.Args)
 	}
 
-	if err := adapter.Install(context.Background(), fr, tool, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, tool, mc); err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
 	install := fr.Calls[len(fr.Calls)-1]
@@ -170,7 +195,7 @@ func TestBaseAdapterInstallSuccess(t *testing.T) {
 	})
 	tl, mc := tool("test-tool", "test-pkg")
 
-	err := adapter.Install(context.Background(), fr, tl, mc)
+	err := installWithResolvedPlan(adapter, fr, tl, mc)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -185,7 +210,7 @@ func TestBaseAdapterInstallFailure(t *testing.T) {
 	})
 	tl, mc := tool("test-tool", "test-pkg")
 
-	err := adapter.Install(context.Background(), fr, tl, mc)
+	err := installWithResolvedPlan(adapter, fr, tl, mc)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -282,7 +307,7 @@ func TestAURAdapterCheckInstall(t *testing.T) {
 		t.Fatal("Check should be true with exit 0")
 	}
 
-	err := adapter.Install(context.Background(), fr, tl, mc)
+	err := installWithResolvedPlan(adapter, fr, tl, mc)
 	if err != nil {
 		t.Fatalf("Install should succeed: %v", err)
 	}
@@ -433,14 +458,16 @@ func TestYarnBerryAvailableVersionGating(t *testing.T) {
 	}
 }
 
-func TestPacstallCheckUsesCorrectFlag(t *testing.T) {
+func TestPacstallObserveUsesCorrectFlag(t *testing.T) {
 	t.Parallel()
 	fr := &run.FakeRunner{ExitCode: 0}
 	adapter := NewPacstallAdapter()
 	tool := &config.Tool{Name: "test"}
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "foo"}}
 
-	adapter.Check(context.Background(), fr, tool, mc)
+	if _, err := adapter.Observe(context.Background(), fr, tool, mc); err != nil {
+		t.Fatal(err)
+	}
 
 	if len(fr.Calls) != 1 {
 		t.Fatalf("expected 1 call, got %d", len(fr.Calls))
@@ -536,9 +563,7 @@ func TestAURAdapterRemoveFailure(t *testing.T) {
 	}
 }
 
-// TestGoBinaryNamePrefersCmdElement locks in the derivation rule used by the
-// go Check (and the {bin} template placeholder): the binary name is the last
-// path element, or the element right after a "/cmd/" segment when present.
+// TestGoBinaryNamePrefersCmdElement covers executable names derived from import paths.
 func TestGoBinaryNamePrefersCmdElement(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -548,8 +573,7 @@ func TestGoBinaryNamePrefersCmdElement(t *testing.T) {
 		{"golang.org/x/tools/cmd/stringer", "stringer"},
 		{"golang.org/x/tools/cmd/goimports", "goimports"},
 		{"github.com/foo/bar/cmd/baz", "baz"},
-		// Element after /cmd/ wins even when the import path nests deeper.
-		{"github.com/foo/cmd/tool/extra", "tool"},
+		{"github.com/foo/cmd/tool/extra", "extra"},
 		{"github.com/junegunn/fzf", "fzf"},
 		{"k8s.io/kubectl", "kubectl"},
 		{"simple", "simple"},
@@ -578,8 +602,8 @@ func TestGoAdapterCheckUsesDerivedBinaryName(t *testing.T) {
 	tool := &config.Tool{Name: "gostr"}
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "golang.org/x/tools/cmd/stringer"}}
 
-	if !adapter.Check(context.Background(), fr, tool, mc) {
-		t.Fatal("Check should report installed when the derived binary exists")
+	if observation, err := adapter.Observe(context.Background(), fr, tool, mc); err != nil || observation.Presence != plan.PresencePresent {
+		t.Fatalf("Observe = %+v, %v; want present", observation, err)
 	}
 	found := false
 	for _, call := range fr.Calls {
@@ -602,8 +626,8 @@ func TestGoAdapterCheckNeverChecksImportPath(t *testing.T) {
 	tool := &config.Tool{Name: "gostr"}
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "golang.org/x/tools/cmd/stringer"}}
 
-	if adapter.Check(context.Background(), fr, tool, mc) {
-		t.Fatal("Check should be false when the derived binary is missing")
+	if observation, err := adapter.Observe(context.Background(), fr, tool, mc); err != nil || observation.Presence != plan.PresenceAbsent {
+		t.Fatalf("Observe = %+v, %v; want absent", observation, err)
 	}
 	if len(fr.Calls) == 0 {
 		t.Fatal("expected at least one check call")
@@ -665,7 +689,7 @@ func TestAppmanConfigCommands(t *testing.T) {
 	}
 
 	fr = &run.FakeRunner{ExitCode: 0}
-	if err := adapter.Install(context.Background(), fr, tl, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, tl, mc); err != nil {
 		t.Fatalf("Install: unexpected error: %v", err)
 	}
 	last = fr.Calls[len(fr.Calls)-1]
@@ -719,7 +743,7 @@ func TestSnapDeclaredFieldsGovernRuntimeCommands(t *testing.T) {
 	}
 
 	installRunner := &run.FakeRunner{ExitCode: 0}
-	if err := adapter.Install(context.Background(), installRunner, tool, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, installRunner, tool, mc); err != nil {
 		t.Fatalf("Install returned error: %v", err)
 	}
 	installCall := installRunner.Calls[len(installRunner.Calls)-1]
@@ -745,7 +769,7 @@ func TestSnapExplicitDefaultOptionsDoNotInventFlags(t *testing.T) {
 		"channel":     "stable",
 	}}
 	fr := &run.FakeRunner{ExitCode: 0}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "ignored"}, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, &config.Tool{Name: "ignored"}, mc); err != nil {
 		t.Fatalf("Install returned error: %v", err)
 	}
 	call := fr.Calls[len(fr.Calls)-1]
@@ -769,7 +793,7 @@ func TestFlatpakPkgFieldGovernsRuntimeCommands(t *testing.T) {
 	}
 
 	installRunner := &run.FakeRunner{ExitCode: 0}
-	if err := adapter.Install(context.Background(), installRunner, tool, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, installRunner, tool, mc); err != nil {
 		t.Fatalf("Install returned error: %v", err)
 	}
 	installCall := installRunner.Calls[len(installRunner.Calls)-1]
@@ -816,7 +840,7 @@ func TestFlatpakRemoteBranchAndScope(t *testing.T) {
 
 	t.Run("install uses typed remote branch and scope", func(t *testing.T) {
 		fr := &run.FakeRunner{ExitCode: 0}
-		if err := adapter.Install(context.Background(), fr, tool, mc); err != nil {
+		if err := installWithResolvedPlan(adapter, fr, tool, mc); err != nil {
 			t.Fatal(err)
 		}
 		call := fr.Calls[len(fr.Calls)-1]
@@ -848,7 +872,7 @@ func TestFlatpakInstallPreservesRefBranch(t *testing.T) {
 		t.Run(tc.ref, func(t *testing.T) {
 			runner := &run.FakeRunner{}
 			method := &config.MethodCandidate{Config: map[string]any{"pkg": tc.ref, "branch": "stable"}}
-			if err := NewBaseAdapter(Configs["flatpak"]).Install(context.Background(), runner, &config.Tool{Name: "demo"}, method); err != nil {
+			if err := installWithResolvedPlan(NewBaseAdapter(Configs["flatpak"]), runner, &config.Tool{Name: "demo"}, method); err != nil {
 				t.Fatal(err)
 			}
 			if got := runner.Calls[len(runner.Calls)-1].Args; got[len(got)-1] != tc.want {
@@ -870,7 +894,7 @@ func TestSnapStructuredChannelAndTrackingCheck(t *testing.T) {
 
 	t.Run("install composes track risk branch", func(t *testing.T) {
 		fr := &run.FakeRunner{ExitCode: 0}
-		if err := adapter.Install(context.Background(), fr, tool, mc); err != nil {
+		if err := installWithResolvedPlan(adapter, fr, tool, mc); err != nil {
 			t.Fatal(err)
 		}
 		call := fr.Calls[len(fr.Calls)-1]
@@ -906,7 +930,7 @@ func TestPipExactVersionInstallAndCheck(t *testing.T) {
 	mc := &config.MethodCandidate{Kind: "pip", Config: map[string]any{"pkg": "ruff", "version": "0.13.1"}}
 
 	installRunner := &run.FakeRunner{LookPaths: map[string]bool{"pip": true}}
-	if err := adapter.Install(context.Background(), installRunner, tool, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, installRunner, tool, mc); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	last := installRunner.Calls[len(installRunner.Calls)-1]
@@ -942,7 +966,7 @@ func TestNPMExactVersionInstallAndCheck(t *testing.T) {
 	mc := &config.MethodCandidate{Kind: "npm", Config: map[string]any{"pkg": "typescript", "version": "5.9.2"}}
 
 	installRunner := &run.FakeRunner{LookPaths: map[string]bool{"npm": true}}
-	if err := adapter.Install(context.Background(), installRunner, tool, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, installRunner, tool, mc); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	last := installRunner.Calls[len(installRunner.Calls)-1]
@@ -971,7 +995,7 @@ func TestNPMInstallAllowsOnlyRequestedPackageScripts(t *testing.T) {
 		if tc.version != "" {
 			cfg["version"] = tc.version
 		}
-		if err := adapter.Install(context.Background(), runner, &config.Tool{Name: "tool"}, &config.MethodCandidate{Kind: "npm", Config: cfg}); err != nil {
+		if err := installWithResolvedPlan(adapter, runner, &config.Tool{Name: "tool"}, &config.MethodCandidate{Kind: "npm", Config: cfg}); err != nil {
 			t.Fatalf("%s: Install: %v", tc.pkg, err)
 		}
 		last := runner.Calls[len(runner.Calls)-1]
@@ -999,7 +1023,7 @@ func TestPipxTypedVersionScopeAndIndex(t *testing.T) {
 	mc := &config.MethodCandidate{Config: map[string]any{
 		"pkg": "black", "version": "24.3.0", "scope": "global", "index_url": "https://packages.example/simple",
 	}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "black"}, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, &config.Tool{Name: "black"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(fr.Calls[len(fr.Calls)-1].Args, " ")
@@ -1042,7 +1066,7 @@ func TestUVTypedVersionAndIndex(t *testing.T) {
 	fr := &run.FakeRunner{}
 	adapter := NewBaseAdapter(Configs["uv"])
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "ruff", "version": "0.11.0", "index": "https://packages.example/simple"}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "ruff"}, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, &config.Tool{Name: "ruff"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(fr.Calls[len(fr.Calls)-1].Args, " ")
@@ -1069,7 +1093,7 @@ func TestGemTypedVersionSourceAndScope(t *testing.T) {
 	fr := &run.FakeRunner{}
 	adapter := NewBaseAdapter(Configs["gem"])
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "rake", "version": "13.2.1", "source": "https://gems.example", "scope": "user"}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "rake"}, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, &config.Tool{Name: "rake"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(fr.Calls[len(fr.Calls)-1].Args, " ")
@@ -1096,7 +1120,7 @@ func TestPipTypedIndexURL(t *testing.T) {
 	fr := &run.FakeRunner{}
 	adapter := NewBaseAdapter(Configs["pip"])
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "black", "version": "24.3.0", "index_url": "https://packages.example/simple"}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "black"}, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, &config.Tool{Name: "black"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(fr.Calls[len(fr.Calls)-1].Args, " ")
@@ -1110,7 +1134,7 @@ func TestNPMTypedRegistry(t *testing.T) {
 	fr := &run.FakeRunner{}
 	adapter := NewBaseAdapter(Configs["npm"])
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "typescript", "version": "5.8.2", "registry": "https://registry.example"}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "typescript"}, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, &config.Tool{Name: "typescript"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(fr.Calls[len(fr.Calls)-1].Args, " ")
@@ -1124,7 +1148,7 @@ func TestComposerTypedExactVersion(t *testing.T) {
 	fr := &run.FakeRunner{}
 	adapter := NewBaseAdapter(Configs["composer"])
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "phpstan/phpstan", "version": "1.12.0"}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "phpstan"}, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, &config.Tool{Name: "phpstan"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(fr.Calls[len(fr.Calls)-1].Args, " ")
@@ -1151,7 +1175,7 @@ func TestBunTypedVersionAndRegistry(t *testing.T) {
 	fr := &run.FakeRunner{}
 	adapter := NewBaseAdapter(Configs["bun"])
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "typescript", "version": "5.8.2", "registry": "https://registry.example"}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "typescript"}, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, &config.Tool{Name: "typescript"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(fr.Calls[len(fr.Calls)-1].Args, " ")
@@ -1176,7 +1200,7 @@ func TestPNPMTypedExactVersion(t *testing.T) {
 	fr := &run.FakeRunner{}
 	adapter := NewBaseAdapter(Configs["pnpm"])
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "typescript", "version": "5.8.2"}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "typescript"}, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, &config.Tool{Name: "typescript"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(fr.Calls[len(fr.Calls)-1].Args, " "); got != "add -g typescript@5.8.2" {
@@ -1201,7 +1225,7 @@ func TestYarnTypedExactVersion(t *testing.T) {
 	fr := &run.FakeRunner{}
 	adapter := NewBaseAdapter(Configs["yarn"])
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "typescript", "version": "5.8.2"}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "typescript"}, mc); err != nil {
+	if err := installWithResolvedPlan(adapter, fr, &config.Tool{Name: "typescript"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(fr.Calls[len(fr.Calls)-1].Args, " "); got != "global add typescript@5.8.2" {
