@@ -386,6 +386,40 @@ func TestLatestTagAndAssetResolutionShareCache(t *testing.T) {
 	}
 }
 
+func TestReleaseCacheSeparatesCredentials(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("GH_TOKEN", "")
+	hits := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		hits++
+		switch req.Header.Get("Authorization") {
+		case "Bearer token-a":
+			_, _ = w.Write([]byte(`{"tag_name":"a"}`))
+		case "Bearer token-b":
+			_, _ = w.Write([]byte(`{"tag_name":"b"}`))
+		default:
+			_, _ = w.Write([]byte(`{"tag_name":"anonymous"}`))
+		}
+	}))
+	defer server.Close()
+	resolver := newTestResolver(server.URL)
+	for _, tc := range []struct{ token, want string }{
+		{"token-a", "a"}, {"token-b", "b"}, {"", "anonymous"}, {"token-a", "a"},
+	} {
+		ctx := context.Background()
+		if tc.token != "" {
+			ctx = WithGithubToken(ctx, tc.token)
+		}
+		got, err := resolver.ResolveLatestReleaseTag(ctx, "owner/repo", nil)
+		if err != nil || got != tc.want {
+			t.Fatalf("token %q: tag = %q, error = %v; want %q", tc.token, got, err, tc.want)
+		}
+	}
+	if hits != 3 {
+		t.Fatalf("requests = %d, want 3", hits)
+	}
+}
+
 func TestFetchReleaseByTagCachesSeparatelyFromLatest(t *testing.T) {
 	var latestHits, tagHits int
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

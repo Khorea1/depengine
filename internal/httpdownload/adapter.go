@@ -16,6 +16,7 @@ import (
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/downloadcache"
 	"github.com/Khorea1/depengine/internal/exec"
+	"github.com/Khorea1/depengine/internal/ghrelease"
 	"github.com/Khorea1/depengine/internal/integrity"
 	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/methodkind"
@@ -559,7 +560,7 @@ func (a *HTTPAdapter) installResolvedURL(ctx context.Context, rn run.Runner, too
 			return fmt.Errorf("http: offline bundle has no payload for %s/%s", tool.Name, mc.Kind)
 		}
 	}
-	cacheEnabled := !offline && (mc == nil || mc.SecretRef == nil)
+	cacheEnabled := !offline && mc.SecretRef == nil && !hasBearerCredential && (rn == nil || !ghrelease.IsGitHubURL(resolvedURL))
 	cachedPath := ""
 	if cacheEnabled {
 		cachedPath = downloadcache.Lookup(resolvedURL)
