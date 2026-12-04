@@ -1,6 +1,7 @@
 package httpdownload
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -26,7 +27,7 @@ func ParseChecksumJSON(r io.Reader, filename, algorithm string) (string, error) 
 	if len(data) > maxBytes {
 		return "", errors.New("checksum JSON exceeds 16 MiB")
 	}
-	dec := json.NewDecoder(strings.NewReader(string(data)))
+	dec := json.NewDecoder(bytes.NewReader(data))
 	var tree any
 	if err := dec.Decode(&tree); err != nil {
 		return "", fmt.Errorf("invalid checksum JSON: %w", err)

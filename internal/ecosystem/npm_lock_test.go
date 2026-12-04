@@ -58,12 +58,12 @@ func TestResolveLatestNPMVersionAcceptsSingleItemArray(t *testing.T) {
 }
 
 func TestValidNPMVersionRequiresConcreteSemver(t *testing.T) {
-	for _, version := range []string{"0.0.0", "1.2.3", "1.2.3-alpha.1", "1.2.3+build.01", "1.2.3-alpha.1+build.7"} {
+	for _, version := range []string{"0.0.0", "1.2.3", "1.2.3-alpha.1", "1.2.3+build.01", "1.2.3-alpha.1+build.7", "999999999999999999999999.0.0", "1.2.3-01a", "1.2.3--"} {
 		if !ValidNPMVersion(version) {
 			t.Errorf("rejected valid version %q", version)
 		}
 	}
-	for _, version := range []string{"", "latest", "^1.2.3", "01.2.3", "1.02.3", "1.2.03", "1.2.3-", "1.2.3-..", "1.2.3-alpha..1", "1.2.3-01", "1.2.3+", "1.2.3+build..1"} {
+	for _, version := range []string{"", "latest", "^1.2.3", "1", "1.2", "v1.2.3", "1.2.x", "01.2.3", "1.02.3", "1.2.03", "1.2.3-", "1.2.3-..", "1.2.3-alpha..1", "1.2.3-01", "1.2.3+", "1.2.3+build..1", "1.2.3+meta+other", "1.2.3\n", "1.2.3\x00", "1!2.3.4", "1.2.3.post1", "1.2.3+é"} {
 		if ValidNPMVersion(version) {
 			t.Errorf("accepted invalid version %q", version)
 		}

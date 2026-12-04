@@ -11,67 +11,12 @@ import (
 )
 
 var npmRegistryPackage = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9._~-]*|@[a-z0-9][a-z0-9._~-]*/[a-z0-9][a-z0-9._~-]*)$`)
+var npmConcreteVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9]*[A-Za-z-][0-9A-Za-z-]*|0|[1-9][0-9]*)(\.([0-9]*[A-Za-z-][0-9A-Za-z-]*|0|[1-9][0-9]*))*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
 
 // ValidNPMVersion accepts concrete SemVer package versions, not dist-tags or
 // version ranges that could resolve differently on a later install.
 func ValidNPMVersion(version string) bool {
-	if version == "" || strings.ContainsRune(version, '\x00') {
-		return false
-	}
-	coreAndBuild := strings.SplitN(version, "+", 2)
-	if len(coreAndBuild) == 2 && !validNPMVersionIdentifiers(coreAndBuild[1], false) {
-		return false
-	}
-	coreAndPre := strings.SplitN(coreAndBuild[0], "-", 2)
-	core := strings.Split(coreAndPre[0], ".")
-	if len(core) != 3 {
-		return false
-	}
-	for _, part := range core {
-		if !validNPMCoreNumber(part) {
-			return false
-		}
-	}
-	return len(coreAndPre) == 1 || validNPMVersionIdentifiers(coreAndPre[1], true)
-}
-
-func validNPMCoreNumber(value string) bool {
-	if value == "" || (len(value) > 1 && value[0] == '0') {
-		return false
-	}
-	for _, char := range value {
-		if char < '0' || char > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-func validNPMVersionIdentifiers(value string, rejectNumericLeadingZero bool) bool {
-	if value == "" {
-		return false
-	}
-	for _, identifier := range strings.Split(value, ".") {
-		if identifier == "" {
-			return false
-		}
-		numeric := true
-		for _, char := range identifier {
-			if char < '0' || char > '9' {
-				numeric = false
-			}
-			if (char < '0' || char > '9') &&
-				(char < 'A' || char > 'Z') &&
-				(char < 'a' || char > 'z') &&
-				char != '-' {
-				return false
-			}
-		}
-		if rejectNumericLeadingZero && numeric && len(identifier) > 1 && identifier[0] == '0' {
-			return false
-		}
-	}
-	return true
+	return npmConcreteVersion.MatchString(version)
 }
 
 // IsNPMRegistryPackage excludes aliases, URLs, paths, and already-versioned
