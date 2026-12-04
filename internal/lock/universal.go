@@ -2,6 +2,7 @@ package lock
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/plan"
@@ -16,24 +17,13 @@ const CurrentVersion = 2
 // never copied into a newly generated v2 lock.
 func NewUniversal(document plan.LockDocument, methodsHash, sourceHash map[string]string) (*Lock, error) {
 	l := &Lock{
-		MethodsHash: cloneStringMap(methodsHash),
-		SourceHash:  cloneStringMap(sourceHash),
+		MethodsHash: maps.Clone(methodsHash),
+		SourceHash:  maps.Clone(sourceHash),
 	}
 	if err := l.SetProjection(document); err != nil {
 		return nil, err
 	}
 	return l, nil
-}
-
-func cloneStringMap(in map[string]string) map[string]string {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]string, len(in))
-	for key, value := range in {
-		out[key] = value
-	}
-	return out
 }
 
 // SetRecipeDigests attaches catalog recipe content digests to a lock. Keys
@@ -59,7 +49,7 @@ func (l *Lock) SetRecipeDigests(digests map[string]string) error {
 			return fmt.Errorf("lock: recipe digest for tool %q: %w", name, err)
 		}
 	}
-	l.RecipeDigest = cloneStringMap(digests)
+	l.RecipeDigest = maps.Clone(digests)
 	return nil
 }
 

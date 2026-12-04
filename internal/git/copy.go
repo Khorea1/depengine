@@ -172,7 +172,7 @@ func validateCopiedSymlinkTarget(linkRel, target string) error {
 }
 
 func copyRegularRootFile(srcRoot, dstRoot *os.Root, srcName, dstName string, expected fs.FileInfo) error {
-	in, err := srcRoot.Open(srcName)
+	in, err := srcRoot.OpenFile(srcName, os.O_RDONLY|copySourceOpenFlags, 0)
 	if err != nil {
 		return err
 	}

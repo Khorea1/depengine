@@ -1,6 +1,7 @@
 package httpdownload
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -145,7 +146,7 @@ func resolveGoVersionedArtifact(ctx context.Context, rn run.Runner, mc *config.M
 	if len(data) > maxBytes {
 		return "", "", "", errors.New("go-json: release index exceeds 16 MiB")
 	}
-	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	if err := decoder.Decode(&entries); err != nil {
 		return "", "", "", fmt.Errorf("go-json: parse release index: %w", err)
 	}

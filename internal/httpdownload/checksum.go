@@ -2,6 +2,7 @@ package httpdownload
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/md5"  // #nosec G501 -- Explicit legacy checksum compatibility; not signature or credential verification.
 	"crypto/sha1" // #nosec G505 -- Explicit legacy checksum compatibility; not signature or credential verification.
 	"crypto/sha256"
@@ -222,7 +223,7 @@ func ParseChecksumFileAuto(r io.Reader) (map[string]string, error) {
 	}
 
 	// Sniff the format by looking at the first non-comment line.
-	scanner := bufio.NewScanner(strings.NewReader(string(b)))
+	scanner := bufio.NewScanner(bytes.NewReader(b))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -231,11 +232,11 @@ func ParseChecksumFileAuto(r io.Reader) (map[string]string, error) {
 		// BSD format lines have parentheses and an equals sign:
 		//   ALGORITHM (filename) = hash
 		if strings.Contains(line, "(") && strings.Contains(line, ") =") {
-			return ParseChecksumFileBSDExtended(strings.NewReader(string(b)))
+			return ParseChecksumFileBSDExtended(bytes.NewReader(b))
 		}
 		break
 	}
 
 	// Default to sha256sum format.
-	return ParseChecksumFile(strings.NewReader(string(b)))
+	return ParseChecksumFile(bytes.NewReader(b))
 }

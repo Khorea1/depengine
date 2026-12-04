@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -240,9 +241,9 @@ func mergeDefaultsInto(result, layer *Schema) {
 		case "MethodOrder":
 			result.Defaults.MethodOrder = append([]string(nil), layer.Defaults.MethodOrder...)
 		case "ArchMap":
-			result.Defaults.ArchMap = cloneStringMap(layer.Defaults.ArchMap)
+			result.Defaults.ArchMap = maps.Clone(layer.Defaults.ArchMap)
 		case "OSMap":
-			result.Defaults.OSMap = cloneStringMap(layer.Defaults.OSMap)
+			result.Defaults.OSMap = maps.Clone(layer.Defaults.OSMap)
 		}
 		result.defaultsPresence[field] = true
 	}
@@ -719,11 +720,11 @@ func mergeMethodConfigs(lower, upper *MethodCandidate, pc *provenanceCollector) 
 		result.presence["When"] = true
 	}
 	if upper.presence["ArchMap"] {
-		result.ArchMap = cloneStringMap(upper.ArchMap)
+		result.ArchMap = maps.Clone(upper.ArchMap)
 		result.presence["ArchMap"] = true
 	}
 	if upper.presence["OSMap"] {
-		result.OSMap = cloneStringMap(upper.OSMap)
+		result.OSMap = maps.Clone(upper.OSMap)
 		result.presence["OSMap"] = true
 	}
 	if upper.presence["Requires"] {

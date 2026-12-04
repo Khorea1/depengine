@@ -13,6 +13,41 @@ cleanup() {
 trap cleanup 0
 trap 'exit 1' 1 2 3 15
 
+notes_only() {
+	base=$1
+	tip=$2
+	case "$base" in *[!0]*) ;; *) return 1 ;; esac
+	git rev-parse --verify "$base^{commit}" >/dev/null 2>&1 || return 1
+	git merge-base --is-ancestor "$base" "$tip" || return 1
+	base_module=$(git ls-tree "$base" -- go.mod) || return 1
+	tip_module=$(git ls-tree "$tip" -- go.mod) || return 1
+	[ -z "$base_module$tip_module" ] || return 1
+	printf '.beads/issues.jsonl\0' > "$scratch/expected" || return 1
+	git diff-tree --no-commit-id --name-only --no-renames -r -z "$base" "$tip" > "$scratch/paths" || return 1
+	cmp -s "$scratch/expected" "$scratch/paths" || return 1
+	merges=$(git rev-list --merges "$base..$tip") || return 1
+	[ -z "$merges" ] || return 1
+	git rev-list "$base..$tip" > "$scratch/commits" || return 1
+	while IFS= read -r oid; do
+		git diff-tree --no-commit-id --name-only --no-renames -r -z "$oid^" "$oid" > "$scratch/paths" || return 1
+		cmp -s "$scratch/expected" "$scratch/paths" || return 1
+	done < "$scratch/commits"
+	git show "$tip:.beads/issues.jsonl" > "$scratch/issues" || return 1
+	python3 - "$scratch/issues" 2>/dev/null <<'PY'
+import json, sys
+ids = set()
+with open(sys.argv[1], encoding="utf-8") as stream:
+    for line in stream:
+        obj = json.loads(line, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
+        if not isinstance(obj, dict):
+            raise ValueError("expected JSON object")
+        issue_id = obj.get("id")
+        if not isinstance(issue_id, str) or not issue_id or issue_id in ids:
+            raise ValueError("invalid or duplicate issue id")
+        ids.add(issue_id)
+PY
+}
+
 validated=''
 while read -r local_ref local_oid remote_ref remote_oid; do
 	case "$local_oid" in
@@ -27,6 +62,11 @@ while read -r local_ref local_oid remote_ref remote_oid; do
 	case " $validated " in
 		*" $commit "*) continue ;;
 	esac
+
+	if notes_only "$remote_oid" "$commit"; then
+		echo "pre-push: validated notes-only update for $local_ref ($commit)"
+		continue
+	fi
 
 	if ! command -v go >/dev/null 2>&1 || ! command -v golangci-lint >/dev/null 2>&1; then
 		echo "pre-push: Go and golangci-lint are required to validate $local_ref" >&2

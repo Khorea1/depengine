@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/Khorea1/depengine/internal/methodkind"
 	"github.com/Khorea1/depengine/internal/platform"
@@ -9,17 +10,6 @@ import (
 
 // fieldPresence records declaration metadata used only while layering.
 type fieldPresence map[string]bool
-
-func clonePresence(in fieldPresence) fieldPresence {
-	if in == nil {
-		return nil
-	}
-	out := make(fieldPresence, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
-}
 
 // Schema is the fully-normalized in-memory form of schema.toml after parsing.
 type Schema struct {
@@ -164,7 +154,7 @@ func cloneTool(tool *Tool) *Tool {
 		return nil
 	}
 	out := *tool
-	out.presence = clonePresence(tool.presence)
+	out.presence = maps.Clone(tool.presence)
 	if tool.Recipe != nil {
 		recipe := *tool.Recipe
 		out.Recipe = &recipe
@@ -222,14 +212,14 @@ func cloneMethod(method *MethodCandidate) *MethodCandidate {
 		return nil
 	}
 	out := *method
-	out.presence = clonePresence(method.presence)
+	out.presence = maps.Clone(method.presence)
 	out.Requires = append([]string(nil), method.Requires...)
 	out.PreInstall = cloneHooks(method.PreInstall)
 	out.PostInstall = cloneHooks(method.PostInstall)
 	out.Sources = cloneSources(method.Sources)
 	out.Distributions = cloneDistributions(method.Distributions)
-	out.ArchMap = cloneStringMap(method.ArchMap)
-	out.OSMap = cloneStringMap(method.OSMap)
+	out.ArchMap = maps.Clone(method.ArchMap)
+	out.OSMap = maps.Clone(method.OSMap)
 	if method.SecretRef != nil {
 		secretRef := *method.SecretRef
 		out.SecretRef = &secretRef
@@ -279,17 +269,6 @@ func cloneCondition(in *Condition) *Condition {
 	return &out
 }
 
-func cloneStringMap(in map[string]string) map[string]string {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
-}
-
 func cloneAnyMap(in map[string]any) map[string]any {
 	if in == nil {
 		return nil
@@ -306,7 +285,7 @@ func cloneAny(v any) any {
 	case map[string]any:
 		return cloneAnyMap(value)
 	case map[string]string:
-		return cloneStringMap(value)
+		return maps.Clone(value)
 	case []any:
 		out := make([]any, len(value))
 		for i := range value {
@@ -343,7 +322,7 @@ func cloneDistributions(in []Distribution) []Distribution {
 		if d.When != nil {
 			out[i].When = cloneCondition(d.When)
 		}
-		out[i].Entrypoints = cloneStringMap(d.Entrypoints)
+		out[i].Entrypoints = maps.Clone(d.Entrypoints)
 	}
 	return out
 }
