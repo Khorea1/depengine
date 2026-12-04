@@ -16,6 +16,10 @@ func TestAddTools(t *testing.T) {
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	initialInfo, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd := newAddCmd()
 	var out, stderr bytes.Buffer
 	cmd.SetOut(&out)
@@ -102,7 +106,7 @@ func TestAddTools(t *testing.T) {
 		t.Fatalf("existing comment lost: %s (%v)", got, err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || info.Mode().Perm() != initialInfo.Mode().Perm() {
 		t.Fatalf("permissions changed: %v (%v)", info, err)
 	}
 	if err := addTools(path, []string{"invalid/name"}, false, cmd); err == nil {
