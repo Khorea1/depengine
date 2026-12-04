@@ -8,6 +8,7 @@ import (
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
+	"github.com/Khorea1/depengine/internal/methodkind"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/run"
 )
@@ -16,14 +17,15 @@ import (
 // output and the documented `--json` object are both rendered from it, so the
 // two surfaces can never disagree about origins, candidates or identity.
 type whyReport struct {
-	Tool            string                 `json:"tool"`
-	Description     string                 `json:"description,omitempty"`
-	Recipe          *whyRecipe             `json:"recipe,omitempty"`
-	FieldProvenance []whyFieldProv         `json:"field_provenance,omitempty"`
-	CatalogUpdate   *whyCatalogUpdate      `json:"catalog_update,omitempty"`
-	Candidates      []whyCandidate         `json:"candidates"`
-	Selected        *whySelectedMethod     `json:"selected,omitempty"`
-	Recovery        []exec.RecoveryFinding `json:"recovery,omitempty"`
+	Tool                string                 `json:"tool"`
+	Description         string                 `json:"description,omitempty"`
+	Recipe              *whyRecipe             `json:"recipe,omitempty"`
+	FieldProvenance     []whyFieldProv         `json:"field_provenance,omitempty"`
+	CatalogUpdate       *whyCatalogUpdate      `json:"catalog_update,omitempty"`
+	Candidates          []whyCandidate         `json:"candidates"`
+	Selected            *whySelectedMethod     `json:"selected,omitempty"`
+	Recovery            []exec.RecoveryFinding `json:"recovery,omitempty"`
+	candidateProvenance []whyCandidateProvenance
 }
 
 // whyRecipe identifies the catalog recipe a tool was resolved from. Layer is
@@ -110,6 +112,7 @@ func buildWhyReport(toolName string, tool *config.Tool, provenance []config.Fiel
 		}
 	}
 	report.FieldProvenance = collapseFieldProvenance(provenance)
+	report.candidateProvenance = collectWhyCandidateProvenance(tool, provenance)
 	report.CatalogUpdate = catalogUpdateImpact(report.FieldProvenance)
 
 	for _, attempt := range attempts {
@@ -143,6 +146,138 @@ func buildWhyReport(toolName string, tool *config.Tool, provenance []config.Fiel
 		break
 	}
 	return report
+}
+
+type whyCandidateProvenance struct {
+	kind, label            string
+	contributors, replaced []string
+	inferred               bool
+	fields                 []whyCandidateFieldOrigin
+}
+
+type whyCandidateFieldOrigin struct {
+	name, origin string
+}
+
+type whyCandidateFieldState struct {
+	origin  string
+	mapKeys map[string]string
+	isMap   bool
+}
+
+type whyCandidateOrigin struct {
+	whyCandidateProvenance
+	fields map[string]whyCandidateFieldState
+}
+
+func collectCandidateConfigOrigins(fields map[string]whyCandidateFieldState, method *config.MethodCandidate, layer string) {
+	contract, ok := methodkind.Lookup(method.Kind)
+	if !ok {
+		return
+	}
+	for key, value := range method.Config {
+		if _, ok := contract.Fields[key]; !ok {
+			continue
+		}
+		name := "config." + key
+		state := fields[name]
+		if entries, ok := value.(map[string]any); ok && config.MethodConfigFieldStrategy[key] == config.MergeMapMerge {
+			if !state.isMap {
+				state = whyCandidateFieldState{origin: layer, mapKeys: make(map[string]string), isMap: true}
+			}
+			for k := range entries {
+				state.mapKeys[k] = layer
+			}
+		} else {
+			state = whyCandidateFieldState{origin: layer}
+		}
+		fields[name] = state
+	}
+}
+
+func candidateFieldOrigin(state whyCandidateFieldState) string {
+	if !state.isMap || len(state.mapKeys) == 0 {
+		return state.origin
+	}
+	layers := make(map[string]bool)
+	for _, layer := range state.mapKeys {
+		layers[layer] = true
+	}
+	var result []string
+	for _, layer := range []string{config.LayerCatalog, config.LayerManifest, config.LayerSchema} {
+		if layers[layer] {
+			result = append(result, layer)
+		}
+	}
+	return strings.Join(result, ",")
+}
+
+func effectiveCandidateFieldOrigins(method *config.MethodCandidate, fields map[string]whyCandidateFieldState) []whyCandidateFieldOrigin {
+	var result []whyCandidateFieldOrigin
+	for name, state := range fields {
+		if strings.HasPrefix(name, "config.") {
+			if _, ok := method.Config[strings.TrimPrefix(name, "config.")]; !ok {
+				continue
+			}
+		}
+		result = append(result, whyCandidateFieldOrigin{name, candidateFieldOrigin(state)})
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].name < result[j].name })
+	return result
+}
+
+func collectWhyCandidateProvenance(tool *config.Tool, provenance []config.FieldSource) []whyCandidateProvenance {
+	if tool == nil {
+		return nil
+	}
+	var values map[string]any
+	for _, field := range provenance {
+		if field.Field == "Methods" {
+			values = field.Values
+		}
+	}
+	if len(values) == 0 {
+		return nil
+	}
+	type identity struct{ kind, label string }
+	origins := make(map[identity]whyCandidateOrigin)
+	for _, layer := range []string{config.LayerCatalog, config.LayerManifest, config.LayerSchema} {
+		methods, _ := values[layer].([]*config.MethodCandidate)
+		for _, method := range methods {
+			if method == nil {
+				continue
+			}
+			key := identity{method.Kind, method.Label}
+			entry := origins[key]
+			if entry.fields == nil {
+				entry.fields = make(map[string]whyCandidateFieldState)
+			}
+			entry.kind, entry.label = method.Kind, method.Label
+			if method.ReplacesLowerCandidate() {
+				entry.replaced = append(entry.replaced, entry.contributors...)
+				entry.contributors = nil
+				clear(entry.fields)
+			}
+			entry.contributors = append(entry.contributors, layer)
+			for _, field := range method.DeclaredCandidateFields() {
+				entry.fields[field] = whyCandidateFieldState{origin: layer}
+			}
+			collectCandidateConfigOrigins(entry.fields, method, layer)
+			origins[key] = entry
+		}
+	}
+	var result []whyCandidateProvenance
+	for _, method := range tool.Methods {
+		if method == nil {
+			continue
+		}
+		if entry, ok := origins[identity{method.Kind, method.Label}]; ok {
+			entry.inferred = method.Inferred
+			entry.whyCandidateProvenance.fields = effectiveCandidateFieldOrigins(method, entry.fields)
+			result = append(result, entry.whyCandidateProvenance)
+		}
+	}
+	return result
 }
 
 // collapseFieldProvenance keeps the last entry per field, which carries the
@@ -263,12 +398,7 @@ func renderWhyAudit(w io.Writer, report *whyReport) {
 		_, _ = fmt.Fprintf(w, "  path:   %s\n", report.Recipe.Path)
 		_, _ = fmt.Fprintf(w, "  digest: %s\n", report.Recipe.Digest)
 	} else {
-		_, _ = fmt.Fprintln(w, "Recipe: none (tool is defined by the project schema and personal manifest)")
-	}
-	if report.Selected != nil {
-		_, _ = fmt.Fprintf(w, "Selected: %s #%d (%s; %s)\n", report.Selected.displayName(), report.Selected.Candidate, report.Selected.Status, report.Selected.Reason)
-	} else {
-		_, _ = fmt.Fprintln(w, "Selected: none (no candidate is able to install on this host)")
+		_, _ = fmt.Fprintln(w, "Recipe: no catalog recipe resolved")
 	}
 	if report.CatalogUpdate != nil {
 		switch {
@@ -282,6 +412,22 @@ func renderWhyAudit(w io.Writer, report *whyReport) {
 			_, _ = fmt.Fprintf(w, "Catalog update: no effect (shielded by more specific layers: %s)\n", strings.Join(report.CatalogUpdate.Overridden, ", "))
 		default:
 			_, _ = fmt.Fprintln(w, "Catalog update: no effect (the tool has no catalog-sourced field)")
+		}
+	}
+	if len(report.candidateProvenance) > 0 {
+		_, _ = fmt.Fprintln(w, "\nCandidate provenance (effective declarations, before selection):")
+		for _, candidate := range report.candidateProvenance {
+			_, _ = fmt.Fprintf(w, "  kind=%q label=%q: layers=%s", run.RedactSensitiveText(candidate.kind), run.RedactSensitiveText(candidate.label), strings.Join(candidate.contributors, ","))
+			if candidate.inferred {
+				_, _ = fmt.Fprint(w, " (inferred)")
+			}
+			if len(candidate.replaced) > 0 {
+				_, _ = fmt.Fprintf(w, " replaced=%s", strings.Join(candidate.replaced, ","))
+			}
+			_, _ = fmt.Fprintln(w)
+			for _, field := range candidate.fields {
+				_, _ = fmt.Fprintf(w, "    %s: origin=%s\n", field.name, field.origin)
+			}
 		}
 	}
 	if len(report.FieldProvenance) == 0 {

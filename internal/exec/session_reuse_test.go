@@ -379,3 +379,52 @@ func TestExecuteUsesCurrentClanPackageOverrideForEachRun(t *testing.T) {
 		}
 	}
 }
+
+func TestExecuteExplicitCandidateOrderAfterLayerReplacement(t *testing.T) {
+	lower, err := config.ParseProjectSchemaBytes("lower.toml", []byte(`schema_version=1
+[tools.demo]
+candidates=[{kind="cargo", label="a", config={pkg="second"}}, {kind="cargo", label="z", config={pkg="old"}}]
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upper, err := config.ParseProjectSchemaBytes("upper.toml", []byte(`schema_version=1
+[tools.demo]
+candidates=[{kind="cargo", label="z", config={pkg="first"}}]
+candidate_order=[{kind="cargo", label="z"}, {kind="cargo", label="a"}]
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter := &sessionReuseAdapter{failTools: map[string]bool{}, installs: map[string]int{}, packages: map[string][]string{}}
+	executor := newSessionReuseExecutor(adapter)
+	report, err := executor.Execute(context.Background(), config.MergeLayers(lower, upper), "")
+	if err != nil || report.Success != 1 {
+		t.Fatalf("Execute: report=%+v err=%v", report, err)
+	}
+	if got := adapter.packageInstalls("demo"); len(got) != 1 || got[0] != "first" {
+		t.Fatalf("installed packages = %v, want first", got)
+	}
+}
+
+func TestExecuteRejectsMissingExplicitCandidateBeforeMutation(t *testing.T) {
+	schema, err := config.ParseProjectSchemaBytes("project.toml", []byte(`schema_version=1
+[tools.demo]
+candidates=[{kind="cargo", config={pkg="first"}}]
+candidate_order=[{kind="cargo"}, {kind="native"}]
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter := &sessionReuseAdapter{failTools: map[string]bool{}, installs: map[string]int{}, packages: map[string][]string{}}
+	executor := newSessionReuseExecutor(adapter)
+	if _, err := executor.Execute(context.Background(), schema, ""); err == nil {
+		t.Fatal("invalid candidate order was accepted")
+	}
+	if got := adapter.packageInstalls("demo"); len(got) != 0 {
+		t.Fatalf("mutation occurred: %v", got)
+	}
+	if _, err := executor.LockToolApplies(schema.Tools["demo"], ""); err == nil {
+		t.Fatal("lock preflight accepted invalid candidate order")
+	}
+}

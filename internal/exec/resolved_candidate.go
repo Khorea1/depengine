@@ -18,6 +18,9 @@ func (ex *Executor) ExecuteResolvedUpgradeCandidate(ctx context.Context, schema 
 	if schema == nil || tool == nil || method == nil || resolved == nil {
 		return ToolResult{}, fmt.Errorf("schema, tool, method, and resolved plan are required")
 	}
+	if err := tool.CandidateOrderError(); err != nil {
+		return ToolResult{}, err
+	}
 	if expectedPrevious.ObservedOnly {
 		return ToolResult{}, fmt.Errorf("cannot upgrade externally observed tool %q: depengine did not install it", tool.Name)
 	}
@@ -31,14 +34,22 @@ func (ex *Executor) ExecuteResolvedUpgradeCandidate(ctx context.Context, schema 
 		return ToolResult{}, fmt.Errorf("resolved plan does not match tool %q and method %q", tool.Name, method.Kind)
 	}
 	matched := false
-	for _, candidate := range tool.Methods {
-		if candidate == method || method.DeclaredCandidate == candidate {
+	dangerous := len(tool.PreInstall) > 0 || len(tool.PostInstall) > 0 || methodRunsArbitraryCode(tool, method)
+	for _, candidate := range ex.SelectedMethods(tool, clan) {
+		if candidate == method || method.DeclaredCandidate == candidate ||
+			candidate.DeclaredCandidate == method ||
+			(method.DeclaredCandidate != nil && method.DeclaredCandidate == candidate.DeclaredCandidate) {
 			matched = true
-			break
+		}
+		if !dangerous && methodRunsArbitraryCode(tool, candidate) {
+			dangerous = true
 		}
 	}
 	if !matched {
-		return ToolResult{}, fmt.Errorf("method %q is not a candidate of tool %q", method.Kind, tool.Name)
+		return ToolResult{}, fmt.Errorf("method %q is not selected for tool %q", method.Kind, tool.Name)
+	}
+	if !ex.allowArbitraryCode && dangerous {
+		return ToolResult{}, fmt.Errorf("tool %q requires --allow-arbitrary-code", tool.Name)
 	}
 
 	start := time.Now()
@@ -53,9 +64,6 @@ func (ex *Executor) ExecuteResolvedUpgradeCandidate(ctx context.Context, schema 
 	}
 	if err := ex.recoverAndRecord(housekeepingCtx, rc); err != nil {
 		return ToolResult{}, err
-	}
-	if !ex.allowArbitraryCode && ex.hasDangerousMethod(rc, tool) {
-		return ToolResult{}, fmt.Errorf("tool %q requires --allow-arbitrary-code", tool.Name)
 	}
 	toolCtx := omitToolSecretEnvironment(housekeepingCtx, tool)
 	if ex.toolTimeout > 0 {

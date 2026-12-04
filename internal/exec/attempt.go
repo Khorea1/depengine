@@ -725,6 +725,7 @@ func (ex *Executor) failPostInstallVerification(ac *candidateAttempt, result *To
 	} else {
 		detail += "; install command succeeded, but external effects may remain"
 	}
+	result.fallbackStopped = true
 	ex.failCandidate(ac, result, detail)
 	ex.logWarn(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "post_install_verification_failed", "error", result.Error)
 	return finishTool
@@ -829,6 +830,7 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 	}
 
 	if IsTerminalMethodError(err) {
+		result.fallbackStopped = true
 		// Terminal install failures (integrity mismatches and other
 		// contract-terminal errors) must not silently switch source to the
 		// next method. With an active preparation transaction the commit
@@ -858,12 +860,14 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 				return ex.finishInstalled(ac, result)
 			}
 		}
+		result.fallbackStopped = true
 		_ = ac.prepared.leaveCommitUnresolved()
 		ex.failCandidate(ac, result, fmt.Sprintf("install failed after transactional preparation: %v; %s", err, unresolvedCommitMessage))
 		ex.logWarn(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "commit_unresolved", "error", result.Error)
 		return finishTool
 	}
 	if rollbackErr := ac.prepared.rollback(ac.toolCtx); rollbackErr != nil {
+		result.fallbackStopped = true
 		ex.failCandidate(ac, result, fmt.Sprintf("install failed: %v; source rollback failed: %v", err, rollbackErr))
 		ex.logWarn(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "rollback_failed", "error", result.Error)
 		return finishTool
@@ -885,6 +889,7 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 		ex.logWarn(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "install_not_started", "error", err.Error())
 		return nextMethod
 	}
+	result.fallbackStopped = true
 	detail := fmt.Sprintf("install outcome unknown after invoking %s: %v; inspect the package manager before retrying or changing methods", ac.displayKind, err)
 	ex.failCandidate(ac, result, detail)
 	ex.logWarn(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "install_outcome_unknown", "error", result.Error)

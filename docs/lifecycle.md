@@ -11,6 +11,10 @@ depengine removes only what it can show it installed. This page covers what
 | `observed_only` (`observed` in `status`) | Already present when `install` ran | Refused |
 | no schema path (legacy records) | Provenance unknown | Refused, even if the target is gone |
 
+In the human `status` table, Status describes reconciliation, while Provenance
+shows `recorded`, `external`, `unknown`, or `not tracked`. A recorded schema
+path does not establish exclusive ownership or authorize removal by itself.
+
 To let depengine manage an observed tool: remove the external install yourself,
 run `depengine forget <tool>`, then `depengine install`. A new `install` while
 the external package remains observes it again.

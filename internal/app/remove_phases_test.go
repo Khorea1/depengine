@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -340,6 +341,67 @@ func TestValidateRemoveFlagsOK(t *testing.T) {
 		if err := validateRemoveFlags(tc.all, tc.only); err != nil {
 			t.Errorf("%s: expected nil, got %v", tc.name, err)
 		}
+	}
+}
+
+func TestRemoveAllPreviewShowsScopedTargetsWithoutClaimingRemoval(t *testing.T) {
+	st := &state.State{Tools: map[string]state.ToolState{
+		"z":      {Method: "cargo", OwnerSchemaPath: "/project/schema.toml"},
+		"a":      {Method: "native", OwnerSchemaPath: "/project/schema.toml", ObservedOnly: true},
+		"legacy": {Method: "native"},
+	}}
+	all, only := true, ""
+	targets := collectRemovalTargets(st, &all, &only, nil, "/project/schema.toml")
+	var out bytes.Buffer
+	if err := renderRemoveAllTargets(&out, st, targets, true); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	if !strings.Contains(text, `"a": method="native", provenance=externally observed, schema="/project/schema.toml"; consequence=refused: externally observed; tracking remains`) ||
+		!strings.Contains(text, `"z": method="cargo", provenance=recorded installation; ownership not yet verified, schema="/project/schema.toml"; consequence=unknown until identity and presence are verified`) ||
+		strings.Contains(text, `"legacy"`) || strings.Index(text, `"a"`) > strings.Index(text, `"z"`) ||
+		!strings.Contains(text, "checks can refuse") || !strings.Contains(text, "state snapshot") {
+		t.Fatalf("unexpected preview: %s", text)
+	}
+	out.Reset()
+	if err := renderRemoveAllTargets(&out, st, collectRemovalTargets(st, &all, &only, nil, ""), false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"legacy": method="native", provenance=installation provenance unknown, schema=""; consequence=refused: no recorded installation provenance; tracking remains`) {
+		t.Fatalf("missing legacy refusal: %s", out.String())
+	}
+}
+
+type confirmPreviewReader struct {
+	t      *testing.T
+	stderr *bytes.Buffer
+}
+
+func (r confirmPreviewReader) Read(p []byte) (int, error) {
+	if !strings.Contains(r.stderr.String(), `"probe": method="native", provenance=externally observed, schema=""; consequence=refused: externally observed; tracking remains`) {
+		r.t.Error("target preview was not written before requesting consent")
+	}
+	return strings.NewReader("y\n").Read(p)
+}
+
+func TestConfirmRemoveAllJSONShowsTargetsBeforeConsent(t *testing.T) {
+	st := &state.State{Tools: map[string]state.ToolState{
+		"probe": {Method: "native", ObservedOnly: true},
+	}}
+	all, force := true, false
+	var stderr bytes.Buffer
+	proceed, err := confirmRemoveAllPreviewWith(&all, &force, true, true, confirmPreviewReader{t, &stderr}, &stderr, st, map[string]bool{"probe": true}, false)
+	if err != nil || !proceed {
+		t.Fatalf("confirmation: proceed=%v err=%v", proceed, err)
+	}
+	if got := stderr.String(); !strings.Contains(got, `"probe": method="native", provenance=externally observed`) || !strings.Contains(got, "checks can refuse") {
+		t.Fatalf("JSON confirmation omitted target preview: %q", got)
+	}
+	stderr.Reset()
+	force = true
+	proceed, err = confirmRemoveAllPreviewWith(&all, &force, true, false, strings.NewReader(""), &stderr, st, map[string]bool{"probe": true}, false)
+	if err != nil || !proceed || stderr.Len() != 0 {
+		t.Fatalf("forced noninteractive JSON changed: proceed=%v err=%v stderr=%q", proceed, err, stderr.String())
 	}
 }
 

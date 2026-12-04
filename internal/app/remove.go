@@ -39,7 +39,7 @@ func newRemoveCmd() *cobra.Command {
 		Long:    ifPT("Observa o alvo rastreado antes da remoção. Alvos comprovadamente ausentes liberam state e ownership; ferramentas apenas observadas externamente, assim como estados drifted, unknown ou broken, não são removidas. Se a instalação mudou fora do depengine, use 'depengine forget' para largar o rastreamento e limpe manualmente.\n\nQuando outra ferramenta rastreada declara o mesmo tipo de método e pacote, a remoção é recusada para preservar um pacote possivelmente compartilhado. Com --all, ferramentas recusadas não abortam a execução: as demais continuam sendo removidas, os registros recusados permanecem intactos e o comando termina com código diferente de zero.\n\nCom --schema, --all libera apenas registros criados por esse schema; registros de outros projetos e registros legados sem dono gravado são preservados e reportados. A remoção explícita de uma ferramenta sob um schema recusa um registro de outro schema, a menos que o schema atual declare essa ferramenta; registros legados sem dono mantêm o comportamento anterior.\n\nRecusa toda remoção enquanto houver uma tentativa de instalação ou journal de preparação ou substituição pendente neste state root. --force não contorna a proteção; --dry-run permanece disponível.", "Observes the tracked target before removal. Proven-absent targets release state and ownership; externally observed tools and drifted, unknown or broken observations preserve state and fail. If the installation changed outside depengine, use 'depengine forget' to drop tracking and clean up manually.\n\nWhen another tracked tool declares the same method kind and package, removal is refused so a possibly shared package is preserved. With --all, refused tools do not abort the run: unrelated tools are still removed, the refused records stay intact, and the command exits non-zero.\n\nWith --schema, --all only releases records that schema created; records from other projects and legacy records without a recorded owner are preserved and reported. An explicit single-tool removal under a schema refuses a record owned by a different schema unless that schema declares the tool, and legacy records without an owner keep their previous behavior.\n\nRefuses all removals while an install attempt or preparation or replacement journal is unresolved in this state root. --force does not bypass the guard; --dry-run remains available."),
 		Example: `  depengine remove bat                  # remove one tool
   depengine remove bat lsd --dry-run    # preview the removal
-  depengine remove --all --force        # remove everything without prompting`,
+  depengine remove --all --dry-run       # inspect tracked targets and removal checks`,
 		GroupID: groupManage,
 		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -153,8 +153,7 @@ func runRemoveWithExecutor(ctx context.Context, removeArgs []string, removeAll, 
 			log.Default.Warn("preserving tools tracked by other schemas or without recorded ownership", "scope", schemaOwner, "tools", strings.Join(preserved, ", "))
 		}
 	}
-
-	proceed, err := confirmRemoveAll(removeAll, removeForce)
+	proceed, err := confirmRemoveAllPreviewWith(removeAll, removeForce, *removeJSON, isInteractive(), os.Stdin, os.Stderr, st, sess.requestedRemoval, *removeDryRun)
 	if err != nil || !proceed {
 		return err
 	}
@@ -180,6 +179,10 @@ func runRemoveWithExecutor(ctx context.Context, removeArgs []string, removeAll, 
 		if err := writeMachineOutput(os.Stdout, "remove", payload); err != nil {
 			return exitWithCode(3)
 		}
+	}
+
+	if hadFailure && *removeAll && !*removeJSON && !*removeDryRun {
+		log.Default.Warn("bulk removal incomplete; successful changes were retained and failed targets remain tracked where possible", "completed", strings.Join(sortedBoolKeys(sess.removedThisRun), ", "), "not_completed", strings.Join(missingBoolKeys(sess.requestedRemoval, sess.removedThisRun), ", "))
 	}
 
 	if hadFailure {
@@ -787,11 +790,44 @@ func crossStateRemovalConflict(toolName string, tracked state.ToolState, clan st
 	return fmt.Sprintf("tool %q installs %s package %q, which another depengine state root still tracks (%s, owner %s); uninstalling it here would break that project; remove it from that state root first (set its XDG_STATE_HOME), or run 'depengine forget %s' in that root only after confirming it no longer needs the package", toolName, kind, pkg, otherState, owner, toolName), nil
 }
 
-// confirmRemoveAll gates --all removals behind an interactive confirmation
-// unless --force is given. Returns proceed=false with a nil error when the
-// user aborts at the prompt.
-func confirmRemoveAll(removeAll, removeForce *bool) (bool, error) {
-	return confirmRemoveAllWith(removeAll, removeForce, isInteractive(), os.Stdin)
+func renderRemoveAllTargets(w io.Writer, st *state.State, targets map[string]bool, dryRun bool) error {
+	names := sortedBoolKeys(targets)
+	if _, err := fmt.Fprintf(w, "Requested tracked targets (%d):\n", len(names)); err != nil {
+		return err
+	}
+	for _, name := range names {
+		tool := st.Tools[name]
+		provenance := "recorded installation; ownership not yet verified"
+		consequence := "unknown until identity and presence are verified"
+		if tool.ObservedOnly {
+			provenance = "externally observed"
+			consequence = "refused: externally observed; tracking remains"
+		} else if tool.OwnerSchemaPath == "" {
+			provenance = "installation provenance unknown"
+			consequence = "refused: no recorded installation provenance; tracking remains"
+		}
+		if _, err := fmt.Fprintf(w, "  %q: method=%q, provenance=%s, schema=%q; consequence=%s\n", name, tool.Method, provenance, tool.OwnerSchemaPath, consequence); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprintln(w, "Removal may uninstall verified targets or release tracking for targets confirmed absent; checks can refuse individual targets. Shared resources may be retained."); err != nil {
+		return err
+	}
+	if dryRun {
+		_, err := fmt.Fprintln(w, "Dry-run uses a state snapshot; targets and checks may change before a real removal.")
+		return err
+	}
+	return nil
+}
+
+// confirmRemoveAllPreviewWith shows the targets before interactive confirmation.
+func confirmRemoveAllPreviewWith(removeAll, removeForce *bool, jsonOutput, interactive bool, input io.Reader, output io.Writer, st *state.State, targets map[string]bool, dryRun bool) (bool, error) {
+	if *removeAll && (!jsonOutput || (!*removeForce && interactive)) {
+		if err := renderRemoveAllTargets(output, st, targets, dryRun); err != nil {
+			return false, err
+		}
+	}
+	return confirmRemoveAllWith(removeAll, removeForce, interactive, input)
 }
 
 func confirmRemoveAllWith(removeAll, removeForce *bool, interactive bool, input io.Reader) (bool, error) {
@@ -802,7 +838,7 @@ func confirmRemoveAllWith(removeAll, removeForce *bool, interactive bool, input 
 		log.Default.Error("stdin is not a terminal; use --force to confirm, or run in an interactive terminal")
 		return false, exitWithCode(2)
 	}
-	fmt.Fprint(os.Stderr, "WARNING: This will remove ALL installed tools tracked by depengine.\nAre you sure? [y/N] ")
+	fmt.Fprint(os.Stderr, "Proceed with the requested tracked targets? [y/N] ")
 	if !confirmationAccepted(input) {
 		fmt.Fprintln(os.Stderr, "Aborted.")
 		return false, nil

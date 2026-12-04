@@ -363,6 +363,10 @@ func newProvenanceState(tool *Tool, layer string) *provenanceState {
 		st.origin[tf.name] = layer
 		st.values[tf.name] = map[string]any{layer: rv.Field(tf.index).Interface()}
 	}
+	if tool.hasClosedCandidates {
+		st.origin["CandidateOrder"] = layer
+		st.values["CandidateOrder"] = map[string]any{layer: tool.closedCandidates}
+	}
 	return st
 }
 
@@ -463,6 +467,9 @@ func recordInitialProvenance(pc *provenanceCollector, tool *Tool, layer string) 
 		value := rv.Field(tf.index).Interface()
 		pc.record(tf.name, layer, nil, nil, value, map[string]any{layer: value}, nil)
 	}
+	if tool.hasClosedCandidates {
+		pc.record("CandidateOrder", layer, nil, nil, tool.closedCandidates, map[string]any{layer: tool.closedCandidates}, nil)
+	}
 }
 
 // assignField copies src into dst. String-slice fields are copied
@@ -521,6 +528,15 @@ func mergeTools(lower, upper *Tool, pc *provenanceCollector, st *provenanceState
 	result := cloneTool(lower)
 	if result.presence == nil {
 		result.presence = fieldPresence{}
+	}
+	if upper.hasClosedCandidates {
+		result.hasClosedCandidates = true
+		result.closedCandidates = append([]candidateIdentity(nil), upper.closedCandidates...)
+		st.declare("CandidateOrder", upperLayer, upper.closedCandidates)
+		st.setOrigin("CandidateOrder", upperLayer)
+		if pc != nil {
+			pc.record("CandidateOrder", upperLayer, upper.closedCandidates, lower.closedCandidates, upper.closedCandidates, st.valuesCopy("CandidateOrder"), st.overriddenFor("CandidateOrder", upperLayer))
+		}
 	}
 
 	rv := reflect.ValueOf(result).Elem()
@@ -665,7 +681,10 @@ func mergeMethodSlices(lower, upper []*MethodCandidate, pc *provenanceCollector)
 	for _, upperMethod := range upper {
 		key := methodKey(upperMethod)
 		if lowerMethod, exists := byKind[key]; exists {
-			merged := mergeMethodConfigs(lowerMethod, upperMethod, pc)
+			merged := cloneMethod(upperMethod)
+			if !upperMethod.replaceCandidate {
+				merged = mergeMethodConfigs(lowerMethod, upperMethod, pc)
+			}
 			byKind[key] = merged
 		} else {
 			byKind[key] = cloneMethod(upperMethod)
@@ -686,6 +705,31 @@ func mergeMethodSlices(lower, upper []*MethodCandidate, pc *provenanceCollector)
 // collide with Kind="http-mirror"+Label="".
 func methodKey(m *MethodCandidate) string {
 	return m.Kind + "\x00" + m.Label
+}
+
+// ReplacesLowerCandidate reports whether this declaration replaces an entire
+// lower-layer candidate with the same kind and label rather than merging it.
+func (m *MethodCandidate) ReplacesLowerCandidate() bool {
+	return m.replaceCandidate
+}
+
+// DeclaredCandidateFields returns the typed properties explicitly declared by
+// this candidate, without exposing their values.
+func (m *MethodCandidate) DeclaredCandidateFields() []string {
+	fields := []struct{ key, name string }{
+		{"When", "when"}, {"ArchMap", "arch_map"}, {"OSMap", "os_map"},
+		{"Requires", "requires"}, {"Sources", "sources"},
+		{"Distributions", "distributions"}, {"PreInstall", "pre_install"},
+		{"PostInstall", "post_install"}, {"SecretRef", "secret_ref"},
+		{"ChecksumSecretRef", "checksum_secret_ref"}, {"SignatureSecretRef", "signature_secret_ref"},
+	}
+	var declared []string
+	for _, field := range fields {
+		if m.presence[field.key] || (field.key == "When" && m.When != nil) {
+			declared = append(declared, field.name)
+		}
+	}
+	return declared
 }
 
 // mergeMethodConfigs merges two MethodCandidate values for the same Kind.

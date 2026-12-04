@@ -46,6 +46,32 @@ depengine validate --catalog "$(pwd)/recipes"
 fields and secret references are rejected, and downloaded artifacts need a
 checksum. Rules and trust model: [security](security.md#catalog-imports).
 
+For a restricted offline Aqua conversion, `depengine catalog aqua-preview` reads
+one local registry YAML file and prints a recipe; it never imports or installs
+it. It currently accepts only explicit GitHub release `.tgz` entries for
+linux/amd64 with explicit archive entrypoints and supported SHA-256 checksum
+metadata. Unrecognized fields, overrides, attestations and unsupported YAML
+constructs are rejected.
+
+```sh
+depengine catalog aqua-preview NAME --input registry.yaml \
+  --source-sha256 INPUT_SHA256 --revision REGISTRY_COMMIT \
+  --version RELEASE_TAG --artifact-sha256 ARTIFACT_SHA256 > NAME.toml
+depengine import NAME.toml --dry-run
+```
+
+The input digest checks bytes against the value supplied by the operator; it
+does **not** establish that those bytes belong to the asserted registry commit.
+The literal artifact digest is also operator-supplied and does not authenticate
+the publisher. The generated recipe enforces it even when Aqua's checksum is
+disabled, uses a direct GitHub release URL rather than Aqua's resolver, and
+sets user scope. It covers only one platform and does not use Aqua's checksum
+sidecar. The generated `method_only = ["http"]` excludes native and all other
+fallback methods unless you deliberately change the recipe; it does not
+preserve Aqua or depengine fallback policy. Independently verify the source,
+release, digest and entrypoints before importing. Unsupported Aqua metadata
+must not be discarded to force a conversion.
+
 ## Lock interaction
 
 The lock records each catalog recipe's content digest. A frozen install fails

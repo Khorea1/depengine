@@ -50,6 +50,23 @@ depengine status     # what depengine recorded
 Commit `schema.toml`. Contributors run `depengine install` after cloning and get
 the same tools through whatever methods their machine supports.
 
+Add tools to an existing schema without editing TOML or installing anything:
+
+```sh
+depengine add bat ripgrep --dry-run  # review the resulting schema
+depengine add bat ripgrep
+depengine why ripgrep --fields      # inspect candidates and field origins
+```
+
+Each new declaration records only the tool identity; it selects no installation
+method. A catalog recipe or manifest can supply methods. Without one, add an
+explicit method (for example `native = "ripgrep"`) or the tool remains inert.
+Review the effective candidates with `why`; package availability is not verified.
+For an Aqua-based catalog recipe,
+use `depengine catalog new NAME --from aqua:OWNER/REPO --version VERSION`
+and review its output before importing it. This delegates to mise; it does not
+translate Aqua registry metadata into native depengine methods.
+
 When package names differ per manager, or a tool comes from a language
 ecosystem:
 

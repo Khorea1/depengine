@@ -251,3 +251,26 @@ app = { http = { url = "https://example.invalid/{distro_family}/{kernel}/app" } 
 		t.Fatalf("expanded url = %q", got)
 	}
 }
+
+func TestExplicitNativeReplacementClearsInferredIdentity(t *testing.T) {
+	manifest := parseLayerForMerge(t, true, `
+[packages]
+app = { cargo = "example" }
+`, nil)
+	for _, declaration := range []string{
+		`app = { native = "new-package" }`,
+		`app = { candidates = [{ kind = "native", config = { pkg = "new-package" } }] }`,
+	} {
+		project := parseLayerForMerge(t, false, "[tools]\n"+declaration+"\n", nil)
+		merged := MergeLayers(manifest, project)
+		var native *MethodCandidate
+		for _, method := range merged.Tools["app"].Methods {
+			if method.Kind == "native" {
+				native = method
+			}
+		}
+		if native == nil || native.Inferred || native.Config["pkg"] != "new-package" {
+			t.Fatalf("native identity was not replaced: %+v", native)
+		}
+	}
+}
