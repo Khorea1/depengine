@@ -19,6 +19,7 @@ import (
 type whyReport struct {
 	Tool                string                 `json:"tool"`
 	Description         string                 `json:"description,omitempty"`
+	Dependencies        *whyDependencies       `json:"dependencies,omitempty"`
 	Recipe              *whyRecipe             `json:"recipe,omitempty"`
 	FieldProvenance     []whyFieldProv         `json:"field_provenance,omitempty"`
 	CatalogUpdate       *whyCatalogUpdate      `json:"catalog_update,omitempty"`
@@ -26,6 +27,30 @@ type whyReport struct {
 	Selected            *whySelectedMethod     `json:"selected,omitempty"`
 	Recovery            []exec.RecoveryFinding `json:"recovery,omitempty"`
 	candidateProvenance []whyCandidateProvenance
+}
+
+type whyDependencies struct {
+	Required           []string `json:"required"`
+	OptionalSelected   []string `json:"optional_selected"`
+	OptionalUnselected []string `json:"optional_unselected"`
+}
+
+func renderWhyDependencies(w io.Writer, deps *whyDependencies) {
+	if deps == nil {
+		return
+	}
+	for _, group := range []struct {
+		label string
+		names []string
+	}{
+		{"Required", deps.Required},
+		{"Optional selected", deps.OptionalSelected},
+		{"Optional not selected", deps.OptionalUnselected},
+	} {
+		if len(group.names) > 0 {
+			_, _ = fmt.Fprintf(w, "  %s: %s\n", group.label, strings.Join(group.names, ", "))
+		}
+	}
 }
 
 // whyRecipe identifies the catalog recipe a tool was resolved from. Layer is
@@ -100,6 +125,35 @@ func buildWhyReport(toolName string, tool *config.Tool, provenance []config.Fiel
 	}
 	if tool != nil {
 		report.Description = run.RedactSensitiveText(tool.Description)
+		if len(tool.OptionalRequires) > 0 {
+			deps := &whyDependencies{
+				Required:           tool.Requires,
+				OptionalSelected:   []string{},
+				OptionalUnselected: []string{},
+			}
+			if deps.Required == nil {
+				deps.Required = []string{}
+			}
+			required := make(map[string]bool, len(tool.Requires))
+			for _, name := range tool.Requires {
+				required[name] = true
+			}
+			selected := make(map[string]bool)
+			for _, name := range tool.GraphDependencies() {
+				selected[name] = true
+			}
+			for _, name := range tool.OptionalRequires {
+				if required[name] {
+					continue
+				}
+				if selected[name] {
+					deps.OptionalSelected = append(deps.OptionalSelected, name)
+				} else {
+					deps.OptionalUnselected = append(deps.OptionalUnselected, name)
+				}
+			}
+			report.Dependencies = deps
+		}
 	}
 	if tool != nil && tool.Recipe != nil {
 		report.Recipe = &whyRecipe{

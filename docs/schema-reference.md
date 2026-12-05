@@ -1199,6 +1199,14 @@ depengine update --without-optional --lock server.lock
 depengine install --without-optional --lock server.lock --frozen-lockfile
 ```
 
+For example, to opt into only `bat` and `fzf` for a shell that declares
+`optional_requires = ["bat", "lsd", "memy", "fzf"]`, use
+`depengine install --only zsh --with-optional=bat,fzf`. This selects those
+optional edges for this invocation; it does not prevent `lsd` or `memy` from
+being installed if they are independent roots. Declare them as
+`dependency_only = true` if they should be installed only when selected as
+dependencies or requested explicitly.
+
 Candidate-only prerequisites are declared inside the method. They run lazily
 only if that candidate is reached, and a failure discards that candidate while
 allowing fallback:

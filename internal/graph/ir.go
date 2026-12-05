@@ -67,6 +67,7 @@ type Edge struct {
 	State          EdgeState
 	Guard          Guard
 	Method         string
+	Optional       string
 	Candidate      int
 	CandidateKnown bool
 }

@@ -116,12 +116,14 @@ native = true
 				t.Fatal(err)
 			}
 			for _, extra := range []string{"extra", "other"} {
-				want := false
+				selection := "optional not selected"
 				for _, name := range tc.extras {
-					want = want || extra == name
+					if extra == name {
+						selection = "optional selected"
+					}
 				}
-				if strings.Contains(out, extra) != want {
-					t.Fatalf("%s: %s", extra, out)
+				if !strings.Contains(out, extra+" -.->|"+selection+"| app") {
+					t.Fatalf("%s (%s): %s", extra, selection, out)
 				}
 			}
 		})

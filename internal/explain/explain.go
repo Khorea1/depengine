@@ -182,12 +182,13 @@ var fieldSections = []struct {
 // fieldExamples keeps hand-written TOML for fields where a generated
 // placeholder would not teach the shape.
 var fieldExamples = map[string]string{ //nolint:gosec // G101: schema placeholders printed by explain, not credentials.
-	"tool.requires":        `requires = ["git"]`,
-	"tool.requires_when":   `requires_when = { fontconfig = { target_family = ["unix"] } }`,
-	"tool.tags":            `tags = ["shell"]`,
-	"tool.method_prefer":   `method_prefer = ["cargo"]`,
-	"tool.method_only":     `method_only = ["github"]`,
-	"tool.dependency_only": `dependency_only = true`,
+	"tool.requires":          `requires = ["git"]`,
+	"tool.optional_requires": `optional_requires = ["bat", "fzf"]`,
+	"tool.requires_when":     `requires_when = { fontconfig = { target_family = ["unix"] } }`,
+	"tool.tags":              `tags = ["shell"]`,
+	"tool.method_prefer":     `method_prefer = ["cargo"]`,
+	"tool.method_only":       `method_only = ["github"]`,
+	"tool.dependency_only":   `dependency_only = true`,
 
 	"condition.distro_family":      `distro_family = ["debian"]`,
 	"condition.distro_id":          `distro_id = ["ubuntu"]`,
@@ -206,12 +207,13 @@ var fieldExamples = map[string]string{ //nolint:gosec // G101: schema placeholde
 	"condition.is_container":       `is_container = false`,
 	"condition.is_android":         `is_android = true`,
 
-	"defaults.manager":       `manager = "native"`,
-	"defaults.aur_helper":    `aur_helper = "yay"`,
-	"defaults.method_prefer": `method_prefer = ["cargo"]`,
-	"defaults.method_order":  `method_order = ["github"]`,
-	"defaults.arch_map":      `arch_map = { x86_64 = "amd64", aarch64 = "arm64" }`,
-	"defaults.os_map":        `os_map = { darwin = "macos" }`,
+	"defaults.manager":               `manager = "native"`,
+	"defaults.optional_dependencies": `optional_dependencies = ["fzf"]`,
+	"defaults.aur_helper":            `aur_helper = "yay"`,
+	"defaults.method_prefer":         `method_prefer = ["cargo"]`,
+	"defaults.method_order":          `method_order = ["github"]`,
+	"defaults.arch_map":              `arch_map = { x86_64 = "amd64", aarch64 = "arm64" }`,
+	"defaults.os_map":                `os_map = { darwin = "macos" }`,
 
 	"manifest.allow_new_tools": `allow_new_tools = true`,
 
@@ -221,14 +223,16 @@ var fieldExamples = map[string]string{ //nolint:gosec // G101: schema placeholde
 
 // fieldDocs overrides the section document for one field.
 var fieldDocs = map[string]string{
-	"tool.requires":        schemaDoc + "#tool-to-tool-dependency",
-	"tool.requires_when":   schemaDoc + "#tool-to-tool-dependency",
-	"tool.dependency_only": schemaDoc + "#virtual-tools-dependency-groups-with-no-methods",
-	"tool.method_prefer":   schemaDoc + "#per-tool-method-control",
-	"tool.method_only":     schemaDoc + "#per-tool-method-control",
-	"tool.tags":            cliDoc + "#depengine-install-flags",
-	"defaults.manager":     schemaDoc + "#naming-a-tool",
-	"defaults.aur_helper":  schemaDoc + "#method-reference",
+	"tool.requires":                  schemaDoc + "#tool-to-tool-dependency",
+	"tool.optional_requires":         schemaDoc + "#optional-dependencies",
+	"tool.requires_when":             schemaDoc + "#tool-to-tool-dependency",
+	"tool.dependency_only":           schemaDoc + "#virtual-tools-dependency-groups-with-no-methods",
+	"tool.method_prefer":             schemaDoc + "#per-tool-method-control",
+	"tool.method_only":               schemaDoc + "#per-tool-method-control",
+	"tool.tags":                      cliDoc + "#depengine-install-flags",
+	"defaults.manager":               schemaDoc + "#naming-a-tool",
+	"defaults.optional_dependencies": schemaDoc + "#optional-dependencies",
+	"defaults.aur_helper":            schemaDoc + "#method-reference",
 }
 
 func fieldEntries(doc schemaDocument) []Entry {

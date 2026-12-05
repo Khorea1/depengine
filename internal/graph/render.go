@@ -32,6 +32,10 @@ func RenderMermaidGraph(graph Graph) string {
 		switch {
 		case edge.State == InactiveEdge:
 			fmt.Fprintf(&b, "  %s -.->|%s| %s\n", edge.From, label, edge.To)
+		case edge.Optional != "":
+			fmt.Fprintf(&b, "  %s -.->|%s| %s\n", edge.From, label, edge.To)
+		case edge.Kind == ToolRequire && edge.Role == Activation:
+			fmt.Fprintf(&b, "  %s -.->|%s| %s\n", edge.From, label, edge.To)
 		case edge.Kind == MethodRequire:
 			if label == "" {
 				fmt.Fprintf(&b, "  %s -.-> %s\n", edge.From, edge.To)
@@ -67,6 +71,14 @@ func RenderDOTGraph(graph Graph) string {
 		switch {
 		case edge.State == InactiveEdge:
 			fmt.Fprintf(&b, "  %q -> %q [style=dotted,label=%q,constraint=false];\n", edge.From, edge.To, label)
+		case edge.Optional != "":
+			constraint := ""
+			if edge.Role != Scheduling {
+				constraint = ",constraint=false"
+			}
+			fmt.Fprintf(&b, "  %q -> %q [style=dashed,label=%q%s];\n", edge.From, edge.To, label, constraint)
+		case edge.Kind == ToolRequire && edge.Role == Activation:
+			fmt.Fprintf(&b, "  %q -> %q [style=dashed,label=%q,constraint=false];\n", edge.From, edge.To, label)
 		case edge.Kind == MethodRequire:
 			fmt.Fprintf(&b, "  %q -> %q [style=dashed", edge.From, edge.To)
 			if label != "" {
@@ -117,6 +129,10 @@ func RenderTextGraph(levels [][]string, graph Graph) string {
 			} else {
 				fmt.Fprintf(&b, "inactive: %s -> %s\n", edge.From, edge.To)
 			}
+		case edge.Optional != "":
+			fmt.Fprintf(&b, "optional: %s -[%s]-> %s\n", edge.From, edgeLabel(edge), edge.To)
+		case edge.Kind == ToolRequire && edge.Role == Activation:
+			fmt.Fprintf(&b, "relation: %s -[%s]-> %s\n", edge.From, edgeLabel(edge), edge.To)
 		case edge.Kind == MethodRequire:
 			fmt.Fprintf(&b, "conditional: %s -[%s]-> %s\n", edge.From, edgeLabel(edge), edge.To)
 		case edge.Guard != nil:
@@ -128,6 +144,18 @@ func RenderTextGraph(levels [][]string, graph Graph) string {
 
 func edgeLabel(edge Edge) string {
 	guard := guardLabel(edge.Guard)
+	if edge.Optional != "" {
+		if guard != "" {
+			return edge.Optional + "; " + guard
+		}
+		return edge.Optional
+	}
+	if edge.Kind == ToolRequire && edge.Role == Activation {
+		if guard != "" {
+			return "required; " + guard
+		}
+		return "required"
+	}
 	if edge.Method == "" {
 		return guard
 	}
