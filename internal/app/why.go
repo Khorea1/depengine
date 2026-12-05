@@ -255,6 +255,7 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 	}
 	selected, reason := whyAllSummary(report)
 	_, _ = fmt.Fprintf(c.w, "Selected: %s (%s)\n", selected, reason)
+	renderWhyDependencies(c.w, report.Dependencies)
 	if !*whyFields {
 		_, _ = fmt.Fprintln(c.w, "Field origins: use --fields")
 	}
@@ -391,6 +392,7 @@ func renderWhyAll(w *os.File, reports []*whyReport) {
 	for _, report := range reports {
 		selected, reason := whyAllSummary(report)
 		_, _ = fmt.Fprintf(c.w, "  %s  →  %-20s  %s\n", padRight(report.Tool, nameW), selected, c.dim(reason))
+		renderWhyDependencies(c.w, report.Dependencies)
 	}
 }
 

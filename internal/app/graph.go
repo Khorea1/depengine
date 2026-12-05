@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -112,6 +113,7 @@ func runGraphView(ctx context.Context, graphSchema, graphManifest *string, graph
 	project.presentWarnings("")
 	*graphSchema = project.SchemaPath
 	s := project.Schema
+	allTools := s.Tools
 	if project.ManifestCount > 0 && project.ManifestAuto {
 		fmt.Fprintf(os.Stderr, "  manifest: %s (%d tools merged)\n", project.ManifestPath, project.ManifestCount)
 	}
@@ -153,6 +155,28 @@ func runGraphView(ctx context.Context, graphSchema, graphManifest *string, graph
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitWithCode(2)
 	}
+	if graphSliceRequested(direction, *graphDepth) {
+		display := graphWithOptionals(graph.BuildDeclaredGraph(allTools), allTools)
+		display, err = display.Slice([]string{*graphOnly}, direction, *graphDepth)
+		if err == nil {
+			display, err = projectGraphView(ctx, display, s, project.Facts, view, *graphShowInactive)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: project %s graph: %v\n", view, err)
+			return exitWithCode(3)
+		}
+		for i := range display.Edges {
+			edge := &display.Edges[i]
+			_, fromScheduled := visibleGraph.Nodes[edge.From]
+			_, toScheduled := visibleGraph.Nodes[edge.To]
+			if !fromScheduled || !toScheduled {
+				edge.Role = graph.Activation
+			}
+		}
+		visibleGraph = display
+	} else {
+		visibleGraph = graphWithOptionals(visibleGraph, allTools)
+	}
 
 	if *graphFormat == "text" {
 		// Text format is the human-facing one — give it a header naming the
@@ -184,4 +208,33 @@ func runGraphView(ctx context.Context, graphSchema, graphManifest *string, graph
 		fmt.Print(out)
 	}
 	return nil
+}
+
+func graphWithOptionals(g graph.Graph, tools map[string]*config.Tool) graph.Graph {
+	for i := range g.Edges {
+		edge := &g.Edges[i]
+		if edge.Kind == graph.ToolRequire && tools[edge.To] != nil && !slices.Contains(tools[edge.To].Requires, edge.From) && slices.Contains(tools[edge.To].OptionalRequires, edge.From) {
+			edge.Optional = "optional selected"
+		}
+	}
+	names := make([]string, 0, len(g.Nodes))
+	for name := range g.Nodes {
+		names = append(names, name)
+	}
+	for _, name := range names {
+		tool := tools[name]
+		if tool == nil {
+			continue
+		}
+		for _, dependency := range tool.OptionalRequires {
+			if slices.Contains(tool.GraphDependencies(), dependency) {
+				continue
+			}
+			if _, ok := g.Nodes[dependency]; !ok {
+				g.AddNode(graph.Node{ID: dependency})
+			}
+			g.AddEdge(graph.Edge{From: dependency, To: name, Kind: graph.ToolRequire, Role: graph.Activation, Optional: "optional not selected"})
+		}
+	}
+	return g.Canonicalize()
 }
