@@ -134,7 +134,7 @@ func (ex *Executor) replaceCandidate(ac *candidateAttempt, result *ToolResult, r
 	); err != nil {
 		// The save failed, so the WAL does not exist. Put the hook boundary
 		// back in memory to match durable state before any later save.
-		if releasedAttempt {
+		if releasedAttempt && !errors.Is(err, depstate.ErrPublicationIndeterminate) {
 			current.InstallAttempts[ac.tool.Name] = adoptedAttempt
 		}
 		return ex.failReplacement(ac, result, fmt.Errorf("persist replacement intent: %w", err))
@@ -160,11 +160,12 @@ func (ex *Executor) replaceCandidate(ac *candidateAttempt, result *ToolResult, r
 		return ex.failReplacement(ac, result, err)
 	}
 	replacementCommitted := false
+	publicationIndeterminate := false
 	if rollbackQuarantine != nil {
 		// Restore the tracked target on every failure before the new state is
 		// committed, including install, verification, and state-save errors.
 		defer func() {
-			if replacementCommitted {
+			if replacementCommitted || publicationIndeterminate || locked.PublicationError() != nil {
 				return
 			}
 			if rollbackErr := rollbackQuarantine(); rollbackErr != nil {
@@ -222,7 +223,12 @@ func (ex *Executor) replaceCandidate(ac *candidateAttempt, result *ToolResult, r
 	if ac.prepared.tx != nil {
 		preparationPlan = ac.prepared.tx.plan
 	}
-	if err := locked.CommitReplacementInstallWithPreparation(ac.tool.Name, toolState, owned, preparationKey, preparationPlan, ac.tool.Name); err != nil {
+	err = locked.CommitReplacementInstallWithPreparation(ac.tool.Name, toolState, owned, preparationKey, preparationPlan, ac.tool.Name)
+	if ex.afterReplacementCommit != nil {
+		err = ex.afterReplacementCommit(err)
+	}
+	if err != nil {
+		publicationIndeterminate = errors.Is(err, depstate.ErrPublicationIndeterminate)
 		return ex.failReplacement(ac, result, fmt.Errorf("commit verified replacement install: %w", err))
 	}
 	replacementCommitted = true
