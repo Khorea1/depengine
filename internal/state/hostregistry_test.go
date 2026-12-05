@@ -176,7 +176,7 @@ func TestConflictingHostRootVersionOnlyAllowsProvenEqualVersions(t *testing.T) {
 		t.Fatalf("same concrete version treated as conflict: %+v err=%v", conflict, err)
 	}
 	// Non-concrete selectors cannot prove byte equality; they must fail closed.
-	for _, unknown := range []string{"", "latest"} {
+	for _, unknown := range []string{"", "latest", "^1.0.0", "1.x", "1.2", ">=1.0.0", "1.*", "LATEST"} {
 		conflict, err := ConflictingHostRootVersion("npm", "shared", unknown)
 		if err != nil {
 			t.Fatal(err)
@@ -207,6 +207,33 @@ func TestConflictingHostRootVersionFailsClosedWhenOtherVersionIsUnknown(t *testi
 	}
 	if conflict == nil || !conflict.Incomparable || conflict.OtherVersion != "" {
 		t.Fatalf("unknown other version was not treated as an unproven conflict: %+v", conflict)
+	}
+}
+
+func TestConflictingHostRootVersionSelectorsOnEitherSide(t *testing.T) {
+	for _, version := range []string{"^1.0.0", "1.x", "latest", "1.2"} {
+		t.Run(version, func(t *testing.T) {
+			tmp := t.TempDir()
+			useRoots(t, tmp, filepath.Join(tmp, "state-b"))
+			saveRoot(t, map[string]ToolState{
+				"other": {Method: "npm", Version: version, Config: map[string]any{"pkg": "shared"}},
+			})
+			useRoots(t, tmp, filepath.Join(tmp, "state-a"))
+			for _, desired := range []string{version, "1.0.0"} {
+				conflict, err := ConflictingHostRootVersion("npm", "shared", desired)
+				if err != nil || conflict == nil || !conflict.Incomparable || conflict.OtherVersion != version {
+					t.Errorf("tracked %q desired %q: conflict = %+v, err = %v", version, desired, conflict, err)
+				}
+			}
+		})
+	}
+}
+
+func TestComparableVersionConcreteForms(t *testing.T) {
+	for _, version := range []string{"1.0.0", "v1.2.3", "1.2.3-alpha.1", "1.2.3+build.7", "21.0.4-tem", "1.2.3-1.fc40", "1.2.3.4"} {
+		if !ComparableVersion(version) {
+			t.Errorf("concrete version %q was rejected", version)
+		}
 	}
 }
 

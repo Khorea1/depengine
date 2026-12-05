@@ -108,14 +108,6 @@ func (a *SDKManAdapter) InstalledVersion(_ context.Context, _ run.Runner, tool *
 	return "", os.ErrNotExist
 }
 
-func (a *SDKManAdapter) Install(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
-	pkg := exec.SubstitutePkg([]string{"{pkg}"}, tool, mc)
-	if len(pkg) == 0 {
-		return fmt.Errorf("sdkman: no package name")
-	}
-	return a.install(ctx, rn, pkg[0], sdkmanVersion(mc))
-}
-
 func sdkmanVersion(mc *config.MethodCandidate) string {
 	if mc != nil {
 		if version, ok := mc.Config["version"].(string); ok {

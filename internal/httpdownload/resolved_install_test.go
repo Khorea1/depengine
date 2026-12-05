@@ -1,6 +1,8 @@
 package httpdownload
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -77,8 +79,7 @@ func TestHTTPAdapterAuthenticatedInstallBypassesURLCache(t *testing.T) {
 	extractTo := t.TempDir()
 	tool := &config.Tool{Name: "demo"}
 	mc := &config.MethodCandidate{
-		Kind:      "http",
-		SecretRef: &config.SecretReference{Provider: "env", Name: "ARTIFACT_TOKEN"},
+		Kind: "http",
 		Config: map[string]any{
 			"extract_to":    extractTo,
 			"binary":        "demo",
@@ -102,6 +103,63 @@ func TestHTTPAdapterAuthenticatedInstallBypassesURLCache(t *testing.T) {
 	}
 	if string(data) != "authenticated payload\n" {
 		t.Fatalf("installed payload = %q, want authenticated response", data)
+	}
+}
+
+func TestHTTPAdapterImplicitGithubAuthenticationBypassesURLCache(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("GITHUB_TOKEN", "github-token")
+	const url = "https://github.com/owner/repo/releases/download/v1/demo"
+	stale := filepath.Join(t.TempDir(), "stale")
+	if err := os.WriteFile(stale, []byte("cached payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := downloadcache.Store(url, stale); err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	method := &config.MethodCandidate{Kind: "http", Config: map[string]any{"extract_to": dest, "binary": "demo", "sudo_required": false}}
+	resolved := plan.New("demo", "http", true)
+	resolved.Artifacts = []plan.Artifact{{URL: url}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := NewHTTPAdapter().InstallResolved(ctx, &run.FakeRunner{}, &config.Tool{Name: "demo"}, method, &resolved); err == nil {
+		t.Fatal("canceled authenticated download succeeded using cached payload")
+	}
+	if _, err := os.Stat(filepath.Join(dest, "demo")); !os.IsNotExist(err) {
+		t.Fatalf("cached payload installed after cancellation: %v", err)
+	}
+}
+
+func TestHTTPAdapterInstallsUppercaseArchive(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	var payload bytes.Buffer
+	archive := zip.NewWriter(&payload)
+	entry, err := archive.Create("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := entry.Write([]byte("archive payload")); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(payload.Bytes())
+	}))
+	defer server.Close()
+	dest := filepath.Join(t.TempDir(), "install")
+	tool := &config.Tool{Name: "demo"}
+	method := &config.MethodCandidate{Kind: "http", Config: map[string]any{"extract_to": dest, "sudo_required": false}}
+	resolved := plan.New("demo", "http", true)
+	resolved.Artifacts = []plan.Artifact{{URL: server.URL + "/demo.ZIP"}}
+	if err := NewHTTPAdapter().InstallResolved(context.Background(), run.OSExecRunner{}, tool, method, &resolved); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dest, "demo")) // #nosec G304 -- dest is test-owned.
+	if err != nil || string(got) != "archive payload" || !method.OwnsArchivePayload {
+		t.Fatalf("installed = %q, err = %v, owns archive = %v", got, err, method.OwnsArchivePayload)
 	}
 }
 

@@ -147,28 +147,6 @@ func (ls *LockedState) ResolvePreparationCommitNotApplied(key string, p plan.Pre
 	return clonePreparationJournal(next), nil
 }
 
-// FinalizePreparationCommit atomically removes the active committing journal
-// and persists the ownership/refcount claims created by the prepared resources.
-// It must only be called after all candidate commit operations have completed successfully.
-func (ls *LockedState) FinalizePreparationCommit(key string, p plan.PreparationPlan, dependent string) (plan.PreparationJournal, error) {
-	journal, err := ls.preparationJournal(key, p)
-	if err != nil {
-		return plan.PreparationJournal{}, err
-	}
-	next, owned, err := journal.FinalizeCommit(p, ls.state.OwnedResources, dependent)
-	if err != nil {
-		return plan.PreparationJournal{}, err
-	}
-	owned, err = plan.ClaimResourceUses(owned, dependent, p.CommitUses)
-	if err != nil {
-		return plan.PreparationJournal{}, fmt.Errorf("claim commit resources: %w", err)
-	}
-	if err := ls.persistPreparationCompletion(key, owned); err != nil {
-		return plan.PreparationJournal{}, err
-	}
-	return clonePreparationJournal(next), nil
-}
-
 // FinalizePreparationCommitWithTool atomically closes a committing candidate,
 // records its tool state and claims the resource uses persisted in the WAL plan.
 // trackedUses are resources created by this commit that must remain owned even
@@ -206,6 +184,9 @@ func (ls *LockedState) FinalizePreparationCommitWithTool(
 	previousTool, hadTool := ls.state.Tools[toolName]
 	ls.state.Tools[toolName] = cloneToolState(toolState)
 	if err := ls.persistPreparationCompletion(key, owned); err != nil {
+		if errors.Is(err, ErrPublicationIndeterminate) {
+			return plan.PreparationJournal{}, err
+		}
 		if hadTool {
 			ls.state.Tools[toolName] = previousTool
 		} else {
@@ -309,7 +290,7 @@ func (ls *LockedState) FinalizePreparationRollback(key string, p plan.Preparatio
 // mutation. For a committing journal, callers first invoke this method without
 // desired/observation to obtain RecoveryReconcileCommit, perform the read-only
 // probe, then invoke it again with both values. RecoveryFinalizeCommit may
-// proceed directly to FinalizePreparationCommit. A blocked committing journal
+// proceed directly to FinalizePreparationCommitWithTool. A blocked committing journal
 // may return to preparation rollback only through
 // ResolvePreparationCommitNotApplied after stronger method-specific evidence
 // establishes that no commit operation took effect.
@@ -384,6 +365,9 @@ func (ls *LockedState) persistPreparationStart(key string, preparationPlan plan.
 	ls.state.PreparationPlans[key] = clonePreparationPlan(preparationPlan)
 	ls.state.PreparationJournals[key] = clonePreparationJournal(journal)
 	if err := ls.Save(); err != nil {
+		if errors.Is(err, ErrPublicationIndeterminate) {
+			return err
+		}
 		if hadPlan {
 			ls.state.PreparationPlans[key] = previousPlan
 		} else {
@@ -400,9 +384,8 @@ func (ls *LockedState) persistPreparationStart(key string, preparationPlan plan.
 	return nil
 }
 
-// persistPreparationJournal saves an in-progress journal while the exclusive
-// state lock is held. If saving fails, the in-memory state is restored so a
-// caller cannot continue from a transition that was never made durable.
+// persistPreparationJournal restores the prior in-memory journal only when
+// saving failed before publication.
 func (ls *LockedState) persistPreparationJournal(key string, journal plan.PreparationJournal) error {
 	if ls == nil || ls.state == nil {
 		return errors.New("locked state is nil")
@@ -418,6 +401,9 @@ func (ls *LockedState) persistPreparationJournal(key string, journal plan.Prepar
 
 	ls.state.PreparationJournals[key] = clonePreparationJournal(journal)
 	if err := ls.Save(); err != nil {
+		if errors.Is(err, ErrPublicationIndeterminate) {
+			return err
+		}
 		if hadJournal {
 			ls.state.PreparationJournals[key] = previousJournal
 		} else {
@@ -445,6 +431,9 @@ func (ls *LockedState) persistPreparationCommit(key string, preparationPlan plan
 	ls.state.PreparationPlans[key] = clonePreparationPlan(preparationPlan)
 	ls.state.PreparationJournals[key] = clonePreparationJournal(journal)
 	if err := ls.Save(); err != nil {
+		if errors.Is(err, ErrPublicationIndeterminate) {
+			return err
+		}
 		ls.state.PreparationPlans[key] = previousPlan
 		ls.state.PreparationJournals[key] = previousJournal
 		ls.state.Checksum = previousChecksum
@@ -469,6 +458,9 @@ func (ls *LockedState) persistPreparationCompletion(key string, owned []plan.Own
 	delete(ls.state.PreparationPlans, key)
 	ls.state.OwnedResources = cloneOwnedResources(owned)
 	if err := ls.Save(); err != nil {
+		if errors.Is(err, ErrPublicationIndeterminate) {
+			return err
+		}
 		ls.state.PreparationJournals[key] = previousJournal
 		ls.state.PreparationPlans[key] = previousPlan
 		ls.state.OwnedResources = previousOwned
@@ -536,6 +528,7 @@ func cloneOperations(operations []plan.Operation) []plan.Operation {
 func cloneStateOperation(operation plan.Operation) plan.Operation {
 	out := operation
 	out.Command = append([]string(nil), operation.Command...)
+	out.Preview = append([]string(nil), operation.Preview...)
 	return out
 }
 
@@ -574,6 +567,7 @@ func preparationPlansEqual(left, right plan.PreparationPlan) bool {
 }
 
 func operationsEqual(left, right plan.Operation) bool {
+	// Preview and Elevation describe non-executable dry-run output, not the operation.
 	if left.Kind != right.Kind || left.Description != right.Description || left.Effect != right.Effect || left.ArbitraryCode != right.ArbitraryCode || len(left.Command) != len(right.Command) {
 		return false
 	}

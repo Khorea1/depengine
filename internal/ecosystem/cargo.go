@@ -32,24 +32,6 @@ func NewCargoAdapter() *CargoAdapter {
 	}
 }
 
-// Install resolves typed Cargo source/version/revision fields into structured
-// argv. Git refs are only meaningful with git and are mutually exclusive.
-func (a *CargoAdapter) Install(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
-	if !a.Available(ctx, rn) {
-		return fmt.Errorf("cargo: binary %q not available on PATH", "cargo")
-	}
-	cmd, err := cargoInstallCommand(tool, mc)
-	if err != nil {
-		return err
-	}
-	if mc != nil && mc.SecretRef != nil {
-		gitURL, _ := mc.Config["git"].(string)
-		return installCargoGitWithCredential(ctx, rn, tool, mc, gitURL)
-	}
-	res := rn.Run(ctx, cmd[0], cmd[1:]...)
-	return run.CheckResult(res, "cargo: install")
-}
-
 func cargoInstallCommand(tool *config.Tool, mc *config.MethodCandidate) ([]string, error) {
 	gitURL, _ := mc.Config["git"].(string)
 	version, _ := mc.Config["version"].(string)
@@ -147,27 +129,6 @@ func cargoInstallOptions(mc *config.MethodCandidate) []string {
 		args = append(args, "--root", config.ExpandHomeDir(root))
 	}
 	return args
-}
-
-// Check reconciles the installed crate entry against exact version and selected
-// binaries when those dimensions are declared. The configured install root is
-// used for both query and removal so lifecycle operations target one profile.
-func (a *CargoAdapter) Check(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) bool {
-	version, bins, err := a.installedEntry(ctx, rn, tool, mc)
-	if err != nil || version == "" {
-		return false
-	}
-	return cargoEntrySatisfies(version, bins, mc)
-}
-
-// cargoEntrySatisfies reports whether an installed crate entry satisfies the
-// declared version and bins intent. Shared by Check and Observe so both paths
-// agree on what "installed" means.
-func cargoEntrySatisfies(version string, bins []string, mc *config.MethodCandidate) bool {
-	if want, _ := mc.Config["version"].(string); want != "" && !sameCargoVersion(version, want) {
-		return false
-	}
-	return cargoBinsSatisfy(bins, mc)
 }
 
 func sameCargoVersion(left, right string) bool {
@@ -537,7 +498,11 @@ func cargoParseInstalledEntry(output []byte, pkg string, mc *config.MethodCandid
 	if output[len(output)-1] != '\n' {
 		return "", nil, errors.New("cargo: installed package inventory is incomplete (missing final newline)")
 	}
-	entries := make(map[string][]string)
+	type entry struct {
+		version string
+		bins    []string
+	}
+	var entries []entry
 	var current, currentVersion string
 	var currentBins []string
 	currentHasBin := false
@@ -563,7 +528,7 @@ func cargoParseInstalledEntry(output []byte, pkg string, mc *config.MethodCandid
 			return "", nil, fmt.Errorf("cargo: malformed installed package inventory at line %d", i+1)
 		}
 		if current == pkg {
-			entries[currentVersion] = append(entries[currentVersion], currentBins...)
+			entries = append(entries, entry{currentVersion, currentBins})
 		}
 		current, currentVersion, currentBins, currentHasBin = parts[1], parts[2], nil, false
 	}
@@ -571,39 +536,33 @@ func cargoParseInstalledEntry(output []byte, pkg string, mc *config.MethodCandid
 		return "", nil, fmt.Errorf("cargo: installed package inventory has no binaries for %q", current)
 	}
 	if current == pkg {
-		entries[currentVersion] = append(entries[currentVersion], currentBins...)
+		entries = append(entries, entry{currentVersion, currentBins})
 	}
 	if len(entries) == 0 {
 		return "", nil, nil
 	}
-	if requested, _ := mc.Config["version"].(string); requested != "" {
-		for version, bins := range entries {
-			if sameCargoVersion(version, requested) {
-				return version, bins, nil
-			}
+	requested, _ := mc.Config["version"].(string)
+	wanted := cargoStringList(mc, "bins")
+	selected := -1
+	for i, e := range entries {
+		if requested != "" && !sameCargoVersion(e.version, requested) {
+			continue
 		}
+		if len(wanted) > 0 && !containsCargoBins(e.bins, wanted) {
+			continue
+		}
+		if selected >= 0 {
+			return "", nil, errors.New("cargo: installed package inventory has ambiguous entries")
+		}
+		selected = i
 	}
-	if wanted := cargoStringList(mc, "bins"); len(wanted) > 0 {
-		selected := ""
-		for version, bins := range entries {
-			if !containsCargoBins(bins, wanted) {
-				continue
-			}
-			if selected != "" {
-				return "", nil, errors.New("cargo: installed package inventory has ambiguous versions for requested binaries")
-			}
-			selected = version
-		}
-		if selected != "" {
-			return selected, entries[selected], nil
-		}
+	if selected >= 0 {
+		return entries[selected].version, entries[selected].bins, nil
 	}
 	if len(entries) == 1 {
-		for version, bins := range entries {
-			return version, bins, nil
-		}
+		return entries[0].version, entries[0].bins, nil
 	}
-	return "", nil, errors.New("cargo: installed package inventory has ambiguous versions")
+	return "", nil, errors.New("cargo: installed package inventory has ambiguous entries")
 }
 
 func containsCargoBins(installed, wanted []string) bool {
@@ -622,14 +581,13 @@ func containsCargoBins(installed, wanted []string) bool {
 	return true
 }
 
-// InstalledVersion reports the installed crate version from the same cargo
-// install root used by Check.
+// InstalledVersion reports the installed crate version from the observed root.
 func (a *CargoAdapter) InstalledVersion(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) (string, error) {
 	version, _, err := a.installedEntry(ctx, rn, tool, mc)
 	return version, err
 }
 
-// Remove uninstalls from the same root used by Install and Check.
+// Remove uninstalls from the same root used for installation and observation.
 func (a *CargoAdapter) Remove(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
 	args := []string{"uninstall"}
 	if root, _ := mc.Config["root"].(string); root != "" {

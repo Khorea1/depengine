@@ -17,6 +17,7 @@ import (
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/lock"
+	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/run"
 	"github.com/Khorea1/depengine/internal/state"
@@ -647,15 +648,17 @@ func TestBuildUpgradeExecutorUsesSchemaAURHelper(t *testing.T) {
 		t.Helper()
 		fake := &run.FakeRunner{}
 		exec.WithRunner(fake)(ex)
-		aur, ok := ex.LookupAdapter("aur").(interface {
-			Install(context.Context, run.Runner, *config.Tool, *config.MethodCandidate) error
-		})
-		if !ok {
-			t.Fatal("aur adapter does not implement Install")
-		}
+		aur := ex.LookupAdapter("aur")
 		method := &config.MethodCandidate{Kind: "aur", Config: map[string]any{"pkg": "demo"}}
-		if err := aur.Install(context.Background(), fake, &config.Tool{Name: "demo"}, method); err != nil {
-			t.Fatalf("aur Install() error = %v", err)
+		tool := &config.Tool{Name: "demo"}
+		intent := plan.New("demo", "aur", false)
+		intent.Operations = []plan.Operation{{Kind: "install", Effect: plan.EffectMutation}}
+		resolved, err := aur.ResolvePlan(context.Background(), fake, tool, method, &intent)
+		if err != nil {
+			t.Fatalf("aur ResolvePlan() error = %v", err)
+		}
+		if err := aur.InstallResolved(context.Background(), fake, tool, method, resolved); err != nil {
+			t.Fatalf("aur InstallResolved() error = %v", err)
 		}
 		if len(fake.Calls) != 1 {
 			t.Fatalf("runner calls = %v, want one call", fake.Calls)

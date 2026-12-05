@@ -90,3 +90,24 @@ func TestResolvedUpgradeRejectsStaleTrackedStateBeforeReplacement(t *testing.T) 
 		})
 	}
 }
+
+func TestCloneExpectedPreviousStateIsolatesConfigCollections(t *testing.T) {
+	original := state.ToolState{Config: map[string]any{
+		"nested":  map[string]any{"list": []any{map[string]any{"args": []string{"original"}}}},
+		"strings": []string{"original"},
+	}}
+	snapshot := cloneExpectedPreviousState(original)
+	original.Config["strings"].([]string)[0] = "changed"
+	original.Config["nested"].(map[string]any)["list"].([]any)[0].(map[string]any)["args"].([]string)[0] = "changed"
+	if got := snapshot.Config["strings"].([]string)[0]; got != "original" {
+		t.Fatalf("snapshot strings = %q", got)
+	}
+	nested := snapshot.Config["nested"].(map[string]any)["list"].([]any)[0].(map[string]any)
+	if got := nested["args"].([]string)[0]; got != "original" {
+		t.Fatalf("snapshot nested args = %q", got)
+	}
+	nested["args"].([]string)[0] = "snapshot"
+	if got := original.Config["nested"].(map[string]any)["list"].([]any)[0].(map[string]any)["args"].([]string)[0]; got != "changed" {
+		t.Fatalf("original nested args = %q", got)
+	}
+}

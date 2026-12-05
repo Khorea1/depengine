@@ -683,6 +683,7 @@ func TestInstallArchiveJoinsElevatedLauncherRollbackAndCleanupFailures(t *testin
 		return
 	}
 	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
 	archive := filepath.Join(root, "demo.tar.gz")
 	writeTestArchive(t, archive, "tar.gz", "bin/demo", []byte("new"))
 	dest := filepath.Join(root, "payload")

@@ -223,6 +223,11 @@ func TestFileExtension(t *testing.T) {
 		{"https://example.com/file.tar.xz", ".tar.xz"},
 		{"https://example.com/file.zip", ".zip"},
 		{"https://example.com/file.deb", ".deb"},
+		{"https://example.com/file.TAR.GZ?version=1#part", ".tar.gz"},
+		{"https://example.com/file.TAR.ZST", ".tar.zst"},
+		{"https://example.com/file.TAR", ".tar"},
+		{"https://example.com/file.ZIP", ".zip"},
+		{"https://example.com/file.DEB", ".deb"},
 		{"https://example.com/file", ""},
 		{"https://example.com/file?version=1", ""},
 	}

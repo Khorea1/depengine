@@ -8,6 +8,7 @@ package ghrelease
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -143,10 +144,13 @@ func (r *Resolver) fetchReleaseByTag(ctx context.Context, owner, repo, tag strin
 // fetchRelease is the single HTTP path for GitHub release lookups. tag is
 // empty for the latest release and non-empty for /releases/tags/{tag}.
 func (r *Resolver) fetchRelease(ctx context.Context, owner, repo, tag, operation, statusHint string, rn run.Runner) (*release, error) {
-	cacheKey := owner + "/" + repo
+	token := r.githubToken(ctx, rn)
+	cacheKey := struct {
+		owner, repo, tag string
+		credential       [sha256.Size]byte
+	}{owner, repo, tag, sha256.Sum256([]byte(token))}
 	apiURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", url.PathEscape(owner), url.PathEscape(repo))
 	if tag != "" {
-		cacheKey += "@" + tag
 		apiURL = fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/tags/%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(tag))
 	}
 	if v, ok := r.releases.Load(cacheKey); ok {
@@ -160,8 +164,6 @@ func (r *Resolver) fetchRelease(ctx context.Context, owner, repo, tag, operation
 	req.Header.Set("Accept", "application/vnd.github.v3+json")
 	req.Header.Set("User-Agent", UserAgent)
 
-	// Add GitHub token if available to raise rate limit from 60 to 5000 req/h.
-	token := r.githubToken(ctx, rn)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}

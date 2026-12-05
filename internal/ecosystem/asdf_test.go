@@ -99,7 +99,7 @@ func TestAsdfAdapterInstall(t *testing.T) {
 
 	a := &AsdfAdapter{}
 	tool, mc := asdfTool("nodejs", "nodejs")
-	if err := a.Install(context.Background(), fr, tool, mc); err != nil {
+	if err := installCondaAsdfSDKManCandidate(context.Background(), a, fr, tool, mc); err != nil {
 		t.Fatalf("unexpected Install error: %v", err)
 	}
 
@@ -132,7 +132,7 @@ func TestAsdfAdapterInstallHonorsConfiguredVersion(t *testing.T) {
 	a := &AsdfAdapter{}
 	tool, mc := asdfTool("nodejs", "nodejs")
 	mc.Config["version"] = "18.20.4"
-	if err := a.Install(context.Background(), fr, tool, mc); err != nil {
+	if err := installCondaAsdfSDKManCandidate(context.Background(), a, fr, tool, mc); err != nil {
 		t.Fatalf("unexpected Install error: %v", err)
 	}
 
@@ -166,7 +166,7 @@ func TestMiseInstallHonorsConfiguredVersion(t *testing.T) {
 	a := &AsdfAdapter{}
 	tool, mc := asdfTool("nodejs", "nodejs")
 	mc.Config["version"] = "18.20.4"
-	if err := a.Install(context.Background(), fr, tool, mc); err != nil {
+	if err := installCondaAsdfSDKManCandidate(context.Background(), a, fr, tool, mc); err != nil {
 		t.Fatalf("unexpected Install error: %v", err)
 	}
 
@@ -197,8 +197,11 @@ func TestAsdfAdapterInstallFailure(t *testing.T) {
 
 	a := &AsdfAdapter{}
 	tool, mc := asdfTool("nodejs", "nodejs")
-	if err := a.Install(context.Background(), fr, tool, mc); err == nil {
+	if err := installCondaAsdfSDKManCandidate(context.Background(), a, fr, tool, mc); err == nil {
 		t.Fatal("expected Install error when neither asdf nor mise found")
+	}
+	if len(fr.Calls) != 2 || fr.Calls[0].Name != "which" || fr.Calls[1].Name != "which" {
+		t.Fatalf("expected searches for both managers, got %v", fr.Calls)
 	}
 }
 
@@ -209,7 +212,7 @@ func TestAsdfAdapterInstallNoPkg(t *testing.T) {
 	a := &AsdfAdapter{}
 	tool := &config.Tool{Name: ""} // both tool name and config are empty
 	mc := &config.MethodCandidate{Kind: "asdf"}
-	if err := a.Install(context.Background(), fr, tool, mc); err == nil {
+	if err := installCondaAsdfSDKManCandidate(context.Background(), a, fr, tool, mc); err == nil {
 		t.Fatal("expected error for missing package name")
 	}
 }

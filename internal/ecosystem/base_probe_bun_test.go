@@ -30,7 +30,7 @@ func TestRegistryAliasLifecycleUsesAliasForObserveAndRemoval(t *testing.T) {
 			runner := &run.FakeRunner{LookPaths: map[string]bool{tc.kind: true}, Stdout: tc.inventory}
 			tool := &config.Tool{Name: "omp"}
 			method := &config.MethodCandidate{Kind: tc.kind, Config: map[string]any{"pkg": pkg, "version": "18.8.9"}}
-			if err := adapter.Install(context.Background(), runner, tool, method); err != nil {
+			if err := installWithResolvedPlan(adapter, runner, tool, method); err != nil {
 				t.Fatalf("Install() error = %v", err)
 			}
 			if !adapter.Check(context.Background(), runner, tool, method) {

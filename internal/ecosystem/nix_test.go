@@ -100,9 +100,6 @@ func TestNixRejectsMissingProfileElements(t *testing.T) {
 			if err := adapter.Remove(context.Background(), rn, tool, method); err == nil {
 				t.Fatal("Remove() must refuse an unknown inventory")
 			}
-			if adapter.Check(context.Background(), rn, tool, method) {
-				t.Fatal("Check() must not claim a match on an unknown inventory")
-			}
 			if mutations := rn.mutations(); len(mutations) != 0 {
 				t.Fatalf("unexpected mutations: %q", mutations)
 			}
@@ -210,9 +207,6 @@ func TestNixListFailureIsSurfacedNotTreatedAsAbsent(t *testing.T) {
 	}
 	if err := NewNixAdapter().Remove(context.Background(), rn, tl, mc); err == nil {
 		t.Fatal("Remove() must surface a failing `nix profile list`")
-	}
-	if NewNixAdapter().Check(context.Background(), rn, tl, mc) {
-		t.Fatal("Check() must be false when the profile cannot be listed")
 	}
 }
 

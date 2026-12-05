@@ -3,8 +3,8 @@ package ecosystem
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
+	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
@@ -41,15 +41,6 @@ func (a *PacstallAdapter) Available(ctx context.Context, rn run.Runner) bool {
 	return run.ElevationMethod() != ""
 }
 
-func (a *PacstallAdapter) Check(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) bool {
-	pkg := exec.SubstitutePkg([]string{"{pkg}"}, tool, mc)
-	if len(pkg) == 0 {
-		return false
-	}
-	res := rn.Run(ctx, "pacstall", "-Ci", pkg[0])
-	return res.Err == nil && res.ExitCode == 0
-}
-
 // ResolvePlan records the package selected by the Pacstall method. Pacstall
 // has no adapter-neutral removal support, so the resolved plan keeps removal
 // disabled even though the package manager exposes a removal command.
@@ -71,18 +62,22 @@ func (a *PacstallAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool *con
 	return &resolved, nil
 }
 
-// Observe uses Pacstall's existing non-mutating inspection command so the V2
-// path reports the same installed-state result as Check.
 func (a *PacstallAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) (plan.Observation, error) {
 	pkg := exec.SubstitutePkg([]string{"{pkg}"}, tool, mc)
 	if len(pkg) == 0 || pkg[0] == "" {
-		return plan.Observation{}, errors.New("pacstall: no package name")
+		return plan.Observation{Presence: plan.PresenceUnknown}, errors.New("pacstall: no package name")
 	}
 	res := rn.Run(ctx, "pacstall", "-Ci", pkg[0])
-	if res.Err == nil && res.ExitCode == 0 {
-		return plan.Observation{Presence: plan.PresencePresent, Identity: plan.ObservedIdentity{Package: pkg[0]}, KnownFields: []plan.IdentityField{plan.FieldPackage}}, nil
+	observation := plan.Observation{Presence: plan.PresenceUnknown, Identity: plan.ObservedIdentity{Package: pkg[0]}, KnownFields: []plan.IdentityField{plan.FieldPackage}}
+	if res.Err == nil && res.WaitErr == nil && res.ExitCode == 1 && strings.Contains(string(res.Stderr), "Package is not installed") {
+		observation.Presence = plan.PresenceAbsent
+		return observation, nil
 	}
-	return plan.Observation{Presence: plan.PresenceAbsent, Identity: plan.ObservedIdentity{Package: pkg[0]}, KnownFields: []plan.IdentityField{plan.FieldPackage}}, nil
+	if err := run.CheckResultCompleteOutput(res, "pacstall: query"); err != nil {
+		return observation, err
+	}
+	observation.Presence = plan.PresencePresent
+	return observation, nil
 }
 
 // InstallResolved executes only the package selected during resolution.
@@ -102,15 +97,6 @@ func (a *PacstallAdapter) InstallResolved(ctx context.Context, rn run.Runner, _ 
 		return errors.New("pacstall: no package name in resolved plan")
 	}
 	return a.installPackage(ctx, rn, resolved.Identity.Package)
-}
-
-func (a *PacstallAdapter) Install(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
-	pkg := exec.SubstitutePkg([]string{"{pkg}"}, tool, mc)
-	if len(pkg) == 0 {
-		return fmt.Errorf("pacstall: no package name")
-	}
-
-	return a.installPackage(ctx, rn, pkg[0])
 }
 
 func (a *PacstallAdapter) installPackage(ctx context.Context, rn run.Runner, packageName string) error {

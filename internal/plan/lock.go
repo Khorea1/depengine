@@ -1244,6 +1244,7 @@ func (d LockDocument) PinnedPlanFor(intent ResolvedInstallPlan) (ResolvedInstall
 	for i, artifact := range entry.Identity.Artifacts {
 		out.Artifacts[i] = Artifact(artifact)
 	}
+	intentSources := out.Sources
 	out.Sources = make([]SourceReference, len(entry.Identity.Sources))
 	for i, source := range entry.Identity.Sources {
 		out.Sources[i] = SourceReference{Role: source.Role, Kind: source.Kind, Name: source.Name, URL: source.URL, Revision: source.Revision, Owned: source.Owned}
@@ -1252,6 +1253,27 @@ func (d LockDocument) PinnedPlanFor(intent ResolvedInstallPlan) (ResolvedInstall
 			out.Sources[i].Trust = &trust
 		}
 		out.Sources[i].SecretRef = secretRefForLockedSource(intent.Sources, source)
+	}
+	if intent.Candidate.Method == "conda" {
+		var channels []SourceReference
+		for _, source := range intentSources {
+			if source.Role == SourceChannel {
+				channels = append(channels, source)
+			}
+		}
+		n := 0
+		for i := range out.Sources {
+			if out.Sources[i].Role == SourceChannel {
+				if n == len(channels) {
+					return ResolvedInstallPlan{}, fmt.Errorf("%w: channel sources changed", ErrLockMismatch)
+				}
+				out.Sources[i] = channels[n]
+				n++
+			}
+		}
+		if n != len(channels) {
+			return ResolvedInstallPlan{}, fmt.Errorf("%w: channel sources changed", ErrLockMismatch)
+		}
 	}
 	if err := out.Validate(); err != nil {
 		return ResolvedInstallPlan{}, fmt.Errorf("pinned plan: %w", err)

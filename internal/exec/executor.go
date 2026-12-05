@@ -52,7 +52,8 @@ type Executor struct {
 	secretResolver secret.SecretResolver
 	// beforeReplacementSave is an instance-local fault-injection seam for
 	// deterministic replacement-boundary persistence tests.
-	beforeReplacementSave func(string)
+	beforeReplacementSave  func(string)
+	afterReplacementCommit func(error) error
 
 	// managerLocks serializes installs that contend on the same package
 	// manager. Keyed by manager identity (see exclusiveManagerKey).

@@ -39,6 +39,7 @@ case "$1" in
     if [ -f "$AUR_TEST_INSTALLED" ]; then
       printf 'Name : %s\n' "$2"
     else
+      printf "error: package '%s' was not found\n" "$2" >&2
       exit 1
     fi
     ;;

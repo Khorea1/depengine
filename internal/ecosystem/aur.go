@@ -47,12 +47,8 @@ func (a *AURAdapter) pkgName(tool *config.Tool, mc *config.MethodCandidate) (str
 }
 
 func (a *AURAdapter) Check(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) bool {
-	name, ok := a.pkgName(tool, mc)
-	if !ok {
-		return false
-	}
-	res := rn.Run(ctx, a.helper, "-Qi", name)
-	return res.Err == nil && res.ExitCode == 0
+	observation, err := a.Observe(ctx, rn, tool, mc)
+	return err == nil && observation.Presence == plan.PresencePresent
 }
 
 func (a *AURAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool *config.Tool, mc *config.MethodCandidate, intent *plan.ResolvedInstallPlan) (*plan.ResolvedInstallPlan, error) {
@@ -76,18 +72,19 @@ func (a *AURAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool *config.T
 func (a *AURAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) (plan.Observation, error) {
 	name, ok := a.pkgName(tool, mc)
 	if !ok {
-		return plan.Observation{Presence: plan.PresenceUnknown, Detail: "aur: no package name"}, errors.New("aur: no package name")
+		return plan.Observation{Presence: plan.PresenceUnknown}, errors.New("aur: no package name")
 	}
 	res := rn.Run(ctx, a.helper, "-Qi", name)
-	identity := plan.ObservedIdentity{Package: name}
-	known := []plan.IdentityField{plan.FieldPackage}
-	if res.Err != nil {
-		return plan.Observation{Presence: plan.PresenceUnknown, Detail: "aur: package query failed", Identity: identity, KnownFields: known}, res.Err
+	observation := plan.Observation{Presence: plan.PresenceUnknown, Identity: plan.ObservedIdentity{Package: name}, KnownFields: []plan.IdentityField{plan.FieldPackage}}
+	if res.Err == nil && res.WaitErr == nil && res.ExitCode == 1 && strings.TrimSpace(string(res.Stderr)) == fmt.Sprintf("error: package '%s' was not found", name) {
+		observation.Presence = plan.PresenceAbsent
+		return observation, nil
 	}
-	if res.ExitCode == 0 {
-		return plan.Observation{Presence: plan.PresencePresent, Identity: identity, KnownFields: known}, nil
+	if err := run.CheckResultCompleteOutput(res, "aur: query"); err != nil {
+		return observation, err
 	}
-	return plan.Observation{Presence: plan.PresenceAbsent, Identity: identity, KnownFields: known}, nil
+	observation.Presence = plan.PresencePresent
+	return observation, nil
 }
 
 func (a *AURAdapter) InstallResolved(ctx context.Context, rn run.Runner, _ *config.Tool, _ *config.MethodCandidate, resolved *plan.ResolvedInstallPlan) error {
@@ -101,15 +98,6 @@ func (a *AURAdapter) InstallResolved(ctx context.Context, rn run.Runner, _ *conf
 		return errors.New("aur: no package name in resolved plan")
 	}
 	res := rn.Run(ctx, a.helper, "-S", "--noconfirm", resolved.Identity.Package)
-	return run.CheckResult(res, "aur: install")
-}
-
-func (a *AURAdapter) Install(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
-	name, ok := a.pkgName(tool, mc)
-	if !ok {
-		return fmt.Errorf("aur: no package name")
-	}
-	res := rn.Run(ctx, a.helper, "-S", "--noconfirm", name)
 	return run.CheckResult(res, "aur: install")
 }
 

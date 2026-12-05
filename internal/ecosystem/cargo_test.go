@@ -11,6 +11,8 @@ import (
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
+	"github.com/Khorea1/depengine/internal/plan"
+	"github.com/Khorea1/depengine/internal/planner"
 	"github.com/Khorea1/depengine/internal/run"
 )
 
@@ -41,6 +43,19 @@ func (r *cargoCredentialRunner) LookPath(ctx context.Context, name string) bool 
 	return r.base.LookPath(ctx, name)
 }
 
+func installCargoGoCandidate(ctx context.Context, runner run.Runner, adapter exec.AdapterV2, tool *config.Tool, method *config.MethodCandidate) error {
+	intent, err := planner.BuildCandidateIntent(tool, method)
+	if err != nil {
+		return err
+	}
+	intent.Operations = []plan.Operation{{Kind: "install", Effect: plan.EffectMutation}}
+	resolved, err := adapter.ResolvePlan(ctx, runner, tool, method, &intent)
+	if err != nil {
+		return err
+	}
+	return adapter.InstallResolved(ctx, runner, tool, method, resolved)
+}
+
 func TestCargoPkgFieldControlsInstallCheckAndRemove(t *testing.T) {
 	ctx := context.Background()
 	adapter := NewCargoAdapter()
@@ -48,7 +63,7 @@ func TestCargoPkgFieldControlsInstallCheckAndRemove(t *testing.T) {
 	mc := &config.MethodCandidate{Kind: "cargo", Config: map[string]any{"pkg": "cargo-package"}}
 
 	installRunner := &run.FakeRunner{LookPaths: map[string]bool{"cargo": true}}
-	if err := adapter.Install(ctx, installRunner, tool, mc); err != nil {
+	if err := installCargoGoCandidate(ctx, installRunner, adapter, tool, mc); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	assertLastCargoCall(t, installRunner, []string{"install", "cargo-package"})
@@ -57,8 +72,9 @@ func TestCargoPkgFieldControlsInstallCheckAndRemove(t *testing.T) {
 		LookPaths: map[string]bool{"cargo": true},
 		Stdout:    "cargo-package v1.2.3:\n    cargo-package\n",
 	}
-	if !adapter.Check(ctx, checkRunner, tool, mc) {
-		t.Fatal("Check should match the package selected by cargo.pkg")
+	observation, err := adapter.Observe(ctx, checkRunner, tool, mc)
+	if err != nil || observation.Presence != plan.PresencePresent || observation.Identity.Package != "cargo-package" {
+		t.Fatalf("Observe() = %#v, %v; want cargo-package present", observation, err)
 	}
 	assertLastCargoCall(t, checkRunner, []string{"install", "--list"})
 
@@ -82,7 +98,7 @@ func TestCargoGitFieldControlsInstallSource(t *testing.T) {
 	}
 	fr := &run.FakeRunner{}
 
-	if err := adapter.Install(ctx, fr, tool, mc); err != nil {
+	if err := installCargoGoCandidate(ctx, fr, adapter, tool, mc); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	assertLastCargoCall(t, fr, []string{"install", "--git", "https://example.invalid/project.git", "crate-name"})
@@ -98,7 +114,7 @@ func TestCargoGitFieldFallsBackToToolNameWhenPkgOmitted(t *testing.T) {
 	}
 	fr := &run.FakeRunner{}
 
-	if err := adapter.Install(ctx, fr, tool, mc); err != nil {
+	if err := installCargoGoCandidate(ctx, fr, adapter, tool, mc); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	// In git mode an omitted pkg means cargo should select the repository's
@@ -119,7 +135,7 @@ func TestCargoGitSecretPrefetchesAndInstallsLocalCheckout(t *testing.T) {
 		},
 	}
 	ctx := exec.WithGitCredential(context.Background(), credential)
-	if err := NewCargoAdapter().Install(ctx, runner, &config.Tool{Name: "crate-name"}, method); err != nil {
+	if err := installCargoGoCandidate(ctx, runner, NewCargoAdapter(), &config.Tool{Name: "crate-name"}, method); err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
 	if len(runner.envs) != 2 {
@@ -162,20 +178,23 @@ func TestCargoGitSecretPrefetchesAndInstallsLocalCheckout(t *testing.T) {
 }
 
 func TestCargoGitSecretRejectsUnsafeSourceBeforeGit(t *testing.T) {
-	for _, source := range []string{
-		"http://example.invalid/private.git",
-		"https://user@example.invalid/private.git",
-		"https://example.invalid/private.git?access_token=embedded",
+	for _, tc := range []struct {
+		source string
+		want   string
+	}{
+		{"http://example.invalid/private.git", "credential-free HTTPS"},
+		{"https://user@example.invalid/private.git", "literal URL credentials are forbidden"},
+		{"https://example.invalid/private.git?access_token=embedded", "sensitive query parameter"},
 	} {
-		t.Run(source, func(t *testing.T) {
+		t.Run(tc.source, func(t *testing.T) {
 			runner := &cargoCredentialRunner{base: run.FakeRunner{LookPaths: map[string]bool{"cargo": true}}}
 			method := &config.MethodCandidate{
 				Kind: "cargo", SecretRef: &config.SecretReference{Provider: "env", Name: "TOKEN"},
-				Config: map[string]any{"git": source},
+				Config: map[string]any{"git": tc.source},
 			}
-			err := NewCargoAdapter().Install(exec.WithGitCredential(context.Background(), "runtime-token"), runner, &config.Tool{Name: "crate"}, method)
-			if err == nil || !strings.Contains(err.Error(), "credential-free HTTPS") {
-				t.Fatalf("Install() error = %v, want unsafe source rejection", err)
+			err := installCargoGoCandidate(exec.WithGitCredential(context.Background(), "runtime-token"), runner, NewCargoAdapter(), &config.Tool{Name: "crate"}, method)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("install error = %v, want %q", err, tc.want)
 			}
 			for _, call := range runner.base.Calls {
 				if call.Name == "git" || call.Name == "cargo" {
@@ -221,18 +240,20 @@ func TestCargoVersionControlsInstallAndCheck(t *testing.T) {
 	mc := &config.MethodCandidate{Kind: "cargo", Config: map[string]any{"pkg": "crate-name", "version": "1.2.3"}}
 
 	installRunner := &run.FakeRunner{LookPaths: map[string]bool{"cargo": true}}
-	if err := adapter.Install(ctx, installRunner, tool, mc); err != nil {
+	if err := installCargoGoCandidate(ctx, installRunner, adapter, tool, mc); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	assertLastCargoCall(t, installRunner, []string{"install", "--version", "1.2.3", "crate-name"})
 
 	checkRunner := &run.FakeRunner{Stdout: "crate-name v1.2.3:\n    crate-name\n"}
-	if !adapter.Check(ctx, checkRunner, tool, mc) {
-		t.Fatal("Check should accept the requested cargo version")
+	observation, err := adapter.Observe(ctx, checkRunner, tool, mc)
+	if err != nil || observation.Presence != plan.PresencePresent || observation.Identity.Version != "1.2.3" {
+		t.Fatalf("Observe() = %#v, %v; want version 1.2.3 present", observation, err)
 	}
 	checkRunner.Stdout = "crate-name v1.2.4:\n    crate-name\n"
-	if adapter.Check(ctx, checkRunner, tool, mc) {
-		t.Fatal("Check should reject a different installed cargo version")
+	observation, err = adapter.Observe(ctx, checkRunner, tool, mc)
+	if err != nil || observation.Presence != plan.PresencePresent || observation.Identity.Version != "1.2.4" {
+		t.Fatalf("Observe() = %#v, %v; want drifted version 1.2.4 present", observation, err)
 	}
 }
 
@@ -241,7 +262,7 @@ func TestCargoRejectsGitAndVersionTogetherAtRuntime(t *testing.T) {
 	mc := &config.MethodCandidate{Kind: "cargo", Config: map[string]any{
 		"pkg": "crate-name", "git": "https://example.invalid/repo.git", "version": "1.2.3",
 	}}
-	if err := adapter.Install(context.Background(), &run.FakeRunner{}, &config.Tool{Name: "crate-name"}, mc); err == nil {
+	if err := installCargoGoCandidate(context.Background(), &run.FakeRunner{}, adapter, &config.Tool{Name: "crate-name"}, mc); err == nil {
 		t.Fatal("Install should reject cargo.git with cargo.version")
 	}
 }
@@ -254,7 +275,7 @@ func TestCargoRegistryControlsInstallSource(t *testing.T) {
 		"registry": "corp",
 		"version":  "1.2.3",
 	}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "friendly"}, mc); err != nil {
+	if err := installCargoGoCandidate(context.Background(), fr, adapter, &config.Tool{Name: "friendly"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	assertLastCargoCall(t, fr, []string{"install", "--registry", "corp", "--version", "1.2.3", "crate-name"})
@@ -275,7 +296,7 @@ func TestCargoGitRevisionSelection(t *testing.T) {
 				"git":    "https://example.invalid/repo.git",
 				tc.field: tc.value,
 			}}
-			if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "friendly"}, mc); err != nil {
+			if err := installCargoGoCandidate(context.Background(), fr, adapter, &config.Tool{Name: "friendly"}, mc); err != nil {
 				t.Fatal(err)
 			}
 			assertLastCargoCall(t, fr, []string{"install", "--git", "https://example.invalid/repo.git", tc.flag, tc.value})
@@ -287,7 +308,7 @@ func TestCargoRevisionRequiresGitAtRuntime(t *testing.T) {
 	adapter := NewCargoAdapter()
 	fr := &run.FakeRunner{LookPaths: map[string]bool{"cargo": true}}
 	mc := &config.MethodCandidate{Kind: "cargo", Config: map[string]any{"pkg": "crate", "rev": "deadbeef"}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "crate"}, mc); err == nil {
+	if err := installCargoGoCandidate(context.Background(), fr, adapter, &config.Tool{Name: "crate"}, mc); err == nil {
 		t.Fatal("Install should reject cargo.rev without cargo.git")
 	}
 }
@@ -298,7 +319,7 @@ func TestCargoRejectsMultipleGitRefsAtRuntime(t *testing.T) {
 	mc := &config.MethodCandidate{Kind: "cargo", Config: map[string]any{
 		"git": "https://example.invalid/repo.git", "tag": "v1", "rev": "deadbeef",
 	}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "crate"}, mc); err == nil {
+	if err := installCargoGoCandidate(context.Background(), fr, adapter, &config.Tool{Name: "crate"}, mc); err == nil {
 		t.Fatal("Install should reject multiple cargo git refs")
 	}
 }
@@ -314,7 +335,7 @@ func TestCargoTypedBuildAndTargetOptions(t *testing.T) {
 		"target":              "x86_64-unknown-linux-musl",
 		"root":                "~/.local/cargo-tools",
 	}}
-	if err := adapter.Install(context.Background(), fr, &config.Tool{Name: "friendly"}, mc); err != nil {
+	if err := installCargoGoCandidate(context.Background(), fr, adapter, &config.Tool{Name: "friendly"}, mc); err != nil {
 		t.Fatal(err)
 	}
 	root := config.ExpandHomeDir("~/.local/cargo-tools")
@@ -341,14 +362,16 @@ func TestCargoRootAndBinsParticipateInCheckAndRemove(t *testing.T) {
 	tool := &config.Tool{Name: "friendly"}
 
 	check := &run.FakeRunner{Stdout: "crate-name v1.2.3:\n    crate-cli\n    other-bin\n"}
-	if !adapter.Check(context.Background(), check, tool, mc) {
-		t.Fatal("expected declared bin in declared root to satisfy check")
+	observation, err := adapter.Observe(context.Background(), check, tool, mc)
+	if err != nil || observation.Presence != plan.PresencePresent {
+		t.Fatalf("Observe() = %#v, %v; want selected bin present", observation, err)
 	}
 	assertLastCargoCall(t, check, []string{"install", "--list", "--root", root})
 
 	check.Stdout = "crate-name v1.2.3:\n    other-bin\n"
-	if adapter.Check(context.Background(), check, tool, mc) {
-		t.Fatal("missing selected bin must be reported as drift")
+	observation, err = adapter.Observe(context.Background(), check, tool, mc)
+	if err != nil || observation.Presence != plan.PresenceAbsent {
+		t.Fatalf("Observe() = %#v, %v; want selected bin absent", observation, err)
 	}
 
 	remove := &run.FakeRunner{}

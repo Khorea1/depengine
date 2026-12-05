@@ -206,6 +206,7 @@ func importSigningKeyByFingerprint(ctx context.Context, rn run.Runner, msys bool
 }
 
 func downloadPublicKey(ctx context.Context, rawURL, dest string) error {
+	const maxKeyBytes = 4 << 20
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return fmt.Errorf("request: %w", run.RedactError(err))
@@ -224,9 +225,12 @@ func downloadPublicKey(ctx context.Context, rawURL, dest string) error {
 		return fmt.Errorf("create key file: %w", err)
 	}
 	defer func() { _ = out.Close() }()
-	written, err := io.Copy(out, resp.Body)
+	written, err := io.Copy(out, io.LimitReader(resp.Body, maxKeyBytes+1))
 	if err != nil {
 		return fmt.Errorf("download key: %w", run.RedactError(err))
+	}
+	if written > maxKeyBytes {
+		return fmt.Errorf("signing key exceeds %d-byte limit", maxKeyBytes)
 	}
 	if written == 0 {
 		return fmt.Errorf("empty signing-key response")

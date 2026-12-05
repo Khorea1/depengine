@@ -14,6 +14,7 @@ import (
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/run"
 	"github.com/Khorea1/depengine/internal/source"
+	depstate "github.com/Khorea1/depengine/internal/state"
 )
 
 // hasApplicableNativeMethod reports whether the schema contains a native
@@ -151,6 +152,12 @@ func (ex *Executor) Execute(ctx context.Context, s *config.Schema, clan string) 
 			break
 		}
 		ex.runLevel(rc, level)
+		if !ex.dryRun && ex.schemaPath != "" {
+			if err := depstate.PublicationFailure(); err != nil {
+				runErr = err
+				break
+			}
+		}
 		if err := ctx.Err(); err != nil {
 			runErr = err
 			break
@@ -219,6 +226,13 @@ func (ex *Executor) executeToolWithResolution(ctx context.Context, rc *runContex
 	ctx = omitToolSecretEnvironment(ctx, tool)
 	toolStart := time.Now()
 	result := ToolResult{Tool: tool.Name}
+	if !ex.dryRun && ex.schemaPath != "" {
+		if err := depstate.PublicationFailure(); err != nil {
+			result.Status = StatusFailed
+			result.Error = err.Error()
+			return result
+		}
+	}
 	methods := rc.selectedMethods(tool)
 	if len(methods) == 0 {
 		result.Status = StatusVirtual

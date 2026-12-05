@@ -14,6 +14,6 @@ func init() {
 		"nix.pkg":        {Consumer: "NixAdapter.Observe", Rationale: "The profile element must carry the configured flake attribute path."},
 		"nix.source":     {Consumer: "NixAdapter.Observe", Rationale: "The profile element must originate from the configured flake reference."},
 		"go.pkg":         {Consumer: "GoAdapter.Observe", Rationale: "The configured import path determines the installed binary checked by Go verification."},
-		"go.version":     {Consumer: "GoAdapter.Observe + GoAdapter.Check", Rationale: "Go verification requires the discovered binary version to match the requested version."},
+		"go.version":     {Consumer: "GoAdapter.Observe", Rationale: "Go observation reports the discovered binary version for verification against the requested version."},
 	})
 }

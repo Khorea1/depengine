@@ -126,7 +126,7 @@ func TestSDKManInstallUsesExactVersion(t *testing.T) {
 		"pkg": "java", "version": "21.0.4-tem",
 	}}
 
-	if err := adapter.Install(context.Background(), fr, tool, mc); err != nil {
+	if err := installCondaAsdfSDKManCandidate(context.Background(), adapter, fr, tool, mc); err != nil {
 		t.Fatal(err)
 	}
 	if len(fr.Calls) == 0 {

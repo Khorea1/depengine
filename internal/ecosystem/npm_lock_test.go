@@ -2,7 +2,6 @@ package ecosystem
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -26,34 +25,6 @@ func TestLockedNPMVersionIsObservedByExecutor(t *testing.T) {
 	_, verification, err = ex.ResolveAndVerifyCandidate(context.Background(), tool, method, "")
 	if err != nil || verification.State != plan.StateDrifted {
 		t.Fatalf("drifted npm verification = %+v, err = %v", verification, err)
-	}
-}
-
-func TestResolveLatestNPMVersionRejectsUnresolvedOutput(t *testing.T) {
-	for _, output := range []string{`null`, `"latest"`, `"^1.2.3"`, `{"latest":"1.2.3"}`, `"1.2.3 --prefix=/tmp"`, `[]`, `["1.2.3", "2.3.4"]`, `[1.2]`, `[null]`} {
-		t.Run(output, func(t *testing.T) {
-			_, err := ResolveLatestNPMVersion(context.Background(), &run.FakeRunner{Stdout: output}, "pkg", "")
-			if err == nil || !strings.Contains(err.Error(), "did not resolve to a concrete version") {
-				t.Fatalf("output %s: error = %v", output, err)
-			}
-		})
-	}
-}
-
-func TestResolveLatestYarnVersionRejectsUnresolvedOutput(t *testing.T) {
-	for _, output := range []string{`null`, `"1.2.3"`, `{"type":"inspect","data":"latest"}`, `{"type":"error","data":"1.2.3"}`} {
-		t.Run(output, func(t *testing.T) {
-			_, err := ResolveLatestYarnVersion(context.Background(), &run.FakeRunner{Stdout: output}, "pkg")
-			if err == nil || !strings.Contains(err.Error(), "did not resolve to a concrete version") {
-				t.Fatalf("output %s: error = %v", output, err)
-			}
-		})
-	}
-}
-func TestResolveLatestNPMVersionAcceptsSingleItemArray(t *testing.T) {
-	version, err := ResolveLatestNPMVersion(context.Background(), &run.FakeRunner{Stdout: `["1.2.3"]`}, "pkg", "")
-	if err != nil || version != "1.2.3" {
-		t.Fatalf("version = %q, err = %v; want 1.2.3", version, err)
 	}
 }
 

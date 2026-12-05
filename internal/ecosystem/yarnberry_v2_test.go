@@ -16,7 +16,7 @@ func TestYarnBerryAdapterV2Conformance(t *testing.T) {
 	tool := &config.Tool{Name: "eslint"}
 	mc := &config.MethodCandidate{Kind: adapter.Kind(), Config: map[string]any{"pkg": "eslint"}}
 
-	runner := &run.FakeRunner{ExitCode: 1}
+	runner := &run.FakeRunner{Stdout: "depengine:absent\n"}
 	observation, err := adapter.Observe(context.Background(), runner, tool, mc)
 	if err != nil {
 		t.Fatalf("Observe() error = %v", err)
@@ -53,7 +53,7 @@ func TestYarnBerryAdapterV2ObservePresent(t *testing.T) {
 	adapter := NewYarnBerryAdapter()
 	tool := &config.Tool{Name: "eslint"}
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "eslint"}}
-	observation, err := adapter.Observe(context.Background(), &run.FakeRunner{ExitCode: 0}, tool, mc)
+	observation, err := adapter.Observe(context.Background(), &run.FakeRunner{Stdout: "depengine:present\n"}, tool, mc)
 	if err != nil {
 		t.Fatalf("Observe() error = %v", err)
 	}
@@ -64,13 +64,14 @@ func TestYarnBerryAdapterV2ObservePresent(t *testing.T) {
 
 func TestYarnBerryAdapterChecksAliasName(t *testing.T) {
 	adapter := NewYarnBerryAdapter()
-	runner := &run.FakeRunner{}
+	runner := &run.FakeRunner{Stdout: "depengine:present\n"}
 	mc := &config.MethodCandidate{Config: map[string]any{"pkg": "omp@npm:@oh-my-pi/pi-coding-agent"}}
-	if !adapter.Check(context.Background(), runner, &config.Tool{Name: "omp"}, mc) {
-		t.Fatal("Check() rejected an installed npm alias")
+	observation, err := adapter.Observe(context.Background(), runner, &config.Tool{Name: "omp"}, mc)
+	if err != nil || observation.Presence != plan.PresencePresent {
+		t.Fatalf("Observe() = %#v, error = %v", observation, err)
 	}
 	if len(runner.Calls) != 1 || runner.Calls[0].Args[len(runner.Calls[0].Args)-1] != "omp" {
-		t.Fatalf("Check() args = %#v, want alias package name omp", runner.Calls)
+		t.Fatalf("Observe() args = %#v, want alias package name omp", runner.Calls)
 	}
 }
 

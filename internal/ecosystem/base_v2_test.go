@@ -687,6 +687,13 @@ func TestBaseAdapterSpecializedInventoryObservations(t *testing.T) {
 		{"apm exact package", "apm", "minimap", "minimap@4.40.0\n", 0, map[string]bool{"apm": true}, plan.PresencePresent, "4.40.0"},
 		{"apm scoped package", "apm", "@scope/minimap", "@scope/minimap@4.40.0\n", 0, map[string]bool{"apm": true}, plan.PresencePresent, "4.40.0"},
 		{"apm malformed unrelated row", "apm", "minimap", "unparsed row\n", 0, map[string]bool{"apm": true}, plan.PresenceBroken, ""},
+		{"apm malformed after match", "apm", "minimap", "minimap@4.40.0\nunparsed row\n", 0, map[string]bool{"apm": true}, plan.PresenceBroken, ""},
+		{"apm duplicate match", "apm", "minimap", "minimap@4.40.0\nminimap@4.41.0\n", 0, map[string]bool{"apm": true}, plan.PresenceBroken, ""},
+		{"mas installed", "mas", "123", "123 Demo App (1.0)\n456 Other (2.0)\n", 0, map[string]bool{"mas": true}, plan.PresencePresent, ""},
+		{"mas absent", "mas", "123", "456 Other (2.0)\n", 0, map[string]bool{"mas": true}, plan.PresenceAbsent, ""},
+		{"mas failed inventory", "mas", "123", "123 Demo (1.0)\n", 1, map[string]bool{"mas": true}, plan.PresenceUnknown, ""},
+		{"mas malformed after match", "mas", "123", "123 Demo (1.0)\nerror invalid\n", 0, map[string]bool{"mas": true}, plan.PresenceBroken, ""},
+		{"mas bundle unverified", "mas", "com.example.Demo", "123 Demo (1.0)\n", 0, map[string]bool{"mas": true}, plan.PresenceUnknown, ""},
 		{"apm failed inventory", "apm", "minimap", "", 1, map[string]bool{"apm": true}, plan.PresenceUnknown, ""},
 		{"appman path proves present", "appman", "obsidian", "", 0, map[string]bool{"appman": true, "obsidian": true}, plan.PresencePresent, ""},
 		{"appman missing path is not proof of absence", "appman", "obsidian", "", 1, map[string]bool{"appman": true}, plan.PresenceUnknown, ""},
@@ -711,5 +718,40 @@ func TestBaseAdapterSpecializedInventoryObservations(t *testing.T) {
 				t.Fatalf("Observe() = %#v, %v; want presence=%q version=%q", observation, err, tc.presence, tc.version)
 			}
 		})
+	}
+}
+
+func TestFlatpakObserveApplicationRefs(t *testing.T) {
+	const inventory = "org.example.Demo\tlocal-user\tuser\taarch64\tstable\norg.example.Demo\tlocal-user\tuser\tx86_64\tbeta\norg.example.Demo\tlocal-user\tuser\tx86_64\tstable\n"
+	for _, tc := range []struct {
+		name, pkg, branch, arch, revision string
+		presence                          plan.PresenceState
+	}{
+		{"full ref", "app/org.example.Demo/x86_64/beta", "", "x86_64", "beta", plan.PresencePresent},
+		{"ref without kind", "org.example.Demo/aarch64/stable", "", "aarch64", "stable", plan.PresencePresent},
+		{"branch shorthand", "org.example.Demo//beta", "", "x86_64", "beta", plan.PresencePresent},
+		{"missing ref", "app/org.example.Demo/x86_64/missing", "", "", "", plan.PresenceAbsent},
+		{"conflicting branch", "app/org.example.Demo/x86_64/beta", "stable", "", "", plan.PresenceBroken},
+		{"ambiguous ref", "org.example.Demo//stable", "", "", "", plan.PresenceBroken},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			method := &config.MethodCandidate{Kind: "flatpak", Config: map[string]any{"pkg": tc.pkg, "branch": tc.branch, "scope": "user"}}
+			runner := &run.FakeRunner{Stdout: inventory}
+			got, err := NewBaseAdapter(Configs["flatpak"]).Observe(context.Background(), runner, &config.Tool{Name: "demo"}, method)
+			if err != nil || got.Presence != tc.presence || got.Identity.Architecture != tc.arch || got.Identity.Revision != tc.revision {
+				t.Fatalf("Observe() = %#v, %v; want %s, arch %q, branch %q", got, err, tc.presence, tc.arch, tc.revision)
+			}
+		})
+	}
+}
+
+func TestFlatpakCanceledInventoryIsUnknown(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	runner := &run.FakeRunner{Err: context.Canceled}
+	method := &config.MethodCandidate{Kind: "flatpak", Config: map[string]any{"pkg": "org.example.Demo"}}
+	got, err := NewBaseAdapter(Configs["flatpak"]).Observe(ctx, runner, &config.Tool{Name: "demo"}, method)
+	if err != nil || got.Presence != plan.PresenceUnknown {
+		t.Fatalf("Observe() = %#v, %v; want unknown after cancellation", got, err)
 	}
 }

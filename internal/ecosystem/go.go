@@ -38,23 +38,6 @@ func NewGoAdapter() *GoAdapter {
 	}
 }
 
-// Install honors an exact module/package version when declared. If pkg already
-// carries an @version suffix (legacy shorthand), it is preserved rather than
-// appending @latest a second time.
-func (a *GoAdapter) Install(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) error {
-	if !a.Available(ctx, rn) {
-		return fmt.Errorf("go: binary %q not available on PATH", "go")
-	}
-	pkg := importPathFromTool(tool, mc)
-	version, _ := mc.Config["version"].(string)
-	target, err := goInstallTarget(pkg, version)
-	if err != nil {
-		return err
-	}
-	res := rn.Run(ctx, "go", "install", target)
-	return run.CheckResult(res, "go: install")
-}
-
 // goInstallTarget resolves the `go install` target from an import path and an
 // exact version. A version already suffixed to pkg (legacy shorthand) is
 // preserved; otherwise an explicit version wins and unpinned installs default
@@ -70,21 +53,6 @@ func goInstallTarget(pkg, version string) (string, error) {
 		target += "@latest"
 	}
 	return target, nil
-}
-
-// Check verifies the build-info package identity, not merely the existence of a
-// same-named executable on PATH or in GOBIN. The V2 observation distinguishes
-// an absent binary from an unverifiable or mismatched one.
-func (a *GoAdapter) Check(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) bool {
-	observation, err := a.Observe(ctx, rn, tool, mc)
-	if err != nil || observation.Presence != plan.PresencePresent {
-		return false
-	}
-	version, _ := mc.Config["version"].(string)
-	if version == "" {
-		return true
-	}
-	return observation.Identity.Version != "" && sameGoVersion(observation.Identity.Version, version)
 }
 
 func sameGoVersion(left, right string) bool {
@@ -204,10 +172,7 @@ func importPathFromTool(tool *config.Tool, mc *config.MethodCandidate) string {
 }
 
 // goBinaryName derives the name of the binary that `go install <importPath>`
-// produces. The binary is named after the last element of the import path;
-// for the common multi-command layout `…/cmd/<name>` that element is the one
-// following /cmd/ (e.g. golang.org/x/tools/cmd/stringer → stringer), so the
-// element after /cmd/ is preferred when present.
+// produces. The binary is named after the last element of the import path.
 func goBinaryName(importPath string) string {
 	if idx := strings.LastIndex(importPath, "@"); idx >= 0 {
 		importPath = importPath[:idx]
@@ -215,16 +180,6 @@ func goBinaryName(importPath string) string {
 	trimmed := strings.Trim(importPath, "/")
 	if trimmed == "" {
 		return importPath
-	}
-	// Multi-command repos: prefer the element right after /cmd/.
-	if idx := strings.LastIndex(trimmed, "/cmd/"); idx >= 0 {
-		rest := trimmed[idx+len("/cmd/"):]
-		if i := strings.IndexByte(rest, '/'); i >= 0 {
-			rest = rest[:i]
-		}
-		if rest != "" {
-			return rest
-		}
 	}
 	parts := strings.Split(trimmed, "/")
 	return parts[len(parts)-1]

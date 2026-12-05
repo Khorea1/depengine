@@ -224,12 +224,8 @@ func sameOrigin(left, right *url.URL) bool {
 
 // fileExtension returns a recognizable extension for the URL path.
 func fileExtension(url string) string {
-	url = strings.Split(url, "?")[0] // strip query params
-	url = strings.Split(url, "#")[0] // strip fragment
-	for _, ext := range []string{".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".zip", ".deb", ".tar", ".bz2"} {
-		if strings.HasSuffix(url, ext) {
-			return ext
-		}
+	if ext := artifact.Extension(url, artifact.SupportedArchiveExtensions); ext != "" {
+		return ext
 	}
-	return "" // binary
+	return artifact.Extension(url, debArtifactExtensions)
 }
