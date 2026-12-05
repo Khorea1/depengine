@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/Khorea1/depengine/internal/formatversion"
 	"github.com/Khorea1/depengine/internal/plan"
@@ -192,6 +193,47 @@ func Load() (*State, error) {
 	return LoadFrom(path)
 }
 
+var publicationFailures = struct {
+	sync.Mutex
+	paths map[string]error
+}{paths: make(map[string]error)}
+
+func publicationFailure(path string) error {
+	publicationFailures.Lock()
+	defer publicationFailures.Unlock()
+	return publicationFailures.paths[path]
+}
+
+// PublicationFailure reports an indeterminate state publication in this process.
+// Recovery requires a new process so it can reload the persisted state.
+func PublicationFailure() error {
+	path, err := defaultPath()
+	if err != nil {
+		return err
+	}
+	return publicationFailure(path)
+}
+
+func saveState(path string, s *State, write func(string, []byte, os.FileMode) error) error {
+	publicationFailures.Lock()
+	defer publicationFailures.Unlock()
+	if err := publicationFailures.paths[path]; err != nil {
+		return err
+	}
+	data, err := marshalStateForPersistence(s)
+	if err != nil {
+		return err
+	}
+	if err := write(path, data, 0o600); err != nil {
+		err = fmt.Errorf("write state: %w", err)
+		if errors.Is(err, ErrPublicationIndeterminate) {
+			publicationFailures.paths[path] = err
+		}
+		return err
+	}
+	return nil
+}
+
 // Save writes the state to DefaultPath atomically: write to a temp file,
 // fsync, then rename. This prevents corruption if the process crashes mid-write.
 func Save(s *State) error {
@@ -199,14 +241,7 @@ func Save(s *State) error {
 	if err != nil {
 		return err
 	}
-	data, err := marshalStateForPersistence(s)
-	if err != nil {
-		return err
-	}
-	if err := atomicWritePrivateFile(path, data, 0o600); err != nil {
-		return fmt.Errorf("write state: %w", err)
-	}
-	return nil
+	return saveState(path, s, atomicWritePrivateFile)
 }
 
 func marshalStateForPersistence(s *State) ([]byte, error) {
@@ -233,10 +268,12 @@ func marshalStateForPersistence(s *State) ([]byte, error) {
 // LockedState is a State handle that proves the file lock was acquired.
 // Callers receive this from LoadLocked and must call Close when done.
 type LockedState struct {
-	state     *State
-	lock      io.Closer
-	exclusive bool
-	closed    bool
+	state          *State
+	lock           io.Closer
+	exclusive      bool
+	closed         bool
+	publicationErr error
+	write          func(string, []byte, os.FileMode) error
 }
 
 // State exposes the underlying State for read access.
@@ -255,7 +292,31 @@ func (ls *LockedState) Save() error {
 	if !ls.exclusive {
 		return errors.New("cannot save state while holding a shared lock")
 	}
-	return Save(ls.state)
+	if ls.publicationErr != nil {
+		return ls.publicationErr
+	}
+	var err error
+	if ls.write != nil {
+		var path string
+		path, err = defaultPath()
+		if err == nil {
+			err = saveState(path, ls.state, ls.write)
+		}
+	} else {
+		err = Save(ls.state)
+	}
+	if errors.Is(err, ErrPublicationIndeterminate) {
+		ls.publicationErr = err
+	}
+	return err
+}
+
+// PublicationError reports an indeterminate publication on this handle.
+func (ls *LockedState) PublicationError() error {
+	if ls == nil {
+		return nil
+	}
+	return ls.publicationErr
 }
 
 // Close releases the lock. Must be called (typically via defer).
@@ -272,11 +333,16 @@ func (ls *LockedState) Close() error {
 func LoadLocked() (*LockedState, error) { return LoadLockedContext(context.Background()) }
 
 func LoadLockedContext(ctx context.Context) (*LockedState, error) {
-	if _, err := defaultPath(); err != nil {
+	path, err := defaultPath()
+	if err != nil {
 		return nil, err
 	}
 	lk, err := lockContext(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := publicationFailure(path); err != nil {
+		_ = lk.Close()
 		return nil, err
 	}
 	st, err := Load()

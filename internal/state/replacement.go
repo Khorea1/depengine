@@ -86,6 +86,9 @@ func (ls *LockedState) BeginReplacement(
 	previousChecksum := ls.state.Checksum
 	ls.state.ReplacementTransactions[toolName] = tx
 	if err := ls.Save(); err != nil {
+		if errors.Is(err, ErrPublicationIndeterminate) {
+			return err
+		}
 		delete(ls.state.ReplacementTransactions, toolName)
 		ls.state.Checksum = previousChecksum
 		return err
@@ -115,8 +118,7 @@ func (ls *LockedState) PlanReplacementPostHook(toolName string) error {
 }
 
 // CompleteReplacement records the hook outcome and removes the replacement WAL
-// in the same save. PostHookRunning remains active if that save fails, forcing
-// recovery to block rather than replay a potentially completed hook.
+// in the same save. A pre-publication failure preserves the WAL for recovery.
 func (ls *LockedState) CompleteReplacement(toolName string, toolState ToolState) error {
 	if ls == nil || ls.state == nil {
 		return errors.New("locked state is nil")
@@ -137,6 +139,9 @@ func (ls *LockedState) CompleteReplacement(toolName string, toolState ToolState)
 	ls.state.Tools[toolName] = cloneToolState(toolState)
 	delete(ls.state.ReplacementTransactions, toolName)
 	if err := ls.Save(); err != nil {
+		if errors.Is(err, ErrPublicationIndeterminate) {
+			return err
+		}
 		if hadTool {
 			ls.state.Tools[toolName] = previousTool
 		} else {
@@ -262,6 +267,9 @@ func (ls *LockedState) CommitReplacementInstallWithPreparation(
 		delete(ls.state.PreparationJournals, preparationKey)
 	}
 	if err := ls.Save(); err != nil {
+		if errors.Is(err, ErrPublicationIndeterminate) {
+			return err
+		}
 		if hadTool {
 			ls.state.Tools[toolName] = previousTool
 		} else {
@@ -296,6 +304,9 @@ func (ls *LockedState) advanceReplacement(toolName string, advance func(plan.Rep
 	tx.Journal = next
 	ls.state.ReplacementTransactions[toolName] = tx
 	if err := ls.Save(); err != nil {
+		if errors.Is(err, ErrPublicationIndeterminate) {
+			return err
+		}
 		ls.state.ReplacementTransactions[toolName] = previousTransaction
 		ls.state.Checksum = previousChecksum
 		return err
@@ -378,6 +389,11 @@ func validateReplacementResourceUses(uses []plan.ResourceUse) error {
 	return nil
 }
 
+// Clone returns a state snapshot with independent configuration collections.
+func (ts ToolState) Clone() ToolState {
+	return cloneToolState(ts)
+}
+
 func cloneToolState(ts ToolState) ToolState {
 	if ts.Config != nil {
 		ts.Config = cloneStateValue(ts.Config).(map[string]any)
@@ -388,19 +404,30 @@ func cloneToolState(ts ToolState) ToolState {
 func cloneStateValue(value any) any {
 	switch v := value.(type) {
 	case map[string]any:
+		if v == nil {
+			return v
+		}
 		out := make(map[string]any, len(v))
 		for key, child := range v {
 			out[key] = cloneStateValue(child)
 		}
 		return out
 	case []any:
+		if v == nil {
+			return v
+		}
 		out := make([]any, len(v))
 		for i, child := range v {
 			out[i] = cloneStateValue(child)
 		}
 		return out
 	case []string:
-		return append([]string(nil), v...)
+		if v == nil {
+			return v
+		}
+		out := make([]string, len(v))
+		copy(out, v)
+		return out
 	default:
 		return v
 	}

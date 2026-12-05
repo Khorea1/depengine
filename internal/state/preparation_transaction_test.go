@@ -49,6 +49,65 @@ func preparationTransactionPlan(resourceKey string) plan.PreparationPlan {
 	}
 }
 
+func TestPreparationSnapshotIsolatesPreviewAndUsesOperationalIdentity(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	p := preparationTransactionPlan("repo:stable")
+	p.Prepare[0].Apply.Preview = []string{"sourcectl", "add"}
+	p.Prepare[0].Apply.Elevation = plan.ElevationRequired
+	ls, err := LoadLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ls.Close() }()
+	const key = "tool/native#0"
+	if _, err := ls.BeginPreparation(key, p); err != nil {
+		t.Fatal(err)
+	}
+	p.Prepare[0].Apply.Preview[1] = "changed"
+	stored, _, err := ls.PreparationTransaction(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stored.Prepare[0].Apply.Preview[1]; got != "add" {
+		t.Fatalf("stored preview = %q, want add", got)
+	}
+	stored.Prepare[0].Apply.Preview[1] = "returned"
+	again, _, err := ls.PreparationTransaction(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.Prepare[0].Apply.Preview[1]; got != "add" {
+		t.Fatalf("stored preview after returned snapshot mutation = %q", got)
+	}
+	p.Prepare[0].Apply.Elevation = plan.ElevationNone
+	if _, err := ls.PlanPreparationApply(key, p, "source-add"); err != nil {
+		t.Fatalf("preview-only changes must not change operation identity: %v", err)
+	}
+}
+
+func TestPreparationOperationIdentityIncludesExecutableFields(t *testing.T) {
+	base := plan.Operation{Kind: "apply", Description: "apply source", Effect: plan.EffectMutation, Command: []string{"tool", "add"}, ArbitraryCode: true}
+	tests := []struct {
+		name   string
+		change func(*plan.Operation)
+	}{
+		{"kind", func(o *plan.Operation) { o.Kind = "other" }},
+		{"description", func(o *plan.Operation) { o.Description = "other" }},
+		{"effect", func(o *plan.Operation) { o.Effect = plan.EffectReadOnly }},
+		{"command", func(o *plan.Operation) { o.Command = []string{"tool", "remove"} }},
+		{"arbitrary code", func(o *plan.Operation) { o.ArbitraryCode = false }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			changed := base
+			tt.change(&changed)
+			if operationsEqual(base, changed) {
+				t.Fatal("different operational fields compared equal")
+			}
+		})
+	}
+}
+
 func TestLockedStatePersistsExactPreparationPlanForRecovery(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	p := preparationTransactionPlan("repo:stable")
@@ -140,7 +199,7 @@ func TestLockedStatePersistsPreparationCommitBoundaryAndOwnership(t *testing.T) 
 		t.Fatalf("PlanPreparationRollback() error = %v, want commit-in-progress rejection", err)
 	}
 
-	committed, err := ls.FinalizePreparationCommit(key, p, "tool-a")
+	committed, err := ls.FinalizePreparationCommitWithTool(key, p, "tool-a", "tool-a", ToolState{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -690,7 +749,7 @@ func TestLockedStateRecoveryReconcilesPersistedCommitWithoutReplayingIt(t *testi
 		t.Fatalf("recovery action = %q, want %q", decision.Action, plan.RecoveryFinalizeCommit)
 	}
 
-	if _, err := ls.FinalizePreparationCommit(key, p, "tool-recovery"); err != nil {
+	if _, err := ls.FinalizePreparationCommitWithTool(key, p, "tool-recovery", "tool-recovery", ToolState{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, exists := ls.state.PreparationJournals[key]; exists {

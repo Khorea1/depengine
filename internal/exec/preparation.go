@@ -227,12 +227,12 @@ func (ex *Executor) prepareCandidateSources(ctx context.Context, manager *source
 	}
 	locked, err := depstate.LoadLockedContext(ctx)
 	if err != nil {
-		return candidateSourcePreparation{}, fmt.Errorf("state lock for source preparation: %w", err)
+		return candidateSourcePreparation{}, blockPreparation("state lock for source preparation: %w", err)
 	}
 	tx := &sourcePreparationTransaction{sources: manager, locked: locked, key: key, plan: preparationPlan}
 	if _, err := locked.BeginPreparation(key, preparationPlan); err != nil {
 		_ = tx.close()
-		return candidateSourcePreparation{}, fmt.Errorf("begin source preparation: %w", err)
+		return candidateSourcePreparation{}, blockPreparation("begin source preparation: %w", err)
 	}
 	prepared.tx = tx
 
@@ -240,7 +240,7 @@ func (ex *Executor) prepareCandidateSources(ctx context.Context, manager *source
 		mutation := preparationPlan.Prepare[i]
 		if _, err := locked.PlanPreparationApply(key, preparationPlan, mutation.ID); err != nil {
 			_ = tx.close()
-			return candidateSourcePreparation{}, blockPreparation("persist source preparation boundary: %v", err)
+			return candidateSourcePreparation{}, blockPreparation("persist source preparation boundary: %w", err)
 		}
 		if addErr := manager.AddAuthenticated(ctx, configured, tokens[i]); addErr != nil {
 			present, probeErr := manager.Present(ctx, configured)
@@ -254,10 +254,10 @@ func (ex *Executor) prepareCandidateSources(ctx context.Context, manager *source
 			}
 			if _, err := locked.ResolvePreparationApplying(key, preparationPlan, mutation.ID, outcome); err != nil {
 				_ = tx.close()
-				return candidateSourcePreparation{}, blockPreparation("resolve failed source preparation %s: %v", mutation.ID, err)
+				return candidateSourcePreparation{}, blockPreparation("resolve failed source preparation %s: %w", mutation.ID, err)
 			}
 			if rollbackErr := tx.rollback(ctx); rollbackErr != nil {
-				return candidateSourcePreparation{}, blockPreparation("source preparation failed: %v; rollback failed: %v", addErr, rollbackErr)
+				return candidateSourcePreparation{}, blockPreparation("source preparation failed: %v; rollback failed: %w", addErr, rollbackErr)
 			}
 			return candidateSourcePreparation{}, fmt.Errorf("source preparation failed: %w", addErr)
 		}
@@ -266,7 +266,7 @@ func (ex *Executor) prepareCandidateSources(ctx context.Context, manager *source
 			// applying record durable; recovery will probe the source before taking
 			// any further action.
 			_ = tx.close()
-			return candidateSourcePreparation{}, blockPreparation("source %s %s was added but its WAL confirmation failed: %v", configured.Kind, configured.Name, err)
+			return candidateSourcePreparation{}, blockPreparation("source %s %s was added but its WAL confirmation failed: %w", configured.Kind, configured.Name, err)
 		}
 	}
 	return prepared, nil
@@ -315,22 +315,10 @@ func (prepared *candidateSourcePreparation) planCommit(uses []plan.ResourceUse) 
 	}
 	_, err := prepared.tx.locked.PlanPreparationCommitWithUses(prepared.tx.key, prepared.tx.plan, uses)
 	if err != nil {
-		return blockPreparation("persist preparation commit boundary: %v", err)
+		return blockPreparation("persist preparation commit boundary: %w", err)
 	}
 	prepared.tx.plan.CommitUses = append([]plan.ResourceUse(nil), uses...)
 	return nil
-}
-
-func (prepared *candidateSourcePreparation) finalizeCommit(dependent string) error {
-	if prepared == nil || prepared.tx == nil {
-		return nil
-	}
-	tx := prepared.tx
-	if _, err := tx.locked.FinalizePreparationCommit(tx.key, tx.plan, dependent); err != nil {
-		_ = tx.close()
-		return blockPreparation("finalize preparation commit: %v", err)
-	}
-	return tx.close()
 }
 
 func (prepared *candidateSourcePreparation) finalizeCommitWithTool(
@@ -345,7 +333,7 @@ func (prepared *candidateSourcePreparation) finalizeCommitWithTool(
 	tx := prepared.tx
 	if _, err := tx.locked.FinalizePreparationCommitWithTool(tx.key, tx.plan, dependent, toolName, toolState, trackedUses); err != nil {
 		_ = tx.close()
-		return blockPreparation("finalize prerequisite commit: %v", err)
+		return blockPreparation("finalize prerequisite commit: %w", err)
 	}
 	return tx.close()
 }

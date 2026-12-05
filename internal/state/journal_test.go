@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,6 +146,93 @@ func TestJournalReadsRotatedGeneration(t *testing.T) {
 	}
 	if len(entries) != 2 || entries[0].Tool != "older" || entries[1].Tool != "newer" {
 		t.Fatalf("rotated generations not merged: %+v", entries)
+	}
+}
+
+func TestJournalLargeEntrySurvivesRotation(t *testing.T) {
+	path := journalPathForTest(t)
+	entry := fixedJournalEntry("install", "large", JournalFailed, "2026-01-01T10:00:00Z")
+	entry.Detail = strings.Repeat("x", 1<<20) + " https://user:token-secret@example.test/repo"
+	if err := appendJournalTo(context.Background(), path, 1, entry); err != nil {
+		t.Fatal(err)
+	}
+	newer := fixedJournalEntry("install", "newer", JournalSuccess, "2026-01-02T10:00:00Z")
+	if err := appendJournalTo(context.Background(), path, 1, newer); err != nil {
+		t.Fatal(err)
+	}
+	got, err := QueryJournal(path, JournalFilter{})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("query returned %d entries, err=%v", len(got), err)
+	}
+	if got[0].Tool != "large" || !strings.HasPrefix(got[0].Detail, strings.Repeat("x", 1<<20)) || strings.Contains(got[0].Detail, "token-secret") || got[1].Tool != "newer" {
+		t.Fatal("large record was lost, truncated, or not redacted after rotation")
+	}
+}
+
+func TestJournalRejectsOversizedBatchWithoutChangingHistory(t *testing.T) {
+	path := journalPathForTest(t)
+	old := fixedJournalEntry("install", "old", JournalSuccess, "2026-01-01T10:00:00Z")
+	if err := appendJournalTo(context.Background(), path, 1, old); err != nil {
+		t.Fatal(err)
+	}
+	valid := fixedJournalEntry("install", "valid", JournalSuccess, "2026-01-02T10:00:00Z")
+	large := valid
+	large.Detail = strings.Repeat("x", journalMaxEntryBytes) + " token-secret"
+	err := appendJournalTo(context.Background(), path, 1, valid, large)
+	if err == nil || strings.Contains(err.Error(), "token-secret") {
+		t.Fatalf("oversized batch error = %v", err)
+	}
+	got, err := QueryJournal(path, JournalFilter{})
+	if err != nil || len(got) != 1 || got[0].Tool != "old" {
+		t.Fatalf("history changed after rejection: %d entries, err=%v", len(got), err)
+	}
+	if _, err := os.Stat(path + ".1"); !os.IsNotExist(err) {
+		t.Fatalf("rejected batch rotated history: %v", err)
+	}
+}
+
+func TestJournalReadsOversizedLegacyRecord(t *testing.T) {
+	path := journalPathForTest(t)
+	old := fixedJournalEntry("install", "legacy", JournalSuccess, "2026-01-01T10:00:00Z")
+	old.Detail = strings.Repeat("x", journalMaxEntryBytes+1)
+	line, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".1", append(line, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	newer := fixedJournalEntry("install", "newer", JournalSuccess, "2026-01-02T10:00:00Z")
+	if err := AppendJournalTo(context.Background(), path, newer); err != nil {
+		t.Fatal(err)
+	}
+	got, err := QueryJournal(path, JournalFilter{})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("query returned %d entries, err=%v", len(got), err)
+	}
+	if got[0].Tool != "legacy" || got[0].Detail != old.Detail || got[1].Tool != "newer" {
+		t.Fatal("legacy record or subsequent entry changed")
+	}
+}
+
+func TestJournalReportsLegacyRecordExceedingReadLimit(t *testing.T) {
+	path := journalPathForTest(t)
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := strings.Repeat("x", 1<<20)
+	for i := 0; i <= journalMaxReadBytes/(1<<20); i++ {
+		if _, err := f.WriteString(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err = QueryJournal(path, JournalFilter{})
+	if err == nil || !strings.Contains(err.Error(), "record limit") {
+		t.Fatalf("oversized legacy record error = %v", err)
 	}
 }
 

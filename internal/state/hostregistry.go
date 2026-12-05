@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -234,17 +235,14 @@ func saveHostRegistry(registry *hostRegistry) error {
 	return os.Rename(tmpName, path)
 }
 
+var concreteVersion = regexp.MustCompile(`^[vV]?[0-9]+(\.[0-9]+){2,}([-+][0-9A-Za-z-][0-9A-Za-z.+_-]*)?$`)
+
 // ComparableVersion reports whether a version selector names exactly one
 // concrete version. Empty selectors, mutable channels ("latest") and channel
 // names such as "nightly" do not: two installations selected that way may
 // resolve to different bytes over time.
 func ComparableVersion(version string) bool {
-	version = strings.TrimSpace(version)
-	switch version {
-	case "", "latest", "stable", "beta", "nightly", "current", "*":
-		return false
-	}
-	return true
+	return concreteVersion.MatchString(strings.TrimSpace(version))
 }
 
 // HostRootVersionConflict describes another live state root that tracks the
@@ -314,7 +312,8 @@ func ConflictingHostRootVersionKinds(kinds []string, pkg, version string) (*Host
 				continue
 			}
 			otherVersion := strings.TrimSpace(tracked.Version)
-			if ComparableVersion(otherVersion) && ComparableVersion(version) && otherVersion == version {
+			comparable := ComparableVersion(otherVersion) && ComparableVersion(version)
+			if comparable && otherVersion == version {
 				continue
 			}
 			entry := registry.Roots[rootPath]
@@ -322,7 +321,7 @@ func ConflictingHostRootVersionKinds(kinds []string, pkg, version string) (*Host
 				StatePath:    rootPath,
 				SchemaPath:   entry.SchemaPath,
 				OtherVersion: otherVersion,
-				Incomparable: !ComparableVersion(otherVersion) || !ComparableVersion(version),
+				Incomparable: !comparable,
 			}, nil
 		}
 	}

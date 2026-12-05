@@ -782,7 +782,9 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 	// target instead of assuming candidate preparation is safe to undo.
 	if err := ac.prepared.planCommit(ac.resources); err != nil {
 		methodCancel()
-		rollbackErr := ac.prepared.rollback(ac.toolCtx)
+		rollbackErr := resolveFailedPreparationCommit(err, ac.prepared.leaveCommitUnresolved, func() error {
+			return ac.prepared.rollback(ac.toolCtx)
+		})
 		detail := err.Error()
 		if rollbackErr != nil {
 			detail = fmt.Sprintf("%s; source rollback failed: %v", detail, rollbackErr)
@@ -896,6 +898,13 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 	return finishTool
 }
 
+func resolveFailedPreparationCommit(err error, leave, rollback func() error) error {
+	if errors.Is(err, state.ErrPublicationIndeterminate) {
+		return leave()
+	}
+	return rollback()
+}
+
 type httpCredentialReference struct {
 	purpose   HTTPBearerPurpose
 	reference plan.SecretReference
@@ -1001,8 +1010,6 @@ func (ex *Executor) finishInstalled(ac *candidateAttempt, result *ToolResult) at
 		if finalizeErr == nil {
 			finalizeErr = ac.prepared.finalizeCommitWithTool(ac.tool.Name, ac.tool.Name, toolState, trackedUses)
 		}
-	} else {
-		finalizeErr = ac.prepared.finalizeCommit(ac.tool.Name)
 	}
 	if finalizeErr != nil {
 		result.Status = StatusFailed
