@@ -2,6 +2,7 @@ package state
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -26,6 +26,10 @@ const JournalVersion = 1
 // this size it is rotated to journal.jsonl.1 and a fresh file starts; queries
 // read both generations.
 const JournalMaxBytes = 8 << 20
+
+// New encoded records are bounded; older journals may contain larger records.
+const journalMaxEntryBytes = JournalMaxBytes
+const journalMaxReadBytes = 64 << 20
 
 // Stable journal result values. Consumers classify by these, never by Detail.
 const (
@@ -123,6 +127,7 @@ func NewJournalEntry(command string) JournalEntry {
 
 // AppendJournal appends entries to the default journal, creating it with
 // owner-only permissions and rotating it once the retention bound is reached.
+// An encoded entry exceeding 8 MiB is rejected before any entries are written.
 func AppendJournal(ctx context.Context, entries ...JournalEntry) error {
 	return AppendJournalTo(ctx, DefaultJournalPath(), entries...)
 }
@@ -141,6 +146,15 @@ func appendJournalTo(ctx context.Context, path string, limit int64, entries ...J
 	}
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	for _, entry := range entries {
+		line, err := json.Marshal(redactJournalEntry(entry))
+		if err != nil {
+			return fmt.Errorf("encode journal entry: %w", err)
+		}
+		if len(line) > journalMaxEntryBytes {
+			return fmt.Errorf("encode journal entry: exceeds %d bytes", journalMaxEntryBytes)
+		}
 	}
 	if err := ensurePrivateDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("create journal directory: %w", err)
@@ -232,6 +246,8 @@ type JournalFilter struct {
 // drop a whole generation between them and an in-flight append cannot expose a
 // partial line. A missing journal returns no entries without creating the state
 // directory just to answer a read-only query.
+// Legacy records up to 64 MiB are readable; larger records return an error.
+// Query memory use also grows with the number and size of matching entries.
 func QueryJournal(path string, filter JournalFilter) ([]JournalEntry, error) {
 	exists, err := journalExists(path)
 	if err != nil {
@@ -307,14 +323,14 @@ func readJournalFile(path string) ([]JournalEntry, error) {
 	defer func() { _ = f.Close() }()
 	var entries []JournalEntry
 	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	scanner.Buffer(make([]byte, 64<<10), journalMaxReadBytes+1)
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
 			continue
 		}
 		var entry JournalEntry
-		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+		if err := json.Unmarshal(line, &entry); err != nil {
 			continue
 		}
 		// A record written by an unknown format cannot be interpreted with the
@@ -327,7 +343,7 @@ func readJournalFile(path string) ([]JournalEntry, error) {
 		entries = append(entries, entry)
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("read journal: %w", err)
+		return nil, fmt.Errorf("read journal (record limit %d bytes): %w", journalMaxReadBytes, err)
 	}
 	return entries, nil
 }
