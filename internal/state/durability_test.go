@@ -57,7 +57,7 @@ func TestAtomicWritePublicationBoundary(t *testing.T) {
 			if errors.Is(err, ErrPublicationIndeterminate) != published {
 				t.Fatalf("wrong publication status: %v", err)
 			}
-			data, err := os.ReadFile(path)
+			data, err := os.ReadFile(path) // #nosec G304 -- path is in a test-owned temporary directory.
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -78,7 +78,11 @@ func TestIndeterminatePublicationBlocksSameProcess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer locked.Close()
+		defer func() {
+			if err := locked.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		if err := locked.Save(); err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +115,7 @@ func TestIndeterminatePublicationBlocksSameProcess(t *testing.T) {
 	if err := PublicationFailure(); !errors.Is(err, ErrPublicationIndeterminate) {
 		t.Fatalf("barrier: %v", err)
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestIndeterminatePublicationBlocksSameProcess$")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestIndeterminatePublicationBlocksSameProcess$") // #nosec G204 G702 -- reruns this test binary.
 	cmd.Env = append(os.Environ(), "DEPENGINE_DURABILITY_CHILD=1")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("new process recovery: %v\n%s", err, output)
@@ -136,7 +140,11 @@ func TestPreparationPublicationPreservesMemoryAndDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer locked.Close()
+	defer func() {
+		if err := locked.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	p := preparationTransactionPlan("repo:durability")
 	locked.write = func(path string, data []byte, mode fs.FileMode) error {
 		if err := atomicWritePrivateFile(path, data, mode); err != nil {

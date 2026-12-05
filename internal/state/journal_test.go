@@ -217,7 +217,7 @@ func TestJournalReadsOversizedLegacyRecord(t *testing.T) {
 
 func TestJournalReportsLegacyRecordExceedingReadLimit(t *testing.T) {
 	path := journalPathForTest(t)
-	f, err := os.Create(path)
+	f, err := os.Create(path) // #nosec G304 -- path is in a test-owned temporary directory.
 	if err != nil {
 		t.Fatal(err)
 	}
