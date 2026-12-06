@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Khorea1/depengine/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -100,7 +101,7 @@ func newInitCmd() *cobra.Command {
 func runInit(cmd *cobra.Command, output, addTools string, interactive, dryRun bool) error {
 	path := output
 	if path == "" {
-		path = "schema.toml"
+		path = config.DefaultSchemaFilename
 	}
 	stdout, stderr := cmd.OutOrStdout(), cmd.ErrOrStderr()
 

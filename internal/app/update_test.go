@@ -32,7 +32,7 @@ func runTestUpdateResult(t *testing.T, schemaPath, profile string) error {
 	noManifest, frozen, dryRun, verbose := true, false, false, false
 	quiet := false
 	manifest, lockFlag := "", ""
-	return runUpdate(context.Background(), &schemaPath, &manifest, &noManifest, &lockFlag, &profile, &frozen, &dryRun, &verbose, &quiet, new(bool), new(bool), nil)
+	return runUpdate(context.Background(), updateOptions{schema: &schemaPath, manifest: &manifest, noManifest: &noManifest, lock: &lockFlag, profile: &profile, frozen: &frozen, dryRun: &dryRun, verbose: &verbose, quiet: &quiet, json: new(bool), prune: new(bool), catalog: nil})
 }
 
 func runTestUpdate(t *testing.T, schemaPath, profile string) {
@@ -114,7 +114,7 @@ func TestRunUpdateDryRunPreviewsUniversalProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Stderr = writer
-	runErr := runUpdate(context.Background(), &schemaPath, &manifest, &noManifest, &lockFlag, &profile, &frozen, &dryRun, &verbose, &quiet, new(bool), new(bool), nil)
+	runErr := runUpdate(context.Background(), updateOptions{schema: &schemaPath, manifest: &manifest, noManifest: &noManifest, lock: &lockFlag, profile: &profile, frozen: &frozen, dryRun: &dryRun, verbose: &verbose, quiet: &quiet, json: new(bool), prune: new(bool), catalog: nil})
 	_ = writer.Close()
 	os.Stderr = oldStderr
 	output, readErr := io.ReadAll(reader)

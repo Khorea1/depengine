@@ -47,7 +47,7 @@ func newValidateCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
-			return runValidate(cmd.Context(), validateSchema, validateManifest, validateNoManifest, validateCheckEnv, validateFormat, validateStrict, validateCatalog, validateNoCatalog)
+			return runValidate(cmd.Context(), validateOptions{schema: validateSchema, manifest: validateManifest, noManifest: validateNoManifest, checkEnv: validateCheckEnv, format: validateFormat, strict: validateStrict, catalog: validateCatalog, noCatalog: validateNoCatalog})
 		},
 	}
 	f := cmd.Flags()
@@ -64,14 +64,26 @@ func newValidateCmd() *cobra.Command {
 	return cmd
 }
 
-func runValidate(ctx context.Context, validateSchema, validateManifest *string, validateNoManifest, validateCheckEnv *bool, validateFormat *string, validateStrict *bool, validateCatalog *[]string, validateNoCatalog *bool) error {
-	s, err := config.ParseProjectSchema(*validateSchema, map[string]string{})
+// validateOptions is the resolved flag surface for `depengine validate`.
+type validateOptions struct {
+	schema     *string
+	manifest   *string
+	noManifest *bool
+	checkEnv   *bool
+	format     *string
+	strict     *bool
+	catalog    *[]string
+	noCatalog  *bool
+}
+
+func runValidate(ctx context.Context, opts validateOptions) error {
+	s, err := config.ParseProjectSchema(*opts.schema, map[string]string{})
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return presentSchemaLoadErrorFor("validate", schemaNotFound(*validateSchema), *validateFormat == "json")
+			return presentSchemaLoadErrorFor("validate", schemaNotFound(*opts.schema), *opts.format == "json")
 		}
 		var sce *config.SchemaCodeError
-		if errors.As(err, &sce) && *validateFormat == "json" {
+		if errors.As(err, &sce) && *opts.format == "json" {
 			out := jsonOutput{
 				Errors: []validate.ValidationError{{
 					Code:    validate.ErrorCode(sce.Code),
@@ -90,8 +102,8 @@ func runValidate(ctx context.Context, validateSchema, validateManifest *string, 
 		return exitWithCode(2)
 	}
 
-	noManifest := *validateNoManifest
-	manifestPath := *validateManifest
+	noManifest := *opts.noManifest
+	manifestPath := *opts.manifest
 	manifestAuto := false
 	if !noManifest && manifestPath == "" {
 		manifestPath = config.DefaultManifestPath()
@@ -99,7 +111,7 @@ func runValidate(ctx context.Context, validateSchema, validateManifest *string, 
 			manifestAuto = true
 		}
 	}
-	catalog, err := catalogFromFlags(*validateCatalog, *validateNoCatalog)
+	catalog, err := catalogFromFlags(*opts.catalog, *opts.noCatalog)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitWithCode(2)
@@ -120,7 +132,7 @@ func runValidate(ctx context.Context, validateSchema, validateManifest *string, 
 	s = resolution.Schema
 	// Keep machine output clean even when the default embedded catalog merges
 	// recipes. Stderr is often combined with stdout by CLI consumers.
-	if *validateFormat != "json" {
+	if *opts.format != "json" {
 		if resolution.ManifestCount > 0 && manifestAuto {
 			fmt.Fprintf(os.Stderr, "  manifest: %s (%d tools merged)\n", manifestPath, resolution.ManifestCount)
 		}
@@ -129,7 +141,7 @@ func runValidate(ctx context.Context, validateSchema, validateManifest *string, 
 		}
 	}
 	if err := config.ValidateEffectiveIntegrity(s); err != nil {
-		if *validateFormat == "json" {
+		if *opts.format == "json" {
 			out := jsonOutput{
 				Errors: []validate.ValidationError{{
 					Code:    validate.ErrInvalidChecksum,
@@ -157,7 +169,7 @@ func runValidate(ctx context.Context, validateSchema, validateManifest *string, 
 		})
 	}
 
-	if *validateCheckEnv {
+	if *opts.checkEnv {
 		envResult := validate.CheckEnv(ctx, run.OSExecRunner{})
 		for _, ch := range envResult.Checks {
 			if !ch.Found {
@@ -170,7 +182,7 @@ func runValidate(ctx context.Context, validateSchema, validateManifest *string, 
 		}
 	}
 
-	if *validateFormat == "json" {
+	if *opts.format == "json" {
 		out := jsonOutput{
 			Errors:   result.Errors,
 			Warnings: result.Warnings,
@@ -210,7 +222,7 @@ func runValidate(ctx context.Context, validateSchema, validateManifest *string, 
 	exitCode := 0
 	if result.HasErrors() {
 		exitCode = 2
-	} else if *validateStrict && len(result.Warnings) > 0 {
+	} else if *opts.strict && len(result.Warnings) > 0 {
 		exitCode = 1
 	}
 	if exitCode == 0 {
@@ -248,7 +260,7 @@ func newCheckCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
-			return runCheck(cmd.Context(), args[0], checkSchema, checkManifest, checkNoManifest, checkFormat, checkLive, catalog)
+			return runCheck(cmd.Context(), checkOptions{toolName: args[0], schema: checkSchema, manifest: checkManifest, noManifest: checkNoManifest, format: checkFormat, live: checkLive, catalog: catalog})
 		},
 	}
 	f := cmd.Flags()
@@ -270,10 +282,21 @@ type checkOutput struct {
 	Verification plan.VerificationResult `json:"verification"`
 }
 
+// checkOptions is the resolved flag surface for `depengine check`.
+type checkOptions struct {
+	toolName   string
+	schema     *string
+	manifest   *string
+	noManifest *bool
+	format     *string
+	live       *bool
+	catalog    *config.Catalog
+}
+
 // runCheck reports whether a single tool satisfies its resolved desired state.
-func runCheck(ctx context.Context, toolName string, checkSchema, checkManifest *string, checkNoManifest *bool, checkFormat *string, checkLive *bool, catalog *config.Catalog) error {
-	noManifest := *checkNoManifest
-	manifestPath := *checkManifest
+func runCheck(ctx context.Context, opts checkOptions) error {
+	noManifest := *opts.noManifest
+	manifestPath := *opts.manifest
 	manifestAuto := false
 	if !noManifest && manifestPath == "" {
 		manifestPath = config.DefaultManifestPath()
@@ -282,13 +305,13 @@ func runCheck(ctx context.Context, toolName string, checkSchema, checkManifest *
 		}
 	}
 
-	useJSON := *checkFormat == "json"
-	project, err := loadProject(*checkSchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: catalog})
+	useJSON := *opts.format == "json"
+	project, err := loadProject(*opts.schema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: opts.catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("check", err, useJSON)
 	}
 	project.presentWarnings("")
-	*checkSchema = project.SchemaPath
+	*opts.schema = project.SchemaPath
 	s, clan, facts, manifestCount := project.Schema, project.Clan, project.Facts, project.ManifestCount
 	if manifestAuto && manifestCount > 0 {
 		fmt.Fprintf(os.Stderr, "  manifest: %s (%d tools merged)\n", manifestPath, manifestCount)
@@ -297,7 +320,7 @@ func runCheck(ctx context.Context, toolName string, checkSchema, checkManifest *
 		fmt.Fprintf(os.Stderr, "  catalog: %s (%s)\n", strings.Join(project.CatalogRoots, string(os.PathListSeparator)), catalogCountText(project.CatalogCount))
 	}
 
-	tool, ok := s.Tools[toolName]
+	tool, ok := s.Tools[opts.toolName]
 	if !ok {
 		// A mistyped name is a usage error, not an unsatisfied tool: exit 1
 		// is reserved for a declared tool whose desired state cannot be
@@ -307,7 +330,7 @@ func runCheck(ctx context.Context, toolName string, checkSchema, checkManifest *
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		message := fmt.Sprintf("tool %q is not declared in the schema", toolName)
+		message := fmt.Sprintf("tool %q is not declared in the schema", opts.toolName)
 		if len(names) > 0 {
 			message += "; available tools: " + strings.Join(names, ", ")
 		}
@@ -328,16 +351,16 @@ func runCheck(ctx context.Context, toolName string, checkSchema, checkManifest *
 	}
 
 	ex := newProjectExecutor(s, clan, facts, run.OSExecRunner{})
-	checked, checkErr := ex.CheckDesiredState(ctx, tool, clan, *checkLive)
+	checked, checkErr := ex.CheckDesiredState(ctx, tool, clan, *opts.live)
 	if checkErr != nil {
 		checked.Verification = plan.VerificationResult{State: plan.StateBroken, Detail: checkErr.Error()}
 	}
 	if useJSON {
-		_ = writeMachineOutput(os.Stdout, "check", checkOutput{Tool: toolName, Method: checked.Method, Status: checked.Verification.State, Verification: checked.Verification})
+		_ = writeMachineOutput(os.Stdout, "check", checkOutput{Tool: opts.toolName, Method: checked.Method, Status: checked.Verification.State, Verification: checked.Verification})
 	} else if checked.Verification.State == plan.StateSatisfied {
-		newCLIStyle(os.Stderr).ok("%s satisfies desired state (via %s)", toolName, checked.Method)
+		newCLIStyle(os.Stderr).ok("%s satisfies desired state (via %s)", opts.toolName, checked.Method)
 	} else {
-		newCLIStyle(os.Stderr).fail("%s desired state is %s: %s", toolName, checked.Verification.State, checked.Verification.Detail)
+		newCLIStyle(os.Stderr).fail("%s desired state is %s: %s", opts.toolName, checked.Verification.State, checked.Verification.Detail)
 	}
 	if checkErr == nil && checked.Verification.State == plan.StateSatisfied {
 		return nil

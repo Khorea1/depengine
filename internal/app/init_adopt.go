@@ -42,7 +42,7 @@ type initAdoptOptions struct {
 func runInitAdopt(opts initAdoptOptions) error {
 	path := opts.Output
 	if path == "" {
-		path = "schema.toml"
+		path = config.DefaultSchemaFilename
 	}
 
 	var (

@@ -31,13 +31,26 @@ import (
 // previousDocument is the already-decoded projection of previous. Callers that
 // hold a readable v2 lock decode it once and pass it here, so the same document
 // is not decoded again for retention and checksum carry-forward.
-func resolveUniversalLockDocument(ctx context.Context, schema *config.Schema, clan string, facts *platform.Facts, schemaPath string, logger *slog.Logger, previous *lock.Lock, previousDocument plan.LockDocument, expectedTools []string, methodsHash map[string]string) (plan.LockDocument, error) {
-	if schema == nil {
+// universalLockInput is the resolved input for one lock projection pass.
+type universalLockInput struct {
+	schema           *config.Schema
+	clan             string
+	facts            *platform.Facts
+	schemaPath       string
+	logger           *slog.Logger
+	previous         *lock.Lock
+	previousDocument plan.LockDocument
+	expectedTools    []string
+	methodsHash      map[string]string
+}
+
+func resolveUniversalLockDocument(ctx context.Context, opts universalLockInput) (plan.LockDocument, error) {
+	if opts.schema == nil {
 		return plan.LockDocument{}, fmt.Errorf("universal lock: schema is required")
 	}
-	resolver := newInstallExecutor(installPlan{schema: schemaPath, dryRun: true}, schema, clan, facts, time.Time{}, logger)
-	names := make([]string, 0, len(schema.Tools))
-	for name := range schema.Tools {
+	resolver := newInstallExecutor(installPlan{schema: opts.schemaPath, dryRun: true}, opts.schema, opts.clan, opts.facts, time.Time{}, opts.logger)
+	names := make([]string, 0, len(opts.schema.Tools))
+	for name := range opts.schema.Tools {
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -46,26 +59,26 @@ func resolveUniversalLockDocument(ctx context.Context, schema *config.Schema, cl
 	// inapplicable tools are excluded from the projection: install skips them
 	// by the same when/capability rules, so no entry can ever be consumed.
 	inapplicable := make(map[string]struct{})
-	expectedNames := make(map[string]struct{}, len(expectedTools))
-	for _, name := range expectedTools {
+	expectedNames := make(map[string]struct{}, len(opts.expectedTools))
+	for _, name := range opts.expectedTools {
 		expectedNames[name] = struct{}{}
 	}
 	for _, name := range names {
-		tool := schema.Tools[name]
+		tool := opts.schema.Tools[name]
 		if tool == nil || len(tool.Methods) == 0 {
 			continue
 		}
-		selected, err := resolver.ResolveLockCandidate(ctx, tool, clan)
+		selected, err := resolver.ResolveLockCandidate(ctx, tool, opts.clan)
 		if err != nil {
 			if errors.Is(err, exec.ErrToolNotApplicable) {
 				inapplicable[name] = struct{}{}
-				logger.Info("lock: tool does not apply to this target; omitted from projection", "tool", name, "reason", err)
+				opts.logger.Info("lock: tool does not apply to this target; omitted from projection", "tool", name, "reason", err)
 				continue
 			}
 			return plan.LockDocument{}, fmt.Errorf("universal lock: %w: no resolvable install candidate for tool %q: %w", plan.ErrLockUnavailable, name, err)
 		}
 		resolved := selected.Plan.Clone()
-		carryForwardArtifactIntegrity(&resolved, previous, previousDocument)
+		carryForwardArtifactIntegrity(&resolved, opts.previous, opts.previousDocument)
 		// A checksum already carried forward from an identical artifact is
 		// authoritative; only a still-deferred one needs published metadata.
 		if err := resolver.MaterializeIntegrity(ctx, selected.Method, &resolved); err != nil {
@@ -74,8 +87,8 @@ func resolveUniversalLockDocument(ctx context.Context, schema *config.Schema, cl
 		resolvedPlans = append(resolvedPlans, resolved)
 		resolvedNames[name] = struct{}{}
 	}
-	if previous != nil && previous.Version == lock.CurrentVersion {
-		for _, entry := range previousDocument.Entries {
+	if opts.previous != nil && opts.previous.Version == lock.CurrentVersion {
+		for _, entry := range opts.previousDocument.Entries {
 			if _, expected := expectedNames[entry.Tool.Name]; !expected {
 				continue
 			}
@@ -110,10 +123,10 @@ func resolveUniversalLockDocument(ctx context.Context, schema *config.Schema, cl
 	if err != nil {
 		return plan.LockDocument{}, fmt.Errorf("universal lock: %w", err)
 	}
-	coverage := expectedTools
+	coverage := opts.expectedTools
 	if len(inapplicable) > 0 {
-		coverage = make([]string, 0, len(expectedTools)-len(inapplicable))
-		for _, name := range expectedTools {
+		coverage = make([]string, 0, len(opts.expectedTools)-len(inapplicable))
+		for _, name := range opts.expectedTools {
 			if _, skip := inapplicable[name]; skip {
 				continue
 			}

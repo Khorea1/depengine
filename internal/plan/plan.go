@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/Khorea1/depengine/internal/hostcond"
 	"github.com/Khorea1/depengine/internal/run"
 )
 
@@ -681,7 +682,7 @@ func (p ResolvedInstallPlan) redacted() ResolvedInstallPlan {
 	p.Hooks = append([]LifecycleHook(nil), p.Hooks...)
 	for i := range p.Hooks {
 		p.Hooks[i].Operation = redactOperations([]Operation{p.Hooks[i].Operation})[0]
-		p.Hooks[i].When = cloneHookCondition(p.Hooks[i].When)
+		p.Hooks[i].When = hostcond.Clone(p.Hooks[i].When)
 	}
 	p.Ensures = append([]EnsureAction(nil), p.Ensures...)
 	for i := range p.Ensures {
@@ -752,7 +753,7 @@ func cloneResolvedInstallPlan(in ResolvedInstallPlan) ResolvedInstallPlan {
 	out.Hooks = append([]LifecycleHook(nil), in.Hooks...)
 	for i := range out.Hooks {
 		out.Hooks[i].Operation = cloneOperation(in.Hooks[i].Operation)
-		out.Hooks[i].When = cloneHookCondition(in.Hooks[i].When)
+		out.Hooks[i].When = hostcond.Clone(in.Hooks[i].When)
 	}
 	out.Ensures = append([]EnsureAction(nil), in.Ensures...)
 	for i := range out.Ensures {

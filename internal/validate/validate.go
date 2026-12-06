@@ -252,30 +252,47 @@ func validatePackageNames(s *config.Schema) *Result {
 	r := &Result{}
 	for toolName, tool := range s.Tools {
 		for i, method := range tool.Methods {
-			if pkg, ok := method.Config["pkg"]; ok {
-				if pkgStr, ok := pkg.(string); ok {
-					if verr := validateMethodPackageName(pkgStr, method.Kind); verr != nil {
-						verr.Field = fieldPath(toolName, i, "pkg")
-						r.Add(*verr)
-					}
-				}
-			}
-			// Also check pkg_overrides values.
-			if overrides, ok := method.Config["pkg_overrides"]; ok {
-				if overrideMap, ok := overrides.(map[string]any); ok {
-					for manager, pkg := range overrideMap {
-						if pkgStr, ok := pkg.(string); ok {
-							if verr := validateMethodPackageName(pkgStr, manager); verr != nil {
-								verr.Field = fieldPath(toolName, i, "pkg_overrides."+manager)
-								r.Add(*verr)
-							}
-						}
-					}
-				}
-			}
+			validateMethodPackageDecl(toolName, i, method, r)
+			validatePackageOverrides(toolName, i, method, r)
 		}
 	}
 	return r
+}
+
+func validateMethodPackageDecl(toolName string, i int, method *config.MethodCandidate, r *Result) {
+	pkg, ok := method.Config["pkg"]
+	if !ok {
+		return
+	}
+	pkgStr, ok := pkg.(string)
+	if !ok {
+		return
+	}
+	if verr := validateMethodPackageName(pkgStr, method.Kind); verr != nil {
+		verr.Field = fieldPath(toolName, i, "pkg")
+		r.Add(*verr)
+	}
+}
+
+func validatePackageOverrides(toolName string, i int, method *config.MethodCandidate, r *Result) {
+	overrides, ok := method.Config["pkg_overrides"]
+	if !ok {
+		return
+	}
+	overrideMap, ok := overrides.(map[string]any)
+	if !ok {
+		return
+	}
+	for manager, pkg := range overrideMap {
+		pkgStr, ok := pkg.(string)
+		if !ok {
+			continue
+		}
+		if verr := validateMethodPackageName(pkgStr, manager); verr != nil {
+			verr.Field = fieldPath(toolName, i, "pkg_overrides."+manager)
+			r.Add(*verr)
+		}
+	}
 }
 
 // withoutDanglingCycleDependencies retains only graph edges that can participate

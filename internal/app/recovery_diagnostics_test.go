@@ -93,7 +93,7 @@ func TestRecoveryDiagnostics(t *testing.T) {
 				}
 			}
 			out := captureStdout(t, func() {
-				if err := runWhy(context.Background(), "demo", &path, &manifest, &noManifest, &jsonOut, &fields, nil); err != nil {
+				if err := runWhy(context.Background(), "demo", whyOptions{schema: &path, manifest: &manifest, noManifest: &noManifest, json: &jsonOut, fields: &fields, catalog: nil}); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -103,7 +103,7 @@ func TestRecoveryDiagnostics(t *testing.T) {
 			}
 			assertReport(report)
 			out = captureStdout(t, func() {
-				if err := runWhyAll(context.Background(), &path, &manifest, &noManifest, &jsonOut, &fields, nil); err != nil {
+				if err := runWhyAll(context.Background(), whyOptions{schema: &path, manifest: &manifest, noManifest: &noManifest, json: &jsonOut, fields: &fields, catalog: nil}); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -117,9 +117,9 @@ func TestRecoveryDiagnostics(t *testing.T) {
 				out := captureStdout(t, func() {
 					var err error
 					if all {
-						err = runWhyAll(context.Background(), &path, &manifest, &noManifest, &jsonOut, &fields, nil)
+						err = runWhyAll(context.Background(), whyOptions{schema: &path, manifest: &manifest, noManifest: &noManifest, json: &jsonOut, fields: &fields, catalog: nil})
 					} else {
-						err = runWhy(context.Background(), "demo", &path, &manifest, &noManifest, &jsonOut, &fields, nil)
+						err = runWhy(context.Background(), "demo", whyOptions{schema: &path, manifest: &manifest, noManifest: &noManifest, json: &jsonOut, fields: &fields, catalog: nil})
 					}
 					if err != nil {
 						t.Fatal(err)
@@ -154,7 +154,7 @@ func TestWhyUnrelatedOrdinaryAttemptAndVirtualGroup(t *testing.T) {
 	}
 	manifest, noManifest, jsonOut, fields := "", true, true, false
 	out := captureStdout(t, func() {
-		if err := runWhyAll(context.Background(), &path, &manifest, &noManifest, &jsonOut, &fields, nil); err != nil {
+		if err := runWhyAll(context.Background(), whyOptions{schema: &path, manifest: &manifest, noManifest: &noManifest, json: &jsonOut, fields: &fields, catalog: nil}); err != nil {
 			t.Fatal(err)
 		}
 	})

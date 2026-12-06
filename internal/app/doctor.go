@@ -391,7 +391,7 @@ func resolveDoctorSchemaPath(path string) (string, bool) {
 	}
 	info, err := os.Stat(abs)
 	if err == nil && info.IsDir() {
-		abs = filepath.Join(abs, "schema.toml")
+		abs = filepath.Join(abs, config.DefaultSchemaFilename)
 		info, err = os.Stat(abs)
 	}
 	return abs, err == nil && !info.IsDir()

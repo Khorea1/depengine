@@ -22,7 +22,7 @@ func writeCheckSchema(t *testing.T) string {
 func TestCheckUnknownToolIsAUsageError(t *testing.T) {
 	schemaPath := writeCheckSchema(t)
 	manifest, noManifest, format, live := "", true, "text", false
-	err := runCheck(context.Background(), "nope", &schemaPath, &manifest, &noManifest, &format, &live, nil)
+	err := runCheck(context.Background(), checkOptions{toolName: "nope", schema: &schemaPath, manifest: &manifest, noManifest: &noManifest, format: &format, live: &live, catalog: nil})
 	if code := requireExitCode(t, err); code != 2 {
 		t.Fatalf("exit code = %d, want 2 (a mistyped tool is not an unsatisfied tool)", code)
 	}
@@ -33,7 +33,7 @@ func TestCheckUnknownToolJSONEmitsErrorEnvelopeWithAvailableTools(t *testing.T) 
 	manifest, noManifest, format, live := "", true, "json", false
 	var err error
 	out := captureStdout(t, func() {
-		err = runCheck(context.Background(), "nope", &schemaPath, &manifest, &noManifest, &format, &live, nil)
+		err = runCheck(context.Background(), checkOptions{toolName: "nope", schema: &schemaPath, manifest: &manifest, noManifest: &noManifest, format: &format, live: &live, catalog: nil})
 	})
 	if code := requireExitCode(t, err); code != 2 {
 		t.Fatalf("exit code = %d, want 2", code)

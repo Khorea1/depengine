@@ -53,7 +53,6 @@ import (
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
-	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/platform"
 
 	"github.com/pelletier/go-toml/v2"
@@ -99,7 +98,7 @@ type ToolPin struct {
 func DefaultPath(schemaPath string) string {
 	dir := filepath.Dir(schemaPath)
 	name := filepath.Base(schemaPath)
-	if name == "schema.toml" {
+	if name == config.DefaultSchemaFilename {
 		return filepath.Join(dir, "depengine.lock")
 	}
 	return filepath.Join(dir, name+".lock")
@@ -440,6 +439,13 @@ func SnapshotIntentMetadata(s *config.Schema) (map[string]string, map[string]str
 	return methods, sources, nil
 }
 
+// ToolCoverageSelector decides whether a tool applies to the given host clan
+// for lock-coverage purposes. The executor implements it; lock depends on this
+// narrow surface instead of the execution engine.
+type ToolCoverageSelector interface {
+	LockToolApplies(tool *config.Tool, clan string) (bool, error)
+}
+
 // ValidateFrozen dispatches frozen validation by lock envelope version.
 // Version 1 retains legacy ToolPin requirements; version 2 trusts the universal
 // projection for resolved identity and checks requested method/source hashes.
@@ -448,20 +454,24 @@ func SnapshotIntentMetadata(s *config.Schema) (map[string]string, map[string]str
 // field inside a candidate; selectors outside legacy lock coverage remain
 // documented as unsupported.
 func ValidateFrozen(s *config.Schema, l *Lock) error {
-	return ValidateFrozenForHost(s, l, nil)
+	return ValidateFrozenForHost(s, l, nil, nil)
 }
 
 // ValidateFrozenForHost is ValidateFrozen with host facts. A v2 projection
 // intentionally omits tools whose every method is excluded on this host,
 // because install never consumes an entry for them; validating such a lock
 // without facts would demand an entry that cannot exist. A nil facts value
-// keeps the strict whole-schema requirement.
-func ValidateFrozenForHost(s *config.Schema, l *Lock, facts *platform.Facts) error {
+// keeps the strict whole-schema requirement. When facts are supplied, selector
+// must also be supplied; validation fails closed rather than assuming coverage.
+func ValidateFrozenForHost(s *config.Schema, l *Lock, facts *platform.Facts, selector ToolCoverageSelector) error {
 	if s == nil {
 		return fmt.Errorf("lock: frozen validation requires schema")
 	}
 	if l == nil {
 		return fmt.Errorf("lock: frozen validation requires lockfile")
+	}
+	if facts != nil && selector == nil {
+		return fmt.Errorf("lock: host-scoped frozen validation requires a coverage selector")
 	}
 	if l.Version != 1 && l.Version != CurrentVersion {
 		return fmt.Errorf("lock: unsupported version %d (supported: 1, %d)", l.Version, CurrentVersion)
@@ -472,10 +482,10 @@ func ValidateFrozenForHost(s *config.Schema, l *Lock, facts *platform.Facts) err
 		}
 		return validateFrozenV1(s, l)
 	}
-	return validateFrozenV2(s, l, facts)
+	return validateFrozenV2(s, l, facts, selector)
 }
 
-func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts) error {
+func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts, selector ToolCoverageSelector) error {
 	doc, err := l.ProjectionDocument()
 	if err != nil {
 		return err
@@ -498,12 +508,8 @@ func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts) error {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	var selector *exec.Executor
-	clan := ""
+	var clan string
 	if facts != nil {
-		selector = exec.New()
-		exec.WithFacts(facts)(selector)
-		exec.WithDefaultMethodOrder(s.Defaults.MethodOrder)(selector)
 		clan = platform.ResolveFamily(facts)
 	}
 

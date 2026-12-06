@@ -163,7 +163,7 @@ func TestWhyJSONAuditReportsRecipeProvenanceAndOverrides(t *testing.T) {
 	whyJSON, whyFields, noManifest := true, false, false
 	catalog := config.NewCatalog([]string{catalogRoot})
 	out := captureStdout(t, func() {
-		if err := runWhy(context.Background(), "nvim", &schemaPath, &manifestPath, &noManifest, &whyJSON, &whyFields, catalog); err != nil {
+		if err := runWhy(context.Background(), "nvim", whyOptions{schema: &schemaPath, manifest: &manifestPath, noManifest: &noManifest, json: &whyJSON, fields: &whyFields, catalog: catalog}); err != nil {
 			t.Fatalf("runWhy: %v", err)
 		}
 	})
@@ -249,7 +249,7 @@ func TestWhyFieldsTextShowsAuditSections(t *testing.T) {
 	whyJSON, whyFields, noManifest := false, true, false
 	catalog := config.NewCatalog([]string{catalogRoot})
 	out := captureStdout(t, func() {
-		if err := runWhy(context.Background(), "nvim", &schemaPath, &manifestPath, &noManifest, &whyJSON, &whyFields, catalog); err != nil {
+		if err := runWhy(context.Background(), "nvim", whyOptions{schema: &schemaPath, manifest: &manifestPath, noManifest: &noManifest, json: &whyJSON, fields: &whyFields, catalog: catalog}); err != nil {
 			t.Fatalf("runWhy: %v", err)
 		}
 	})
@@ -307,7 +307,7 @@ pkg = "manifest-cargo"
 	catalog := config.NewCatalog([]string{catalogRoot})
 	noManifest, whyJSON, whyFields := false, false, true
 	out := captureStdout(t, func() {
-		if err := runWhy(context.Background(), "demo", &schemaPath, &manifestPath, &noManifest, &whyJSON, &whyFields, catalog); err != nil {
+		if err := runWhy(context.Background(), "demo", whyOptions{schema: &schemaPath, manifest: &manifestPath, noManifest: &noManifest, json: &whyJSON, fields: &whyFields, catalog: catalog}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -337,7 +337,7 @@ pkg = "manifest-cargo"
 	}
 	whyJSON = true
 	out = captureStdout(t, func() {
-		if err := runWhy(context.Background(), "demo", &schemaPath, &manifestPath, &noManifest, &whyJSON, &whyFields, catalog); err != nil {
+		if err := runWhy(context.Background(), "demo", whyOptions{schema: &schemaPath, manifest: &manifestPath, noManifest: &noManifest, json: &whyJSON, fields: &whyFields, catalog: catalog}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -430,7 +430,7 @@ func TestWhyReportsUnresolvedInstallAttemptAsBlocked(t *testing.T) {
 	manifest := ""
 	var report whyReport
 	out := captureStdout(t, func() {
-		if err := runWhy(context.Background(), "demo", &schemaPath, &manifest, &noManifest, &whyJSON, &whyFields, nil); err != nil {
+		if err := runWhy(context.Background(), "demo", whyOptions{schema: &schemaPath, manifest: &manifest, noManifest: &noManifest, json: &whyJSON, fields: &whyFields, catalog: nil}); err != nil {
 			t.Fatalf("runWhy: %v", err)
 		}
 	})

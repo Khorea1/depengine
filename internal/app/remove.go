@@ -98,20 +98,33 @@ func runRemove(ctx context.Context, removeArgs []string, removeAll, removeDryRun
 		exec.WithDefaultMethodOrder(config.DefaultMethodOrder)(executor)
 		exec.WithAdapters(exec.NewNativeAdapter(clan))(executor)
 	}
-	return runRemoveWithExecutor(ctx, removeArgs, removeAll, removeDryRun, removeSchema, removeOnly, removeForce, removeJSON, executor, facts)
+	return runRemoveWithExecutor(ctx, removeOptions{args: removeArgs, all: removeAll, dryRun: removeDryRun, schema: removeSchema, only: removeOnly, force: removeForce, json: removeJSON, executor: executor, facts: facts})
+}
+
+// removeOptions is the resolved input for the removal flow.
+type removeOptions struct {
+	args     []string
+	all      *bool
+	dryRun   *bool
+	schema   *string
+	only     *string
+	force    *bool
+	json     *bool
+	executor *exec.Executor
+	facts    *platform.Facts
 }
 
 // runRemoveWithExecutor runs the complete state-driven removal flow using the
 // supplied executor. Keeping executor construction outside this seam lets
 // in-process callers inject adapters without changing the process registry.
-func runRemoveWithExecutor(ctx context.Context, removeArgs []string, removeAll, removeDryRun *bool, removeSchema, removeOnly *string, removeForce, removeJSON *bool, executor *exec.Executor, facts *platform.Facts) error {
-	unlockMutations, err := holdHostMutations(ctx, *removeDryRun)
+func runRemoveWithExecutor(ctx context.Context, opts removeOptions) error {
+	unlockMutations, err := holdHostMutations(ctx, *opts.dryRun)
 	if err != nil {
 		return err
 	}
 	defer unlockMutations()
 
-	st, ls, err := loadRemoveState(ctx, *removeDryRun)
+	st, ls, err := loadRemoveState(ctx, *opts.dryRun)
 	if err != nil {
 		return err
 	}
@@ -119,60 +132,60 @@ func runRemoveWithExecutor(ctx context.Context, removeArgs []string, removeAll, 
 		defer func() { _ = ls.Close() }()
 	}
 
-	if !*removeDryRun {
+	if !*opts.dryRun {
 		if err := destructiveRecoveryError(st); err != nil {
 			log.Default.Error("pending recovery", "error", err)
 			return exitWithCode(3)
 		}
 	}
 
-	schemaTools, schemaAURHelper, err := loadRemoveSchemaTools(*removeSchema)
+	schemaTools, schemaAURHelper, err := loadRemoveSchemaTools(*opts.schema)
 	if err != nil {
 		return err
 	}
 
 	schemaOwner := ""
-	if *removeSchema != "" {
-		schemaOwner = state.CanonicalSchemaPath(*removeSchema)
+	if *opts.schema != "" {
+		schemaOwner = state.CanonicalSchemaPath(*opts.schema)
 	}
 	sess := &removeSession{
 		ctx:              ctx,
 		runner:           run.OSExecRunner{},
-		executor:         executor,
+		executor:         opts.executor,
 		state:            st,
 		schemaTools:      schemaTools,
 		schemaOwner:      schemaOwner,
 		schemaAURHelper:  schemaAURHelper,
-		clan:             platform.ResolveFamily(facts),
-		dryRun:           *removeDryRun,
-		requestedRemoval: collectRemovalTargets(st, removeAll, removeOnly, removeArgs, schemaOwner),
+		clan:             platform.ResolveFamily(opts.facts),
+		dryRun:           *opts.dryRun,
+		requestedRemoval: collectRemovalTargets(st, opts.all, opts.only, opts.args, schemaOwner),
 		removedThisRun:   make(map[string]bool),
 	}
-	if *removeAll && schemaOwner != "" {
+	if *opts.all && schemaOwner != "" {
 		if preserved := preservedByOwnership(st, sess.requestedRemoval, schemaOwner); len(preserved) > 0 {
 			log.Default.Warn("preserving tools tracked by other schemas or without recorded ownership", "scope", schemaOwner, "tools", strings.Join(preserved, ", "))
 		}
 	}
-	proceed, err := confirmRemoveAllPreviewWith(removeAll, removeForce, *removeJSON, isInteractive(), os.Stdin, os.Stderr, st, sess.requestedRemoval, *removeDryRun)
+	proceed, err := confirmRemoveAllPreviewWith(opts.all, opts.force, *opts.json, isInteractive(), os.Stdin, os.Stderr, st, sess.requestedRemoval, *opts.dryRun)
 	if err != nil || !proceed {
 		return err
 	}
 
-	hadFailure, err := sess.removeRequestedTools(removeAll, removeOnly, removeArgs)
+	hadFailure, err := sess.removeRequestedTools(opts.all, opts.only, opts.args)
 	if err != nil {
 		return err
 	}
 
-	if err := persistRemoveState(ls, *removeDryRun); err != nil {
+	if err := persistRemoveState(ls, *opts.dryRun); err != nil {
 		return err
 	}
-	if !*removeDryRun {
+	if !*opts.dryRun {
 		recordRemoveJournal("remove", sess.schemaTools, sess.removedThisRun, sess.requestedRemoval, sess.state.Tools)
 	}
 
-	if *removeJSON {
+	if *opts.json {
 		payload := removeMachineResult{
-			DryRun:  *removeDryRun,
+			DryRun:  *opts.dryRun,
 			Removed: sortedBoolKeys(sess.removedThisRun),
 			Failed:  missingBoolKeys(sess.requestedRemoval, sess.removedThisRun),
 		}
@@ -181,7 +194,7 @@ func runRemoveWithExecutor(ctx context.Context, removeArgs []string, removeAll, 
 		}
 	}
 
-	if hadFailure && *removeAll && !*removeJSON && !*removeDryRun {
+	if hadFailure && *opts.all && !*opts.json && !*opts.dryRun {
 		log.Default.Warn("bulk removal incomplete; successful changes were retained and failed targets remain tracked where possible", "completed", strings.Join(sortedBoolKeys(sess.removedThisRun), ", "), "not_completed", strings.Join(missingBoolKeys(sess.requestedRemoval, sess.removedThisRun), ", "))
 	}
 
