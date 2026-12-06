@@ -53,9 +53,9 @@ func newWhyCmd() *cobra.Command {
 				return exitWithCode(2)
 			}
 			if *whyAll {
-				return runWhyAll(cmd.Context(), whySchema, whyManifest, whyNoManifest, whyJSON, whyFields, catalog)
+				return runWhyAll(cmd.Context(), whyOptions{schema: whySchema, manifest: whyManifest, noManifest: whyNoManifest, json: whyJSON, fields: whyFields, catalog: catalog})
 			}
-			return runWhy(cmd.Context(), args[0], whySchema, whyManifest, whyNoManifest, whyJSON, whyFields, catalog)
+			return runWhy(cmd.Context(), args[0], whyOptions{schema: whySchema, manifest: whyManifest, noManifest: whyNoManifest, json: whyJSON, fields: whyFields, catalog: catalog})
 		},
 	}
 	f := cmd.Flags()
@@ -197,9 +197,19 @@ func formatWhyAttemptIntent(attempt exec.MethodAttempt) string {
 // cobra.ExactArgs(1) now enforces the argument count that the old manual
 // length check did, and toolName arrives as a plain argument instead of
 // remain[0].
-func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string, whyNoManifest, whyJSON, whyFields *bool, catalog *config.Catalog) error {
-	noManifest := *whyNoManifest
-	manifestPath := *whyManifest
+// whyOptions is the resolved flag surface for `depengine why`.
+type whyOptions struct {
+	schema     *string
+	manifest   *string
+	noManifest *bool
+	json       *bool
+	fields     *bool
+	catalog    *config.Catalog
+}
+
+func runWhy(ctx context.Context, toolName string, opts whyOptions) error {
+	noManifest := *opts.noManifest
+	manifestPath := *opts.manifest
 	manifestAuto := false
 	if !noManifest && manifestPath == "" {
 		manifestPath = config.DefaultManifestPath()
@@ -207,12 +217,12 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 			manifestAuto = true
 		}
 	}
-	project, err := loadProject(*whySchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *whyFields || *whyJSON, WarningTool: toolName, Catalog: catalog})
+	project, err := loadProject(*opts.schema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *opts.fields || *opts.json, WarningTool: toolName, Catalog: opts.catalog})
 	if err != nil {
-		return presentSchemaLoadErrorFor("why", err, *whyJSON)
+		return presentSchemaLoadErrorFor("why", err, *opts.json)
 	}
 	project.presentWarnings(toolName)
-	*whySchema = project.SchemaPath
+	*opts.schema = project.SchemaPath
 	s, facts, clan := project.Schema, project.Facts, project.Clan
 	if project.ManifestCount > 0 && project.ManifestAuto {
 		fmt.Fprintf(os.Stderr, "  manifest: %s (%d tools merged)\n", project.ManifestPath, project.ManifestCount)
@@ -234,7 +244,7 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 	attempts := ex.ExplainToolWithRecovery(ctx, tool, clan, current.Tools, recovery)
 	report := buildWhyReport(toolName, tool, s.Provenance[toolName], attempts)
 	report.Recovery = recovery
-	if *whyJSON {
+	if *opts.json {
 		if err := writeMachineOutput(os.Stdout, "why", report); err != nil {
 			log.Default.Error("JSON encode", "error", err)
 			return exitWithCode(3)
@@ -256,7 +266,7 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 	selected, reason := whyAllSummary(report)
 	_, _ = fmt.Fprintf(c.w, "Selected: %s (%s)\n", selected, reason)
 	renderWhyDependencies(c.w, report.Dependencies)
-	if !*whyFields {
+	if !*opts.fields {
 		_, _ = fmt.Fprintln(c.w, "Field origins: use --fields")
 	}
 	_, _ = fmt.Fprintln(c.w)
@@ -305,7 +315,7 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 		_, _ = fmt.Fprintf(c.w, "  %s\n\n", c.yellow("warning: "+warning))
 	}
 
-	if *whyFields {
+	if *opts.fields {
 		renderWhyAudit(c.w, report)
 	}
 	return nil
@@ -314,9 +324,9 @@ func runWhy(ctx context.Context, toolName string, whySchema, whyManifest *string
 // runWhyAll explains every tool in the effective schema with one compact line
 // per tool. It reuses the single-tool report so the batch and per-tool
 // contracts cannot drift.
-func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifest, whyJSON, whyFields *bool, catalog *config.Catalog) error {
-	noManifest := *whyNoManifest
-	manifestPath := *whyManifest
+func runWhyAll(ctx context.Context, opts whyOptions) error {
+	noManifest := *opts.noManifest
+	manifestPath := *opts.manifest
 	manifestAuto := false
 	if !noManifest && manifestPath == "" {
 		manifestPath = config.DefaultManifestPath()
@@ -324,12 +334,12 @@ func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifes
 			manifestAuto = true
 		}
 	}
-	project, err := loadProject(*whySchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *whyFields || *whyJSON, Catalog: catalog})
+	project, err := loadProject(*opts.schema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: *opts.fields || *opts.json, Catalog: opts.catalog})
 	if err != nil {
-		return presentSchemaLoadErrorFor("why", err, *whyJSON)
+		return presentSchemaLoadErrorFor("why", err, *opts.json)
 	}
 	project.presentWarnings("")
-	*whySchema = project.SchemaPath
+	*opts.schema = project.SchemaPath
 	s, facts, clan := project.Schema, project.Facts, project.Clan
 	if project.ManifestCount > 0 && project.ManifestAuto {
 		fmt.Fprintf(os.Stderr, "  manifest: %s (%d tools merged)\n", project.ManifestPath, project.ManifestCount)
@@ -352,7 +362,7 @@ func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifes
 		reports = append(reports, report)
 	}
 
-	if *whyJSON {
+	if *opts.json {
 		if err := writeMachineOutput(os.Stdout, "why", reports); err != nil {
 			log.Default.Error("JSON encode", "error", err)
 			return exitWithCode(3)
@@ -361,7 +371,7 @@ func runWhyAll(ctx context.Context, whySchema, whyManifest *string, whyNoManifes
 	}
 
 	renderWhyAll(os.Stdout, reports)
-	if *whyFields {
+	if *opts.fields {
 		c := newCLIStyle(os.Stdout)
 		for _, report := range reports {
 			_, _ = fmt.Fprintf(c.w, "\n%s\n", c.bold(report.Tool))

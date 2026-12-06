@@ -50,7 +50,7 @@ func newImportCmd() *cobra.Command {
 				writef(cmd.ErrOrStderr(), "error: %v\n", err)
 				return exitWithCode(2)
 			}
-			return runImportToFormatPinned(cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0], *catalogRoots, *importDryRun, *importForce, *importFormat, *expectedDigest, cmd.Flags().Changed("expected-digest"))
+			return runImportToFormatPinned(importOptions{stdout: cmd.OutOrStdout(), stderr: cmd.ErrOrStderr(), source: args[0], catalogRoots: *catalogRoots, dryRun: *importDryRun, force: *importForce, format: *importFormat, expectedDigest: *expectedDigest, requireDigest: cmd.Flags().Changed("expected-digest")})
 		},
 	}
 	f := cmd.Flags()
@@ -104,15 +104,28 @@ func runImportTo(stdout, stderr io.Writer, source string, catalogRoots []string,
 }
 
 func runImportToFormat(stdout, stderr io.Writer, source string, catalogRoots []string, dryRun, force bool, format string) error {
-	return runImportToFormatPinned(stdout, stderr, source, catalogRoots, dryRun, force, format, "", false)
+	return runImportToFormatPinned(importOptions{stdout: stdout, stderr: stderr, source: source, catalogRoots: catalogRoots, dryRun: dryRun, force: force, format: format, expectedDigest: "", requireDigest: false})
 }
 
 // runImportToFormatPinned optionally verifies an out-of-band recipe digest. The
 // digest pins recipe bytes, not publisher identity or artifact safety.
-func runImportToFormatPinned(stdout, stderr io.Writer, source string, catalogRoots []string, dryRun, force bool, format, expectedDigest string, requireDigest bool) error {
+// importOptions is the resolved input for one recipe import attempt.
+type importOptions struct {
+	stdout         io.Writer
+	stderr         io.Writer
+	source         string
+	catalogRoots   []string
+	dryRun         bool
+	force          bool
+	format         string
+	expectedDigest string
+	requireDigest  bool
+}
+
+func runImportToFormatPinned(opts importOptions) error {
 	preflight := importReport{
 		Outcome:    "rejected",
-		Source:     source,
+		Source:     opts.source,
 		Candidates: []importCandidate{},
 		Executable: []string{},
 		Warnings:   []string{},
@@ -120,17 +133,17 @@ func runImportToFormatPinned(stdout, stderr io.Writer, source string, catalogRoo
 	}
 	reject := func(code int, message string) error {
 		preflight.Errors = append(preflight.Errors, message)
-		if format == "json" {
-			if err := writeMachineOutput(stdout, "import", preflight); err != nil {
-				writef(stderr, "error: encode import result: %v\n", err)
+		if opts.format == "json" {
+			if err := writeMachineOutput(opts.stdout, "import", preflight); err != nil {
+				writef(opts.stderr, "error: encode import result: %v\n", err)
 				return exitWithCode(3)
 			}
 		}
-		writef(stderr, "error: %s\n", message)
+		writef(opts.stderr, "error: %s\n", message)
 		return exitWithCode(code)
 	}
 
-	abs, err := filepath.Abs(source)
+	abs, err := filepath.Abs(opts.source)
 	if err != nil {
 		return reject(3, fmt.Sprintf("resolve recipe path: %v", err))
 	}
@@ -140,8 +153,8 @@ func runImportToFormatPinned(stdout, stderr io.Writer, source string, catalogRoo
 		return reject(3, fmt.Sprintf("read recipe: %v", err))
 	}
 
-	if requireDigest {
-		value, hasPrefix := strings.CutPrefix(expectedDigest, "sha256:")
+	if opts.requireDigest {
+		value, hasPrefix := strings.CutPrefix(opts.expectedDigest, "sha256:")
 		_, decodeErr := hex.DecodeString(value)
 		if !hasPrefix || len(value) != 64 || value != strings.ToLower(value) || decodeErr != nil {
 			return reject(2, "invalid --expected-digest: expected sha256:<64 lowercase hex characters>")
@@ -151,8 +164,8 @@ func runImportToFormatPinned(stdout, stderr io.Writer, source string, catalogRoo
 			return reject(2, fmt.Sprintf("canonicalize recipe: %v", err))
 		}
 		preflight.Digest = actual
-		if actual != expectedDigest {
-			return reject(2, fmt.Sprintf("recipe digest mismatch: expected %s, got %s", expectedDigest, actual))
+		if actual != opts.expectedDigest {
+			return reject(2, fmt.Sprintf("recipe digest mismatch: expected %s, got %s", opts.expectedDigest, actual))
 		}
 	}
 
@@ -175,7 +188,7 @@ func runImportToFormatPinned(stdout, stderr io.Writer, source string, catalogRoo
 		return reject(2, fmt.Sprintf("%s: %v", abs, verr))
 	}
 
-	roots, err := config.ResolveCatalogRoots(catalogRoots, false)
+	roots, err := config.ResolveCatalogRoots(opts.catalogRoots, false)
 	if err != nil {
 		return reject(2, err.Error())
 	}
@@ -205,25 +218,25 @@ func runImportToFormatPinned(stdout, stderr io.Writer, source string, catalogRoo
 	}
 	if _, statErr := os.Lstat(dest); statErr == nil {
 		report.WouldReplace = true
-		if dryRun {
+		if opts.dryRun {
 			hint := "use --force to replace it"
-			if force {
+			if opts.force {
 				hint = "omit --dry-run to replace it"
 			}
 			report.Warnings = append(report.Warnings, fmt.Sprintf("would replace %s (preview only; %s)", dest, hint))
-		} else if !force {
+		} else if !opts.force {
 			report.Errors = append(report.Errors, fmt.Sprintf("%s already exists; pass --force to replace it", dest))
 		}
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		report.Errors = append(report.Errors, fmt.Sprintf("cannot inspect %s: %v", dest, statErr))
 	}
 	writeReport := func() error {
-		if format != "json" {
-			writeImportReport(stdout, report)
+		if opts.format != "json" {
+			writeImportReport(opts.stdout, report)
 			return nil
 		}
-		if err := writeMachineOutput(stdout, "import", report); err != nil {
-			writef(stderr, "error: encode import result: %v\n", err)
+		if err := writeMachineOutput(opts.stdout, "import", report); err != nil {
+			writef(opts.stderr, "error: encode import result: %v\n", err)
 			return exitWithCode(3)
 		}
 		return nil
@@ -235,37 +248,37 @@ func runImportToFormatPinned(stdout, stderr io.Writer, source string, catalogRoo
 			return err
 		}
 		for _, message := range report.Errors {
-			writef(stderr, "error: %s\n", message)
+			writef(opts.stderr, "error: %s\n", message)
 		}
 		return exitWithCode(2)
 	}
-	if dryRun {
+	if opts.dryRun {
 		report.Outcome = "previewed"
 		if err := writeReport(); err != nil {
 			return err
 		}
-		if format != "json" {
-			writeln(stdout, "dry run: recipe not written")
+		if opts.format != "json" {
+			writeln(opts.stdout, "dry run: recipe not written")
 		}
 		return nil
 	}
 	if err := writeRecipeFile(destRoot, dest, raw); err != nil {
 		report.Outcome = "failed"
 		report.Errors = append(report.Errors, fmt.Sprintf("write recipe: %v", err))
-		if format == "json" {
+		if opts.format == "json" {
 			if outputErr := writeReport(); outputErr != nil {
 				return outputErr
 			}
 		}
-		writef(stderr, "error: write recipe: %v\n", err)
+		writef(opts.stderr, "error: write recipe: %v\n", err)
 		return exitWithCode(3)
 	}
 	report.Outcome = "written"
 	if err := writeReport(); err != nil {
 		return err
 	}
-	if format != "json" {
-		writef(stdout, "wrote %s\n", dest)
+	if opts.format != "json" {
+		writef(opts.stdout, "wrote %s\n", dest)
 	}
 	return nil
 }

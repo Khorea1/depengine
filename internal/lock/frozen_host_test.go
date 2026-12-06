@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/platform"
 )
 
@@ -26,7 +27,7 @@ func TestValidateFrozenForHostIgnoresInapplicableTools(t *testing.T) {
 	frozen := frozenV2TestLock(t, schema, "portable")
 
 	facts := &platform.Facts{DistroID: "linuxmint", OS: "linux", TargetArch: "x86_64"}
-	if err := ValidateFrozenForHost(schema, frozen, facts); err != nil {
+	if err := ValidateFrozenForHost(schema, frozen, facts, newHostSelector(schema, facts)); err != nil {
 		t.Fatalf("ValidateFrozenForHost() rejected a projection without the inapplicable tool: %v", err)
 	}
 	if err := ValidateFrozen(schema, frozen); err == nil {
@@ -60,7 +61,7 @@ func TestValidateFrozenForHostRejectsUncoveredCandidates(t *testing.T) {
 				"foreign":  tc.tool,
 			}}
 			frozen := frozenV2TestLock(t, schema, "portable")
-			if err := ValidateFrozenForHost(schema, frozen, facts); err == nil {
+			if err := ValidateFrozenForHost(schema, frozen, facts, newHostSelector(schema, facts)); err == nil {
 				t.Fatal("frozen validation accepted an uncovered or invalid tool")
 			}
 		})
@@ -77,7 +78,23 @@ func TestValidateFrozenForHostSelectsNativeAlias(t *testing.T) {
 	}}
 	frozen := frozenV2TestLock(t, schema, "portable")
 	facts := &platform.Facts{DistroID: "linuxmint", OS: "linux", TargetArch: "x86_64"}
-	if err := ValidateFrozenForHost(schema, frozen, facts); err != nil {
+	if err := ValidateFrozenForHost(schema, frozen, facts, newHostSelector(schema, facts)); err != nil {
 		t.Fatalf("native alias did not select the inapplicable candidate: %v", err)
+	}
+}
+
+func newHostSelector(schema *config.Schema, facts *platform.Facts) ToolCoverageSelector {
+	e := exec.New()
+	exec.WithFacts(facts)(e)
+	exec.WithDefaultMethodOrder(schema.Defaults.MethodOrder)(e)
+	return e
+}
+
+func TestValidateFrozenForHostRequiresSelectorWhenFactsPresent(t *testing.T) {
+	schema := &config.Schema{Tools: map[string]*config.Tool{}}
+	frozen := frozenV2TestLock(t, schema)
+	facts := &platform.Facts{DistroID: "linuxmint", OS: "linux", TargetArch: "x86_64"}
+	if err := ValidateFrozenForHost(schema, frozen, facts, nil); err == nil {
+		t.Fatal("host-scoped validation accepted a nil coverage selector")
 	}
 }

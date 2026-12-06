@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Khorea1/depengine/internal/hostcond"
 	"github.com/Khorea1/depengine/internal/methodkind"
 	"github.com/Khorea1/depengine/internal/platform"
 )
@@ -89,7 +90,7 @@ func SpecializeDistribution(method *MethodCandidate, facts *platform.Facts) (*Me
 func applyDistribution(method *MethodCandidate, d *Distribution) *MethodCandidate {
 	out := cloneMethod(method)
 	out.Distributions = nil
-	out.SelectedDistributionWhen = cloneCondition(d.When)
+	out.SelectedDistributionWhen = hostcond.Clone(d.When)
 	set := func(key string, value any) {
 		if out.Config == nil {
 			out.Config = map[string]any{}

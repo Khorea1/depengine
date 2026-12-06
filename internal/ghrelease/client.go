@@ -54,15 +54,6 @@ func (r *Resolver) SetHTTPClient(c *http.Client) {
 	r.http = c
 }
 
-// ResetTokenCache drops the cached `gh auth token` result so the next
-// GithubToken call re-probes. Prefer a fresh Resolver in new tests.
-func (r *Resolver) ResetTokenCache() {
-	r.tokMu.Lock()
-	defer r.tokMu.Unlock()
-	r.tokCached = false
-	r.tokValue = ""
-}
-
 // Default is the process-wide Resolver backing the package-level
 // functions below. It preserves the previous "once per process" caching
 // behavior for existing callers; new code that needs isolation should
@@ -91,12 +82,6 @@ func ResolveLatestTag(ctx context.Context, urlStr string, rn run.Runner) (string
 	return Default.ResolveLatestTag(ctx, urlStr, rn)
 }
 
-// ResolveLatestReleaseTag returns the latest release tag for an owner/repo
-// reference. See (*Resolver).ResolveLatestReleaseTag.
-func ResolveLatestReleaseTag(ctx context.Context, repo string, rn run.Runner) (string, error) {
-	return Default.ResolveLatestReleaseTag(ctx, repo, rn)
-}
-
 // ResolveAssetURL resolves a "github" method's {repo, asset} declaration
 // into a concrete download URL. See (*Resolver).ResolveAssetURL.
 func ResolveAssetURL(ctx context.Context, repo, assetPattern, targetArch, targetOS, ref string, rn run.Runner) (url, tag string, err error) {
@@ -114,10 +99,4 @@ func ResolveRegexAssetURL(ctx context.Context, repo, expr, targetArch, targetOS,
 // falling back to `gh auth token`. See (*Resolver).GithubToken.
 func GithubToken(ctx context.Context, rn run.Runner) string {
 	return Default.GithubToken(ctx, rn)
-}
-
-// ResetGhTokenCache resets Default's cached gh CLI token result. Prefer
-// (*Resolver).ResetTokenCache on an owned instance in new code.
-func ResetGhTokenCache() {
-	Default.ResetTokenCache()
 }

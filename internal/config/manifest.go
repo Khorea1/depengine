@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 
+	"github.com/Khorea1/depengine/internal/hostcond"
 	"github.com/Khorea1/depengine/internal/methodkind"
 )
 
@@ -494,7 +495,7 @@ func assignField(dst, src reflect.Value) {
 				cloned[key] = nil
 				continue
 			}
-			cloned[key] = cloneCondition(condition)
+			cloned[key] = hostcond.Clone(condition)
 		}
 		dst.Set(reflect.ValueOf(cloned))
 		return
@@ -604,7 +605,7 @@ func mergeTools(lower, upper *Tool, pc *provenanceCollector, st *provenanceState
 						merged[key] = nil
 						continue
 					}
-					merged[key] = cloneCondition(condition)
+					merged[key] = hostcond.Clone(condition)
 				}
 				result.RequiresWhen = merged
 				result.presence[tf.name] = true
@@ -660,7 +661,7 @@ func cloneConditionMap(in map[string]*Condition) map[string]*Condition {
 			out[key] = nil
 			continue
 		}
-		out[key] = cloneCondition(condition)
+		out[key] = hostcond.Clone(condition)
 	}
 	return out
 }
@@ -759,7 +760,7 @@ func mergeMethodConfigs(lower, upper *MethodCandidate, pc *provenanceCollector) 
 		if upper.When == nil {
 			result.When = nil
 		} else {
-			result.When = cloneCondition(upper.When)
+			result.When = hostcond.Clone(upper.When)
 		}
 		result.presence["When"] = true
 	}

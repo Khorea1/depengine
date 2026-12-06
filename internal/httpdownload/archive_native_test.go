@@ -97,7 +97,7 @@ func writeXZTar(t *testing.T, archivePath string, input []byte, options ...strin
 	if err != nil {
 		t.Skip("xz executable unavailable")
 	}
-	args := append(options, "-c")
+	args := append(append([]string(nil), options...), "-c")
 	cmd := exec.Command(xzPath, args...) // #nosec G204 -- xz and its options come from test fixtures.
 	cmd.Stdin = bytes.NewReader(input)
 	output, err := cmd.Output()

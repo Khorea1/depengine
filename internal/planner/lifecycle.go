@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/hostcond"
 	"github.com/Khorea1/depengine/internal/plan"
 )
 
@@ -35,42 +36,10 @@ func appendLifecycleHooks(dst []plan.LifecycleHook, owner string, hooks []config
 					Command:       append([]string(nil), hook.Run...),
 					ArbitraryCode: true,
 				},
-				When:          planHookCondition(hook.When),
+				When:          hostcond.Clone(hook.When),
 				FailurePolicy: plan.HookFailAbort,
 			})
 		}
 	}
 	return dst
-}
-
-func planHookCondition(condition *config.Condition) *plan.HookCondition {
-	if condition == nil {
-		return nil
-	}
-	out := &plan.HookCondition{
-		DistroFamily:     append([]string(nil), condition.DistroFamily...),
-		TargetFamily:     append([]string(nil), condition.TargetFamily...),
-		DistroID:         append([]string(nil), condition.DistroID...),
-		DistroVersion:    append([]string(nil), condition.DistroVersion...),
-		DistroVersionMin: condition.DistroVersionMin,
-		DistroVersionMax: condition.DistroVersionMax,
-		Arch:             append([]string(nil), condition.Arch...),
-		OS:               append([]string(nil), condition.OS...),
-		Kernel:           append([]string(nil), condition.Kernel...),
-		Libc:             append([]string(nil), condition.Libc...),
-		InitSystem:       append([]string(nil), condition.InitSystem...),
-	}
-	if condition.IsWSL != nil {
-		value := *condition.IsWSL
-		out.IsWSL = &value
-	}
-	if condition.IsContainer != nil {
-		value := *condition.IsContainer
-		out.IsContainer = &value
-	}
-	if condition.IsAndroid != nil {
-		value := *condition.IsAndroid
-		out.IsAndroid = &value
-	}
-	return out
 }

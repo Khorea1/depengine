@@ -19,7 +19,7 @@ import (
 // schemaCandidateNames are the filenames auto-detected as a project schema,
 // in priority order. Keep this in sync with docs/*.md mentions of
 // auto-detection.
-var schemaCandidateNames = []string{"schema.toml", "depengine.toml", "depends.toml"}
+var schemaCandidateNames = []string{config.DefaultSchemaFilename, "depengine.toml", "depends.toml"}
 
 type schemaDiscovery struct {
 	Selected string
@@ -37,7 +37,7 @@ func discoverDefaultSchema() schemaDiscovery {
 		}
 	}
 	if len(found) == 0 {
-		return schemaDiscovery{Selected: "schema.toml"}
+		return schemaDiscovery{Selected: config.DefaultSchemaFilename}
 	}
 	return schemaDiscovery{Selected: found[0], Found: found}
 }
@@ -73,12 +73,12 @@ type projectLoadOptions struct {
 // while every successful result is clean and absolute for state/lock identity.
 func resolveSchemaFilePath(input string) (string, error) {
 	if input == "" {
-		return "", schemaNotFound("schema.toml")
+		return "", schemaNotFound(config.DefaultSchemaFilename)
 	}
 	candidate := input
 	info, err := os.Stat(candidate) // #nosec G703 -- resolving the operator-supplied schema path is the function's purpose.
 	if err == nil && info.IsDir() {
-		candidate = filepath.Join(candidate, "schema.toml")
+		candidate = filepath.Join(candidate, config.DefaultSchemaFilename)
 	}
 	abs, err := filepath.Abs(candidate)
 	if err != nil {

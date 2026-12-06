@@ -370,23 +370,6 @@ func (a *GitAdapter) ResolvePlan(ctx context.Context, rn run.Runner, tool *confi
 	return &resolved, nil
 }
 
-// ResolveMutableRevision resolves a configured branch or tag to the concrete
-// remote commit without mutating host state. It is shared with lock v1 so the
-// commit persisted in depengine.lock uses exactly the adapter's ref semantics.
-func ResolveMutableRevision(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) (string, error) {
-	if mc == nil {
-		return "", errors.New("git: method is required")
-	}
-	source, err := resolveCloneSource(ctx, rn, tool, mc)
-	if err != nil {
-		return "", err
-	}
-	if source.Branch == "" && source.Tag == "" {
-		return "", errors.New("git: mutable branch or tag is required")
-	}
-	return resolveRemoteRevision(ctx, rn, mc, source)
-}
-
 func resolveRemoteRevision(ctx context.Context, rn run.Runner, mc *config.MethodCandidate, source resolvedCloneSource) (string, error) {
 	ref := "refs/heads/" + source.Branch
 	if source.Tag != "" {

@@ -97,7 +97,7 @@ func TestPendingTransactionBlocksDestructiveCommands(t *testing.T) {
 				case "forget-other":
 					err = runForgetContext(ctx, "other", false)
 				default:
-					err = runRemoveWithExecutor(ctx, nil, &all, &dryRun, &schema, &only, &force, &jsonOut, executor, nil)
+					err = runRemoveWithExecutor(ctx, removeOptions{args: nil, all: &all, dryRun: &dryRun, schema: &schema, only: &only, force: &force, json: &jsonOut, executor: executor, facts: nil})
 				}
 				if dryRun || operation == "undo-list" {
 					if err != nil {
