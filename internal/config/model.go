@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/Khorea1/depengine/internal/hostcond"
 	"github.com/Khorea1/depengine/internal/methodkind"
 	"github.com/Khorea1/depengine/internal/platform"
 )
@@ -178,7 +179,7 @@ func cloneTool(tool *Tool) *Tool {
 				out.RequiresWhen[dependency] = nil
 				continue
 			}
-			out.RequiresWhen[dependency] = cloneCondition(condition)
+			out.RequiresWhen[dependency] = hostcond.Clone(condition)
 		}
 	}
 	out.Tags = append([]string(nil), tool.Tags...)
@@ -198,7 +199,7 @@ func cloneHooks(hooks []Hook) []Hook {
 		out[i] = hook
 		out[i].Run = append([]string(nil), hook.Run...)
 		if hook.When != nil {
-			out[i].When = cloneCondition(hook.When)
+			out[i].When = hostcond.Clone(hook.When)
 		}
 	}
 	return out
@@ -242,38 +243,9 @@ func cloneMethod(method *MethodCandidate) *MethodCandidate {
 	}
 	out.Config = cloneAnyMap(method.Config)
 	if method.When != nil {
-		out.When = cloneCondition(method.When)
+		out.When = hostcond.Clone(method.When)
 	}
-	out.SelectedDistributionWhen = cloneCondition(method.SelectedDistributionWhen)
-	return &out
-}
-
-func cloneCondition(in *Condition) *Condition {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	out.DistroFamily = append([]string(nil), in.DistroFamily...)
-	out.TargetFamily = append([]string(nil), in.TargetFamily...)
-	out.DistroID = append([]string(nil), in.DistroID...)
-	out.DistroVersion = append([]string(nil), in.DistroVersion...)
-	out.Arch = append([]string(nil), in.Arch...)
-	out.OS = append([]string(nil), in.OS...)
-	out.Kernel = append([]string(nil), in.Kernel...)
-	out.Libc = append([]string(nil), in.Libc...)
-	out.InitSystem = append([]string(nil), in.InitSystem...)
-	if in.IsWSL != nil {
-		v := *in.IsWSL
-		out.IsWSL = &v
-	}
-	if in.IsContainer != nil {
-		v := *in.IsContainer
-		out.IsContainer = &v
-	}
-	if in.IsAndroid != nil {
-		v := *in.IsAndroid
-		out.IsAndroid = &v
-	}
+	out.SelectedDistributionWhen = hostcond.Clone(method.SelectedDistributionWhen)
 	return &out
 }
 
@@ -328,7 +300,7 @@ func cloneDistributions(in []Distribution) []Distribution {
 	for i, d := range in {
 		out[i] = d
 		if d.When != nil {
-			out[i].When = cloneCondition(d.When)
+			out[i].When = hostcond.Clone(d.When)
 		}
 		out[i].Entrypoints = maps.Clone(d.Entrypoints)
 	}

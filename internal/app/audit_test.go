@@ -35,7 +35,7 @@ func runAuditForTest(t *testing.T, schemaPath string, format string, strict bool
 	var report auditReport
 	var runErr error
 	out := captureStdout(t, func() {
-		runErr = runAudit(context.Background(), &schemaPath, &manifest, &noManifest, &format, &strict, nil)
+		runErr = runAudit(context.Background(), auditOptions{schema: &schemaPath, manifest: &manifest, noManifest: &noManifest, format: &format, strict: &strict, catalog: nil})
 	})
 	if out == "" {
 		return report, runErr

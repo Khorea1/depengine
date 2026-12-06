@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"sort"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/Khorea1/depengine/internal/lock"
 	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/plan"
+	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -56,7 +58,7 @@ func newUpdateCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
-			return runUpdate(cmd.Context(), updateSchema, updateManifest, updateNoManifest, updateLock, updateProfile, updateFrozen, updateDryRun, updateVerbose, updateQuiet, updateJSON, updatePrune, catalog)
+			return runUpdate(cmd.Context(), updateOptions{schema: updateSchema, manifest: updateManifest, noManifest: updateNoManifest, lock: updateLock, profile: updateProfile, frozen: updateFrozen, dryRun: updateDryRun, verbose: updateVerbose, quiet: updateQuiet, json: updateJSON, prune: updatePrune, catalog: catalog})
 		},
 	}
 	f := cmd.Flags()
@@ -77,12 +79,28 @@ func newUpdateCmd() *cobra.Command {
 	return cmd
 }
 
-func runUpdate(ctx context.Context, updateSchema, updateManifest *string, updateNoManifest *bool, updateLock, updateProfile *string, updateFrozen, updateDryRun, updateVerbose, updateQuiet, updateJSON, updatePrune *bool, catalog *config.Catalog) error {
-	lg := log.Default
-	quiet := *updateQuiet
+// updateOptions is the resolved flag surface for `depengine update`.
+type updateOptions struct {
+	schema     *string
+	manifest   *string
+	noManifest *bool
+	lock       *string
+	profile    *string
+	frozen     *bool
+	dryRun     *bool
+	verbose    *bool
+	quiet      *bool
+	json       *bool
+	prune      *bool
+	catalog    *config.Catalog
+}
 
-	noManifest := *updateNoManifest
-	manifestPath := *updateManifest
+func runUpdate(ctx context.Context, opts updateOptions) error {
+	lg := log.Default
+	quiet := *opts.quiet
+
+	noManifest := *opts.noManifest
+	manifestPath := *opts.manifest
 	manifestAuto := false
 	if !noManifest && manifestPath == "" {
 		manifestPath = config.DefaultManifestPath()
@@ -91,15 +109,15 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 		}
 	}
 
-	project, err := loadProject(*updateSchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: catalog})
+	project, err := loadProject(*opts.schema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Provenance: true, Catalog: opts.catalog})
 	if err != nil {
-		return presentSchemaLoadErrorFor("update", err, *updateJSON)
+		return presentSchemaLoadErrorFor("update", err, *opts.json)
 	}
-	if err := validateToolSelectors(project.Schema, "", "", *updateProfile); err != nil {
+	if err := validateToolSelectors(project.Schema, "", "", *opts.profile); err != nil {
 		return err
 	}
 	project.presentWarnings("")
-	*updateSchema = project.SchemaPath
+	*opts.schema = project.SchemaPath
 	s, clan, facts, manifestCount := project.Schema, project.Clan, project.Facts, project.ManifestCount
 	if manifestAuto && manifestCount > 0 {
 		fmt.Fprintf(os.Stderr, "  manifest: %s (%d tools merged)\n", manifestPath, manifestCount)
@@ -120,24 +138,24 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 	if err != nil {
 		return exitWithCode(1)
 	}
-	s.Tools = filterTools(s.Tools, "", "", *updateProfile)
+	s.Tools = filterTools(s.Tools, "", "", *opts.profile)
 	// Aligned KV block up front — same header language as install — so the
 	// plan (what schema, which target, how many tools) reads in one glance
 	// before the spinner takes over the line below.
 	c := newCLIStyle(os.Stderr)
 	if !quiet {
 		printKV(c, "depengine update",
-			[2]string{"schema", *updateSchema},
+			[2]string{"schema", *opts.schema},
 			[2]string{"target", fmt.Sprintf("%s (%s) · %s", facts.DistroID, clan, facts.TargetArch)},
 			[2]string{"tools", fmt.Sprintf("%d", len(s.Tools))},
 		)
 	}
 
-	lockPath := lock.Path(*updateSchema, *updateLock)
-	if *updateLock == "" && !quiet && hasSelectedOptionalDependencies(fullSchema.Tools) {
+	lockPath := lock.Path(*opts.schema, *opts.lock)
+	if *opts.lock == "" && !quiet && hasSelectedOptionalDependencies(fullSchema.Tools) {
 		fmt.Fprintln(os.Stderr, "  optional dependencies: use a separate --lock path if this lockfile is shared by machines with different selections")
 	}
-	if *updateFrozen {
+	if *opts.frozen {
 		if _, err := os.Stat(lockPath); err != nil { // #nosec G703 -- lockPath is derived from the validated schema path.
 			lg.Error("frozen-lockfile: lockfile not found", "path", lockPath)
 			return exitWithCode(2)
@@ -147,7 +165,7 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 	// install/upgrade is reconciling that target against the physical host.
 	// All CLI writers acquire the host mutation guard before lockfile/state
 	// transactions. Read-only previews do not need it.
-	unlockMutations, err := holdHostMutations(ctx, *updateDryRun)
+	unlockMutations, err := holdHostMutations(ctx, *opts.dryRun)
 	if err != nil {
 		return err
 	}
@@ -155,7 +173,7 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 
 	// Hold the per-file OS lock across Load -> resolution -> Save. Locking
 	// only Save would still lose concurrent profile updates.
-	if !*updateDryRun {
+	if !*opts.dryRun {
 		txn, err := lock.AcquireTransaction(ctx, lockPath)
 		if err != nil {
 			return fmt.Errorf("acquire update lock transaction: %w", err)
@@ -169,7 +187,7 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 	}
 	// A partial refresh cannot promote a lock without a previous projection.
 	// Refuse before resolving any candidates or writing the lock.
-	if *updateProfile != "" && (oldLock == nil || oldLock.Version != lock.CurrentVersion) {
+	if *opts.profile != "" && (oldLock == nil || oldLock.Version != lock.CurrentVersion) {
 		lg.Error("profiled update requires a readable v2 lock", "hint", "run 'depengine update' without --profile")
 		return exitWithCode(2)
 	}
@@ -177,8 +195,6 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 	if !quiet {
 		done = spinner(ctx, "Resolving lockable selectors")
 	}
-	projectionSchema := fullSchema
-	projectionSchema.Tools = make(map[string]*config.Tool, len(fullInstallTools))
 	var previousDocument plan.LockDocument
 	if oldLock != nil && oldLock.Version == lock.CurrentVersion {
 		previousDocument, err = oldLock.ProjectionDocument()
@@ -188,33 +204,29 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 			return exitWithCode(2)
 		}
 	}
-	for name, tool := range fullInstallTools {
-		_, selected := s.Tools[name]
-		if selected || universalLockIntentDrifted(oldLock, previousDocument, name, methodsHash, sourceHash, recipeDigests) {
-			projectionSchema.Tools[name] = tool
-		}
-	}
-	document, resolveErr := resolveUniversalLockDocument(ctx, &projectionSchema, clan, facts, *updateSchema, lg, oldLock, previousDocument, projectionCoverage, methodsHash)
-	if resolveErr != nil {
-		done("FAIL")
-		lg.Error("resolve universal lock", "error", resolveErr)
-		return exitWithCode(2)
-	}
-	newLock, err := lock.NewUniversal(document, methodsHash, sourceHash)
-	if err == nil {
-		err = newLock.SetRecipeDigests(recipeDigests)
-	}
+	document, newLock, err := resolveUpdateDocument(updateLockInput{
+		ctx:                ctx,
+		opts:               opts,
+		selected:           s,
+		lg:                 lg,
+		fullSchema:         fullSchema,
+		fullInstallTools:   fullInstallTools,
+		clan:               clan,
+		facts:              facts,
+		projectionCoverage: projectionCoverage,
+		methodsHash:        methodsHash,
+		sourceHash:         sourceHash,
+		digests:            recipeDigests,
+		previous:           oldLock,
+		previousDocument:   previousDocument,
+		done:               done,
+	})
 	if err != nil {
-		done("FAIL")
-		lg.Error(
-			"build universal lock", "error", err, "hint",
-			"depengine update needs a concrete identity or a delegated install method for every selected tool; no partial v2 lock was written",
-		)
-		return exitWithCode(2)
+		return err
 	}
 
 	var prunedTools []string
-	if *updatePrune {
+	if *opts.prune {
 		prunedTools = obsoleteLockToolNames(oldLock, previousDocument, fullSchema.Tools)
 	}
 
@@ -225,7 +237,7 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 		}
 	}
 
-	if *updateDryRun {
+	if *opts.dryRun {
 		done(c.cyan("dry-run"))
 		c.arrow("would write %d pins to %s", pinned, lockPath)
 		for _, entry := range document.Entries {
@@ -241,7 +253,7 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 	}
 	if len(prunedTools) > 0 && !quiet {
 		verb := "pruned"
-		if *updateDryRun {
+		if *opts.dryRun {
 			verb = "would prune"
 		}
 		fmt.Fprintf(os.Stderr, "  %s obsolete lock metadata for: %s\n", verb, strings.Join(prunedTools, ", "))
@@ -254,25 +266,74 @@ func runUpdate(ctx context.Context, updateSchema, updateManifest *string, update
 		reportVersionDrift(ctx, document)
 	}
 
-	if *updateVerbose {
+	if *opts.verbose {
 		for _, entry := range document.Entries {
 			fmt.Fprintf(os.Stderr, "  %s  → %s\n", entry.Tool.Name, c.cyan(updateProjectionValue(entry)))
 		}
 	}
 
-	if !*updateDryRun {
+	if !*opts.dryRun {
 		recordCommandJournal("update", state.JournalUpdated, s, "")
 	}
-	if hint := updateNextStepHint(*updateDryRun); hint != "" {
+	if hint := updateNextStepHint(*opts.dryRun); hint != "" {
 		printNextStep(c, quiet, false, hint)
 	}
-	if *updateJSON {
-		report := buildUpdateMachineReport(lockPath, document, *updateDryRun, prunedTools)
+	if *opts.json {
+		report := buildUpdateMachineReport(lockPath, document, *opts.dryRun, prunedTools)
 		if err := writeMachineOutput(os.Stdout, "update", report); err != nil {
 			return exitWithCode(3)
 		}
 	}
 	return nil
+}
+
+// updateLockInput carries the resolved update state needed to build a lock.
+type updateLockInput struct {
+	ctx                context.Context
+	opts               updateOptions
+	selected           *config.Schema
+	lg                 *slog.Logger
+	fullSchema         config.Schema
+	fullInstallTools   map[string]*config.Tool
+	clan               string
+	facts              *platform.Facts
+	projectionCoverage []string
+	methodsHash        map[string]string
+	sourceHash         map[string]string
+	digests            map[string]string
+	previous           *lock.Lock
+	previousDocument   plan.LockDocument
+	done               func(string)
+}
+
+func resolveUpdateDocument(in updateLockInput) (plan.LockDocument, *lock.Lock, error) {
+	projectionSchema := in.fullSchema
+	projectionSchema.Tools = make(map[string]*config.Tool, len(in.fullInstallTools))
+	for name, tool := range in.fullInstallTools {
+		_, selected := in.selected.Tools[name]
+		if selected || universalLockIntentDrifted(in.previous, in.previousDocument, name, in.methodsHash, in.sourceHash, in.digests) {
+			projectionSchema.Tools[name] = tool
+		}
+	}
+	document, err := resolveUniversalLockDocument(in.ctx, universalLockInput{schema: &projectionSchema, clan: in.clan, facts: in.facts, schemaPath: *in.opts.schema, logger: in.lg, previous: in.previous, previousDocument: in.previousDocument, expectedTools: in.projectionCoverage, methodsHash: in.methodsHash})
+	if err != nil {
+		in.done("FAIL")
+		in.lg.Error("resolve universal lock", "error", err)
+		return plan.LockDocument{}, nil, exitWithCode(2)
+	}
+	newLock, err := lock.NewUniversal(document, in.methodsHash, in.sourceHash)
+	if err == nil {
+		err = newLock.SetRecipeDigests(in.digests)
+	}
+	if err != nil {
+		in.done("FAIL")
+		in.lg.Error(
+			"build universal lock", "error", err, "hint",
+			"depengine update needs a concrete identity or a delegated install method for every selected tool; no partial v2 lock was written",
+		)
+		return plan.LockDocument{}, nil, exitWithCode(2)
+	}
+	return document, newLock, nil
 }
 
 // obsoleteLockToolNames reports metadata removed by normal v2 regeneration.

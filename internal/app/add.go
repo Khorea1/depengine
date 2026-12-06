@@ -32,7 +32,7 @@ func newAddCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&path, "schema", "schema.toml", "existing project schema to update")
+	cmd.Flags().StringVar(&path, "schema", config.DefaultSchemaFilename, "existing project schema to update")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the resulting schema without writing it")
 	return cmd
 }

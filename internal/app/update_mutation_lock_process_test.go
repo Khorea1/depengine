@@ -33,7 +33,7 @@ func TestUpdateMutationLockProcessHelper(t *testing.T) {
 	defer cancel()
 	noManifest, frozen, dryRun, verbose, quiet := true, false, false, false, true
 	manifest, lockOverride, profile := "", "", ""
-	err := runUpdate(ctx, &path, &manifest, &noManifest, &lockOverride, &profile, &frozen, &dryRun, &verbose, &quiet, new(bool), new(bool), nil)
+	err := runUpdate(ctx, updateOptions{schema: &path, manifest: &manifest, noManifest: &noManifest, lock: &lockOverride, profile: &profile, frozen: &frozen, dryRun: &dryRun, verbose: &verbose, quiet: &quiet, json: new(bool), prune: new(bool), catalog: nil})
 	switch mode {
 	case "blocked":
 		if !errors.Is(err, context.DeadlineExceeded) {
@@ -82,7 +82,7 @@ func TestUpdateSerializesLockRefreshWithHostMutationAcrossProcesses(t *testing.T
 	// A dry-run does not write a lockfile or wait for a mutating invocation.
 	noManifest, frozen, dryRun, verbose, quiet := true, false, true, false, true
 	manifest, lockOverride, profile := "", "", ""
-	if err := runUpdate(context.Background(), &schemaPath, &manifest, &noManifest, &lockOverride, &profile, &frozen, &dryRun, &verbose, &quiet, new(bool), new(bool), nil); err != nil {
+	if err := runUpdate(context.Background(), updateOptions{schema: &schemaPath, manifest: &manifest, noManifest: &noManifest, lock: &lockOverride, profile: &profile, frozen: &frozen, dryRun: &dryRun, verbose: &verbose, quiet: &quiet, json: new(bool), prune: new(bool), catalog: nil}); err != nil {
 		t.Fatalf("dry-run while mutation lock is held: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "depengine.lock")); !os.IsNotExist(err) {

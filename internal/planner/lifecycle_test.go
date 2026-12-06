@@ -52,6 +52,32 @@ func TestBuildCandidateIntentProjectsCandidateLocalLifecycleHooks(t *testing.T) 
 	}
 }
 
+func TestBuildCandidateIntentProjectsHookKernelBounds(t *testing.T) {
+	tool := &config.Tool{
+		Name: "demo",
+		PreInstall: []config.Hook{{
+			Run:  []string{"echo", "kernel-bounded"},
+			When: &config.Condition{KernelMin: "6.8", KernelMax: "6.12"},
+		}},
+	}
+	method := &config.MethodCandidate{Kind: "native", Config: map[string]any{"pkg": "demo"}}
+
+	got, err := BuildCandidateIntent(tool, method)
+	if err != nil {
+		t.Fatalf("BuildCandidateIntent() error = %v", err)
+	}
+	hooks, err := got.HookSchedule(plan.TransitionInstall, plan.HookBefore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hooks) != 1 || hooks[0].When == nil {
+		t.Fatalf("install/before hooks = %#v, want one conditioned hook", hooks)
+	}
+	if hooks[0].When.KernelMin != "6.8" || hooks[0].When.KernelMax != "6.12" {
+		t.Fatalf("hook kernel bounds = min %q max %q, want 6.8 and 6.12", hooks[0].When.KernelMin, hooks[0].When.KernelMax)
+	}
+}
+
 func TestBuildCandidateIntentDoesNotLeakHooksAcrossCandidates(t *testing.T) {
 	tool := &config.Tool{Name: "demo"}
 	withHook := &config.MethodCandidate{Kind: "native", Config: map[string]any{"pkg": "one"}, PreInstall: []config.Hook{{Run: []string{"echo", "only-one"}}}}

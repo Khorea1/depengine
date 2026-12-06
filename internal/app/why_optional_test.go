@@ -40,7 +40,7 @@ optional_requires = ["required", "bat", "fzf"]
 			manifest, noManifest, fields := "", true, false
 			jsonOut := true
 			out := captureStdout(t, func() {
-				if err := runWhy(ctx, "app", &path, &manifest, &noManifest, &jsonOut, &fields, nil); err != nil {
+				if err := runWhy(ctx, "app", whyOptions{schema: &path, manifest: &manifest, noManifest: &noManifest, json: &jsonOut, fields: &fields, catalog: nil}); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -54,7 +54,7 @@ optional_requires = ["required", "bat", "fzf"]
 			}
 			jsonOut = false
 			out = captureStdout(t, func() {
-				if err := runWhy(ctx, "app", &path, &manifest, &noManifest, &jsonOut, &fields, nil); err != nil {
+				if err := runWhy(ctx, "app", whyOptions{schema: &path, manifest: &manifest, noManifest: &noManifest, json: &jsonOut, fields: &fields, catalog: nil}); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -69,7 +69,7 @@ optional_requires = ["required", "bat", "fzf"]
 			}
 			jsonOut = true
 			out = captureStdout(t, func() {
-				if err := runWhyAll(ctx, &path, &manifest, &noManifest, &jsonOut, &fields, nil); err != nil {
+				if err := runWhyAll(ctx, whyOptions{schema: &path, manifest: &manifest, noManifest: &noManifest, json: &jsonOut, fields: &fields, catalog: nil}); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -87,7 +87,7 @@ optional_requires = ["required", "bat", "fzf"]
 			}
 			jsonOut = false
 			out = captureStdout(t, func() {
-				if err := runWhyAll(ctx, &path, &manifest, &noManifest, &jsonOut, &fields, nil); err != nil {
+				if err := runWhyAll(ctx, whyOptions{schema: &path, manifest: &manifest, noManifest: &noManifest, json: &jsonOut, fields: &fields, catalog: nil}); err != nil {
 					t.Fatal(err)
 				}
 			})

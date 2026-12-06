@@ -104,7 +104,7 @@ func (ex *Executor) hasArbitraryCode(rc *runContext, tool *config.Tool) bool {
 // boundary is cheaper than guessing whether anything executed.
 func (ex *Executor) anyHookWillRun(hooks []plan.LifecycleHook) bool {
 	for _, hook := range hooks {
-		if condition := configHookCondition(hook.When); condition != nil && !condition.Match(ex.facts) {
+		if hook.When != nil && !hook.When.Match(ex.facts) {
 			continue
 		}
 		return true
@@ -123,7 +123,7 @@ func (ex *Executor) runLifecycleHooks(ctx context.Context, toolName string, reso
 	phase := lifecycleHookPhase(transition, timing)
 	ran := false
 	for _, hook := range hooks {
-		if condition := configHookCondition(hook.When); condition != nil && !condition.Match(ex.facts) {
+		if hook.When != nil && !hook.When.Match(ex.facts) {
 			ex.outputf("    %s: %s: skipped (when condition not met)\n", toolName, phase)
 			ex.logDebug(ctx, phase, "tool", toolName, "hook", hook.ID, "status", "skip_when")
 			continue
@@ -170,36 +170,4 @@ func lifecycleHookPhase(transition plan.TransitionKind, timing plan.HookTiming) 
 		prefix = "post"
 	}
 	return prefix + "-" + string(transition)
-}
-
-func configHookCondition(condition *plan.HookCondition) *config.Condition {
-	if condition == nil {
-		return nil
-	}
-	out := &config.Condition{
-		DistroFamily:     append([]string(nil), condition.DistroFamily...),
-		TargetFamily:     append([]string(nil), condition.TargetFamily...),
-		DistroID:         append([]string(nil), condition.DistroID...),
-		DistroVersion:    append([]string(nil), condition.DistroVersion...),
-		DistroVersionMin: condition.DistroVersionMin,
-		DistroVersionMax: condition.DistroVersionMax,
-		Arch:             append([]string(nil), condition.Arch...),
-		OS:               append([]string(nil), condition.OS...),
-		Kernel:           append([]string(nil), condition.Kernel...),
-		Libc:             append([]string(nil), condition.Libc...),
-		InitSystem:       append([]string(nil), condition.InitSystem...),
-	}
-	if condition.IsWSL != nil {
-		value := *condition.IsWSL
-		out.IsWSL = &value
-	}
-	if condition.IsContainer != nil {
-		value := *condition.IsContainer
-		out.IsContainer = &value
-	}
-	if condition.IsAndroid != nil {
-		value := *condition.IsAndroid
-		out.IsAndroid = &value
-	}
-	return out
 }

@@ -44,7 +44,21 @@ func newGraphCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
-			return runGraphView(cmd.Context(), graphSchema, graphManifest, graphNoManifest, graphFormat, graphWidth, graphView, graphShowInactive, graphProfile, graphOnly, graphSkip, graphDirection, graphDepth, catalog)
+			return runGraphView(cmd.Context(), graphViewOptions{
+				schema:       graphSchema,
+				manifest:     graphManifest,
+				noManifest:   graphNoManifest,
+				format:       graphFormat,
+				width:        graphWidth,
+				view:         graphView,
+				showInactive: graphShowInactive,
+				profile:      graphProfile,
+				only:         graphOnly,
+				skip:         graphSkip,
+				direction:    graphDirection,
+				depth:        graphDepth,
+				catalog:      catalog,
+			})
 		},
 	}
 	f := cmd.Flags()
@@ -65,40 +79,57 @@ func newGraphCmd() *cobra.Command {
 	return cmd
 }
 
-func runGraphView(ctx context.Context, graphSchema, graphManifest *string, graphNoManifest *bool, graphFormat *string, graphWidth *int, graphView *string, graphShowInactive *bool, graphProfile, graphOnly, graphSkip, graphDirection *string, graphDepth *int, catalog *config.Catalog) error {
-	switch *graphFormat {
+// graphViewOptions is the resolved flag surface for `depengine graph`.
+type graphViewOptions struct {
+	schema       *string
+	manifest     *string
+	noManifest   *bool
+	format       *string
+	width        *int
+	view         *string
+	showInactive *bool
+	profile      *string
+	only         *string
+	skip         *string
+	direction    *string
+	depth        *int
+	catalog      *config.Catalog
+}
+
+func runGraphView(ctx context.Context, opts graphViewOptions) error {
+	switch *opts.format {
 	case "mermaid", "dot", "text", "graph":
 	default:
-		fmt.Fprintf(os.Stderr, "error: unknown format %q (valid: mermaid, dot, text, graph)\n", *graphFormat)
+		fmt.Fprintf(os.Stderr, "error: unknown format %q (valid: mermaid, dot, text, graph)\n", *opts.format)
 		return exitWithCode(2)
 	}
-	if *graphFormat == "graph" && *graphWidth < 0 {
+	if *opts.format == "graph" && *opts.width < 0 {
 		fmt.Fprintln(os.Stderr, "error: --width must not be negative (0 = detect terminal width)")
 		return exitWithCode(2)
 	}
 
-	view, err := parseGraphView(*graphView)
+	view, err := parseGraphView(*opts.view)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitWithCode(2)
 	}
-	if err := validateGraphProjectionOptions(view, *graphShowInactive); err != nil {
+	if err := validateGraphProjectionOptions(view, *opts.showInactive); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitWithCode(2)
 	}
 
-	direction, err := graph.ParseDirection(*graphDirection)
+	direction, err := graph.ParseDirection(*opts.direction)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitWithCode(2)
 	}
-	if err := validateGraphSliceOptions(*graphOnly, direction, *graphDepth); err != nil {
+	if err := validateGraphSliceOptions(*opts.only, direction, *opts.depth); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitWithCode(2)
 	}
 
-	noManifest := *graphNoManifest
-	manifestPath := *graphManifest
+	noManifest := *opts.noManifest
+	manifestPath := *opts.manifest
 	manifestAuto := false
 	if !noManifest && manifestPath == "" {
 		manifestPath = config.DefaultManifestPath()
@@ -106,12 +137,12 @@ func runGraphView(ctx context.Context, graphSchema, graphManifest *string, graph
 			manifestAuto = true
 		}
 	}
-	project, err := loadProject(*graphSchema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Catalog: catalog})
+	project, err := loadProject(*opts.schema, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Catalog: opts.catalog})
 	if err != nil {
 		return presentSchemaLoadErrorFor("graph", err, false)
 	}
 	project.presentWarnings("")
-	*graphSchema = project.SchemaPath
+	*opts.schema = project.SchemaPath
 	s := project.Schema
 	allTools := s.Tools
 	if project.ManifestCount > 0 && project.ManifestAuto {
@@ -126,9 +157,9 @@ func runGraphView(ctx context.Context, graphSchema, graphManifest *string, graph
 	// schema no longer has. s.Tools stays complete in that case so resolved
 	// candidate selection can still see every tool it may probe.
 	var declaredGraph graph.Graph
-	if graphSliceRequested(direction, *graphDepth) {
+	if graphSliceRequested(direction, *opts.depth) {
 		var ok bool
-		declaredGraph, ok, err = sliceDeclaredGraph(s.Tools, *graphOnly, *graphSkip, *graphProfile, direction, *graphDepth)
+		declaredGraph, ok, err = sliceDeclaredGraph(s.Tools, *opts.only, *opts.skip, *opts.profile, direction, *opts.depth)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			return exitWithCode(2)
@@ -138,14 +169,14 @@ func runGraphView(ctx context.Context, graphSchema, graphManifest *string, graph
 			return nil
 		}
 	} else {
-		s.Tools = filterTools(s.Tools, *graphOnly, *graphSkip, *graphProfile)
+		s.Tools = filterTools(s.Tools, *opts.only, *opts.skip, *opts.profile)
 		if len(s.Tools) == 0 {
 			fmt.Fprintln(os.Stderr, "no tools matching filters")
 			return nil
 		}
 		declaredGraph = graph.BuildDeclaredGraph(s.Tools)
 	}
-	visibleGraph, err := projectGraphView(ctx, declaredGraph, s, project.Facts, view, *graphShowInactive)
+	visibleGraph, err := projectGraphView(ctx, declaredGraph, s, project.Facts, view, *opts.showInactive)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: project %s graph: %v\n", view, err)
 		return exitWithCode(3)
@@ -155,11 +186,11 @@ func runGraphView(ctx context.Context, graphSchema, graphManifest *string, graph
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return exitWithCode(2)
 	}
-	if graphSliceRequested(direction, *graphDepth) {
+	if graphSliceRequested(direction, *opts.depth) {
 		display := graphWithOptionals(graph.BuildDeclaredGraph(allTools), allTools)
-		display, err = display.Slice([]string{*graphOnly}, direction, *graphDepth)
+		display, err = display.Slice([]string{*opts.only}, direction, *opts.depth)
 		if err == nil {
-			display, err = projectGraphView(ctx, display, s, project.Facts, view, *graphShowInactive)
+			display, err = projectGraphView(ctx, display, s, project.Facts, view, *opts.showInactive)
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: project %s graph: %v\n", view, err)
@@ -178,14 +209,14 @@ func runGraphView(ctx context.Context, graphSchema, graphManifest *string, graph
 		visibleGraph = graphWithOptionals(visibleGraph, allTools)
 	}
 
-	if *graphFormat == "text" {
+	if *opts.format == "text" {
 		// Text format is the human-facing one — give it a header naming the
 		// working set, so a long level list doesn't start mid-air. Mermaid and
 		// dot are machine-consumed; no decoration there.
 		c := newCLIStyle(os.Stderr)
 		_, _ = fmt.Fprintf(c.w, "%s\n\n", c.dim(fmt.Sprintf("%d tools in %d levels", len(visibleGraph.Nodes), len(levels))))
 	}
-	switch *graphFormat {
+	switch *opts.format {
 	case "mermaid":
 		fmt.Print(graph.RenderMermaidGraph(visibleGraph))
 	case "dot":
@@ -196,7 +227,7 @@ func runGraphView(ctx context.Context, graphSchema, graphManifest *string, graph
 		// Unlike text, the terminal diagram carries its own structure, so it
 		// gets no stderr header: everything the renderer outputs belongs to
 		// the picture.
-		width := *graphWidth
+		width := *opts.width
 		if width == 0 {
 			width = term.OutputWidth()
 		}

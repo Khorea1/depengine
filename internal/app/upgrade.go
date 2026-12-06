@@ -69,7 +69,8 @@ func newUpgradeCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
-			return runUpgrade(cmd.Context(), upgradeSchema, upgradeManifest, upgradeNoManifest, upgradeDryRun, upgradeOnly, upgradeSkip, upgradeForce, upgradeJSON, upgradeQuiet, upgradeAllowArbitrary, catalog, *upgradeLock)
+			opts := newUpgradeOptions(upgradeSchema, upgradeManifest, upgradeNoManifest, upgradeDryRun, upgradeOnly, upgradeSkip, upgradeForce, upgradeJSON, upgradeQuiet, upgradeAllowArbitrary, catalog)
+			return runUpgrade(cmd.Context(), opts, *upgradeLock)
 		},
 	}
 	f := cmd.Flags()
@@ -522,9 +523,8 @@ func writeUpgradeReport(jsonOut, dryRun bool, counts upgradeCounts, results []up
 // runUpgrade reconciles installed tools against depengine.lock, then executes
 // exact targets for drifted candidates. It orchestrates schema/lock loading,
 // executor wiring, discovery, confirmation, execution, and reporting.
-func runUpgrade(ctx context.Context, upgradeSchema, upgradeManifest *string, upgradeNoManifest, upgradeDryRun *bool, upgradeOnly, upgradeSkip *string, upgradeForce, upgradeJSON, upgradeQuiet, upgradeAllowArbitrary *bool, catalog *config.Catalog, lockOverride ...string) error {
+func runUpgrade(ctx context.Context, opts upgradeOptions, lockOverride ...string) error {
 	lg := log.Default
-	opts := newUpgradeOptions(upgradeSchema, upgradeManifest, upgradeNoManifest, upgradeDryRun, upgradeOnly, upgradeSkip, upgradeForce, upgradeJSON, upgradeQuiet, upgradeAllowArbitrary, catalog)
 
 	manifestPath, manifestAuto := resolveUpgradeManifestPath(opts.noManifest, opts.manifest)
 

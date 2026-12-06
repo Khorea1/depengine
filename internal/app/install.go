@@ -53,6 +53,26 @@ func newInstallCmd() *cobra.Command {
 	installCatalog := new([]string)
 	installNoCatalog := new(bool)
 
+	flags := installFlagRefs{
+		schema:         installSchema,
+		manifest:       installManifest,
+		noManifest:     installNoManifest,
+		dryRun:         installDryRun,
+		verbose:        installVerbose,
+		json:           installJSON,
+		only:           installOnly,
+		skip:           installSkip,
+		profile:        installProfile,
+		frozen:         installFrozen,
+		bundle:         installBundle,
+		diagnose:       installDiagnose,
+		logLevel:       installLogLevel,
+		sortBy:         installSortBy,
+		jobs:           installJobs,
+		allowArbitrary: installAllowArbitrary,
+		quiet:          installQuiet,
+	}
+
 	cmd := &cobra.Command{
 		Use:     "install",
 		Aliases: []string{"i"},
@@ -69,7 +89,8 @@ func newInstallCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
-			return runInstall(installCmd, installSchema, installManifest, installNoManifest, installDryRun, installVerbose, installJSON, installOnly, installSkip, installProfile, installFrozen, installBundle, installDiagnose, installLogLevel, installSortBy, installJobs, installAllowArbitrary, installQuiet)
+			p, lg := collectInstallPlan(installCmd, flags)
+			return runInstall(installCmd, p, lg)
 		},
 	}
 	f := cmd.Flags()
@@ -99,6 +120,28 @@ func newInstallCmd() *cobra.Command {
 	}
 	f.BoolVar(installQuiet, "quiet", false, "suppress live per-tool status lines; show final per-tool report")
 	return cmd
+}
+
+// installFlagRefs groups the Cobra flag bindings consumed by install setup.
+// Keeping them in one value avoids an eighteen-argument setup call.
+type installFlagRefs struct {
+	schema         *string
+	manifest       *string
+	noManifest     *bool
+	dryRun         *bool
+	verbose        *bool
+	json           *bool
+	only           *string
+	skip           *string
+	profile        *string
+	frozen         *bool
+	bundle         *string
+	diagnose       *bool
+	logLevel       *string
+	sortBy         *string
+	jobs           *int
+	allowArbitrary *bool
+	quiet          *bool
 }
 
 // installPlan is the resolved, value-copied view of the install flags.
@@ -134,26 +177,26 @@ type installPlan struct {
 
 // collectInstallPlan resolves flags into an installPlan plus the logger.
 // Returns an ExitError(2) when --sort-by is invalid.
-func collectInstallPlan(cmd *cobra.Command, installSchema, installManifest *string, installNoManifest, installDryRun, installVerbose, installJSON *bool, installOnly, installSkip, installProfile *string, installFrozen *bool, installBundle *string, installDiagnose *bool, installLogLevel, installSortBy *string, installJobs *int, installAllowArbitrary, installQuiet *bool) (installPlan, *slog.Logger) {
+func collectInstallPlan(cmd *cobra.Command, flags installFlagRefs) (installPlan, *slog.Logger) {
 	lg := log.Default
 	p := installPlan{
-		schema:       *installSchema,
-		manifestFlag: *installManifest,
-		noManifest:   *installNoManifest,
-		dryRun:       *installDryRun,
-		verbose:      *installVerbose,
-		json:         *installJSON,
-		only:         *installOnly,
-		skip:         *installSkip,
-		profile:      *installProfile,
-		frozen:       *installFrozen,
-		diagnose:     *installDiagnose,
-		logLevel:     *installLogLevel,
-		sortBy:       *installSortBy,
-		jobs:         *installJobs,
-		allowCode:    *installAllowArbitrary,
-		quiet:        *installQuiet,
-		bundle:       *installBundle,
+		schema:       *flags.schema,
+		manifestFlag: *flags.manifest,
+		noManifest:   *flags.noManifest,
+		dryRun:       *flags.dryRun,
+		verbose:      *flags.verbose,
+		json:         *flags.json,
+		only:         *flags.only,
+		skip:         *flags.skip,
+		profile:      *flags.profile,
+		frozen:       *flags.frozen,
+		diagnose:     *flags.diagnose,
+		logLevel:     *flags.logLevel,
+		sortBy:       *flags.sortBy,
+		jobs:         *flags.jobs,
+		allowCode:    *flags.allowArbitrary,
+		quiet:        *flags.quiet,
+		bundle:       *flags.bundle,
 	}
 
 	if p.diagnose {
@@ -164,11 +207,11 @@ func collectInstallPlan(cmd *cobra.Command, installSchema, installManifest *stri
 		})
 		if !saw["dry-run"] {
 			p.dryRun = true
-			*installDryRun = true
+			*flags.dryRun = true
 		}
 		if !saw["verbose"] {
 			p.verbose = true
-			*installVerbose = true
+			*flags.verbose = true
 		}
 		if !saw["log-level"] {
 			lg = log.New(os.Stderr, slog.LevelDebug)
@@ -423,8 +466,7 @@ func shouldWarnDeprecatedVerbose(cmd *cobra.Command) bool {
 // runInstall installs tools from schema.toml. Thin orchestrator over the
 // phase helpers above — flag resolution, header, executor build, lock,
 // execute, render, finish.
-func runInstall(cmd *cobra.Command, installSchema, installManifest *string, installNoManifest, installDryRun, installVerbose, installJSON *bool, installOnly, installSkip, installProfile *string, installFrozen *bool, installBundle *string, installDiagnose *bool, installLogLevel, installSortBy *string, installJobs *int, installAllowArbitrary, installQuiet *bool) error {
-	p, lg := collectInstallPlan(cmd, installSchema, installManifest, installNoManifest, installDryRun, installVerbose, installJSON, installOnly, installSkip, installProfile, installFrozen, installBundle, installDiagnose, installLogLevel, installSortBy, installJobs, installAllowArbitrary, installQuiet)
+func runInstall(cmd *cobra.Command, p installPlan, lg *slog.Logger) error {
 	selectedLock, _ := cmd.Flags().GetString("lock")
 	p.lockPath = selectedLock
 	if p.bundle != "" && !p.frozen {
@@ -500,56 +542,9 @@ func runInstall(cmd *cobra.Command, installSchema, installManifest *string, inst
 		}
 		defer func() { _ = txn.Close() }()
 	}
-	lk, err := resolveInstallLock(p, s, lg)
+	ctx, lk, err := applyInstallLock(ctx, &p, s, ex, lg)
 	if err != nil {
 		return err
-	}
-	if !p.frozen && lk != nil && lk.Version == 1 {
-		exec.WithCandidatePinning(newLegacyCandidateApplier(lk))(ex)
-	}
-	if !p.frozen && (lk == nil || lk.Version == 1) {
-		// Policy execution is not authorization to replace a drifted target.
-		exec.WithNoImplicitReplacement()(ex)
-		if lk == nil {
-			lg.Warn("no lockfile; installing current policy without reproducible pins; run 'depengine update' to create a lock")
-		} else {
-			lg.Warn("legacy lock is read-only; run 'depengine update' to migrate to v2")
-		}
-	}
-	if lk != nil && lk.Version == lock.CurrentVersion {
-		document, err := lk.ProjectionDocument()
-		if err != nil {
-			return fmt.Errorf("load universal lock projection: %w", err)
-		}
-		p.lockDocument = &document
-		exec.WithLockDocument(document)(ex)
-		if p.bundle != "" {
-			payloads, err := validateInstallBundle(p.bundle, document)
-			if err != nil {
-				return fmt.Errorf("validate offline bundle: %w", err)
-			}
-			for _, entry := range document.Entries {
-				hasDownload := false
-				for _, artifact := range entry.Identity.Artifacts {
-					if artifact.URL != "" {
-						hasDownload = true
-						break
-					}
-				}
-				if !hasDownload {
-					continue
-				}
-				switch entry.Candidate.Method {
-				case "http", "android", "appimage", "github":
-				default:
-					return fmt.Errorf("--bundle cannot safely execute download method %q for tool %q", entry.Candidate.Method, entry.Tool.Name)
-				}
-			}
-			if len(payloads) == 0 {
-				return fmt.Errorf("--bundle has no locked downloadable artifacts")
-			}
-			ctx = httpdownload.WithBundlePayloads(ctx, payloads)
-		}
 	}
 
 	if !p.dryRun {
@@ -581,6 +576,64 @@ func runInstall(cmd *cobra.Command, installSchema, installManifest *string, inst
 	}
 
 	return finishInstallRun(ctx, report, p, s, lockPath, lk, lg, cs)
+}
+
+// applyInstallLock resolves the install lock and applies its pinning and
+// offline-bundle context. The caller keeps the transaction guard open for the
+// duration of execution.
+func applyInstallLock(ctx context.Context, p *installPlan, s *config.Schema, ex *exec.Executor, lg *slog.Logger) (context.Context, *lock.Lock, error) {
+	lk, err := resolveInstallLock(*p, s, lg)
+	if err != nil {
+		return ctx, nil, err
+	}
+	if !p.frozen && lk != nil && lk.Version == 1 {
+		exec.WithCandidatePinning(newLegacyCandidateApplier(lk))(ex)
+	}
+	if !p.frozen && (lk == nil || lk.Version == 1) {
+		// Policy execution is not authorization to replace a drifted target.
+		exec.WithNoImplicitReplacement()(ex)
+		if lk == nil {
+			lg.Warn("no lockfile; installing current policy without reproducible pins; run 'depengine update' to create a lock")
+		} else {
+			lg.Warn("legacy lock is read-only; run 'depengine update' to migrate to v2")
+		}
+	}
+	if lk != nil && lk.Version == lock.CurrentVersion {
+		document, err := lk.ProjectionDocument()
+		if err != nil {
+			return ctx, nil, fmt.Errorf("load universal lock projection: %w", err)
+		}
+		p.lockDocument = &document
+		exec.WithLockDocument(document)(ex)
+		if p.bundle != "" {
+			payloads, err := validateInstallBundle(p.bundle, document)
+			if err != nil {
+				return ctx, nil, fmt.Errorf("validate offline bundle: %w", err)
+			}
+			for _, entry := range document.Entries {
+				hasDownload := false
+				for _, artifact := range entry.Identity.Artifacts {
+					if artifact.URL != "" {
+						hasDownload = true
+						break
+					}
+				}
+				if !hasDownload {
+					continue
+				}
+				switch entry.Candidate.Method {
+				case "http", "android", "appimage", "github":
+				default:
+					return ctx, nil, fmt.Errorf("--bundle cannot safely execute download method %q for tool %q", entry.Candidate.Method, entry.Tool.Name)
+				}
+			}
+			if len(payloads) == 0 {
+				return ctx, nil, fmt.Errorf("--bundle has no locked downloadable artifacts")
+			}
+			ctx = httpdownload.WithBundlePayloads(ctx, payloads)
+		}
+	}
+	return ctx, lk, nil
 }
 
 // syncInstalledVersions reconciles recorded versions with lock pins after an

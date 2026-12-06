@@ -23,7 +23,7 @@ func TestHostMutationLockPrecedesRemoveAndForgetStateAccess(t *testing.T) {
 		"forget": func(ctx context.Context) error { return runForgetContext(ctx, "not-tracked", false) },
 		"remove": func(ctx context.Context) error {
 			yes, no, empty := true, false, ""
-			return runRemoveWithExecutor(ctx, []string{"not-tracked"}, &no, &no, &empty, &empty, &yes, &no, exec.New(), nil)
+			return runRemoveWithExecutor(ctx, removeOptions{args: []string{"not-tracked"}, all: &no, dryRun: &no, schema: &empty, only: &empty, force: &yes, json: &no, executor: exec.New(), facts: nil})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -61,7 +61,7 @@ func newAuditCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
-			return runAudit(cmd.Context(), auditSchema, auditManifest, auditNoManifest, auditFormat, auditStrict, catalog, *auditLockPath)
+			return runAudit(cmd.Context(), auditOptions{schema: auditSchema, manifest: auditManifest, noManifest: auditNoManifest, format: auditFormat, strict: auditStrict, catalog: catalog}, *auditLockPath)
 		},
 	}
 	f := cmd.Flags()
@@ -109,8 +109,18 @@ func (r *auditReport) add(check, severity, code, tool, message, remediation stri
 }
 
 // runAudit collects the four consistency surfaces and renders one report.
-func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoManifest *bool, auditFormat *string, auditStrict *bool, catalog *config.Catalog, lockOverride ...string) error {
-	jsonOut := *auditFormat == "json"
+// auditOptions is the resolved flag surface for `depengine audit`.
+type auditOptions struct {
+	schema     *string
+	manifest   *string
+	noManifest *bool
+	format     *string
+	strict     *bool
+	catalog    *config.Catalog
+}
+
+func runAudit(ctx context.Context, opts auditOptions, lockOverride ...string) error {
+	jsonOut := *opts.format == "json"
 	report := &auditReport{Findings: []auditFinding{}}
 
 	ls, err := state.LoadSharedContext(ctx)
@@ -124,8 +134,8 @@ func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoMa
 	auditRecovery(report, recovery)
 
 	schemaPath := st.SchemaPath
-	if *auditSchema != "" {
-		schemaPath = *auditSchema
+	if *opts.schema != "" {
+		schemaPath = *opts.schema
 	}
 	if schemaPath == "" {
 		report.add("schema", "error", "E_SCHEMA_NOT_FOUND", "",
@@ -134,8 +144,8 @@ func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoMa
 		return writeAuditReport(report, jsonOut, 2)
 	}
 
-	noManifest := *auditNoManifest
-	manifestPath := *auditManifest
+	noManifest := *opts.noManifest
+	manifestPath := *opts.manifest
 	manifestAuto := false
 	if !noManifest && manifestPath == "" {
 		manifestPath = config.DefaultManifestPath()
@@ -144,7 +154,7 @@ func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoMa
 		}
 	}
 
-	project, err := loadProject(schemaPath, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Catalog: catalog})
+	project, err := loadProject(schemaPath, projectLoadOptions{OptionalSelection: optionalSelectionFromContext(ctx), ManifestPath: manifestPath, ManifestAuto: manifestAuto, Catalog: opts.catalog})
 	if err != nil {
 		finding, code := classifyAuditLoadError(err)
 		report.add("schema", finding.Severity, finding.Code, "", finding.Message, finding.Remediation)
@@ -175,7 +185,7 @@ func runAudit(ctx context.Context, auditSchema, auditManifest *string, auditNoMa
 
 	code := 0
 	severity := report.summarize()
-	if severity.Errors > 0 || (*auditStrict && severity.Warnings > 0) {
+	if severity.Errors > 0 || (*opts.strict && severity.Warnings > 0) {
 		code = 1
 	}
 	return writeAuditReport(report, jsonOut, code)
@@ -256,7 +266,7 @@ func auditLock(report *auditReport, project *loadedProject, override ...string) 
 			return nil
 		}
 	}
-	if err := lock.ValidateFrozenForHost(project.Schema, lk, project.Facts); err != nil {
+	if err := lock.ValidateFrozenForHost(project.Schema, lk, project.Facts, lockCoverageSelector(project.Schema, project.Facts)); err != nil {
 		report.add("lock", "error", "E_LOCK_STALE", "",
 			fmt.Sprintf("lockfile does not match the schema: %v", err),
 			"run 'depengine update' and review the new pins")

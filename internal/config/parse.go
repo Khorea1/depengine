@@ -3,11 +3,13 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/Khorea1/depengine/internal/hostcond"
 	"github.com/Khorea1/depengine/internal/methodkind"
 
 	"github.com/Khorea1/depengine/internal/log"
@@ -444,6 +446,31 @@ func extractDefaultsWithPresence(raw any) (Defaults, fieldPresence) {
 func normalizeTools(path string, rawTools map[string]any, defaults Defaults) (map[string]*Tool, error) {
 	tools := map[string]*Tool{}
 
+	if err := addSimpleTools(tools, rawTools, path, defaults); err != nil {
+		return nil, err
+	}
+
+	// Sort named tools to keep duplicate-declaration diagnostics deterministic.
+	for _, name := range sortedKeys(rawTools, "simple") {
+		if _, dup := tools[name]; dup {
+			line, _ := findLineInFile(path, name)
+			return nil, &SchemaCodeError{
+				Code: "E_DUPE_TOOL",
+				Path: path,
+				Line: line,
+				Msg:  fmt.Sprintf("tool %q redeclared (simple + inline table)", name),
+			}
+		}
+		tool, err := parseToolDecl(path, name, rawTools[name], defaults)
+		if err != nil {
+			return nil, err
+		}
+		tools[name] = tool
+	}
+	return tools, nil
+}
+
+func addSimpleTools(tools map[string]*Tool, rawTools map[string]any, path string, defaults Defaults) error {
 	if sim, ok := rawTools["simple"].([]any); ok {
 		for _, item := range sim {
 			name, ok := item.(string)
@@ -452,7 +479,7 @@ func normalizeTools(path string, rawTools map[string]any, defaults Defaults) (ma
 			}
 			if _, dup := tools[name]; dup {
 				line, _ := findLineInFile(path, name)
-				return nil, &SchemaCodeError{
+				return &SchemaCodeError{
 					Code: "E_DUPE_TOOL",
 					Path: path,
 					Line: line,
@@ -473,151 +500,144 @@ func normalizeTools(path string, rawTools map[string]any, defaults Defaults) (ma
 		}
 	}
 
-	// Sort named tools to keep duplicate-declaration diagnostics deterministic.
-	for _, name := range sortedKeys(rawTools, "simple") {
-		val := rawTools[name]
-		if _, dup := tools[name]; dup {
-			line, _ := findLineInFile(path, name)
-			return nil, &SchemaCodeError{
-				Code: "E_DUPE_TOOL",
-				Path: path,
-				Line: line,
-				Msg:  fmt.Sprintf("tool %q redeclared (simple + inline table)", name),
-			}
-		}
-		tool := &Tool{Name: name, presence: fieldPresence{"Name": true, "IsSimple": true}}
-		valMap, ok := val.(map[string]any)
-		if !ok {
-			line, _ := findLineInFile(path, name)
-			return nil, fmt.Errorf("%s:%d: tool %q: expected inline table, got %T", path, line, name, val)
-		}
+	return nil
+}
 
-		if _, ok := valMap["description"]; ok {
-			tool.presence["Description"] = true
-		}
-		tool.Description, _ = valMap["description"].(string)
-		if _, ok := valMap["version"]; ok {
-			tool.presence["Version"] = true
-		}
-		tool.Version, _ = valMap["version"].(string)
-		if _, ok := valMap["requires"]; ok {
-			tool.presence["Requires"] = true
-		}
-		if r, ok := valMap["requires"].([]any); ok {
-			tool.Requires = anySliceToStrings(r)
-			if len(tool.Requires) == 0 {
-				tool.Requires = nil
-			}
-		}
-		if v, ok := valMap["optional_requires"]; ok {
-			tool.presence["OptionalRequires"] = true
-			tool.OptionalRequires = toStringSlice(v)
-		}
-		if _, ok := valMap["dependency_only"]; ok {
-			tool.presence["DependencyOnly"] = true
-		}
-		tool.DependencyOnly, _ = valMap["dependency_only"].(bool)
-		// requires_when gates individual deps by platform facts:
-		// `requires_when = { fontconfig = { target_family = ["unix"] } }`.
-		if _, ok := valMap["requires_when"]; ok {
-			tool.presence["RequiresWhen"] = true
-		}
-		if rw, ok := valMap["requires_when"].(map[string]any); ok {
-			tool.RequiresWhen = make(map[string]*Condition, len(rw))
-			for dep, v := range rw {
-				wm, ok := v.(map[string]any)
-				if !ok {
-					line, _ := findLineInFile(path, name)
-					return nil, fmt.Errorf("%s:%d: tool %q: requires_when.%s: expected inline table, got %T", path, line, name, dep, v)
-				}
-				tool.RequiresWhen[dep] = parseCondition(wm)
-			}
-		}
-		if _, ok := valMap["pre_install"]; ok {
-			tool.presence["PreInstall"] = true
-		}
-		if _, ok := valMap["post_install"]; ok {
-			tool.presence["PostInstall"] = true
-		}
-		tool.PreInstall = parseHooks(valMap["pre_install"])
-		tool.PostInstall = parseHooks(valMap["post_install"])
-		if _, ok := valMap["tags"]; ok {
-			tool.presence["Tags"] = true
-		}
-		if t, ok := valMap["tags"].([]any); ok {
-			tool.Tags = anySliceToStrings(t)
-		}
-
-		// Expand bucket names into their corresponding method kinds.
-		// Ex: `ruff = { python = true }` → `ruff = { pipx = true, uv = true }`
-		// Supports three shapes:
-		//   bool:   python = true       → each method gets true
-		//   string: python = "pkgname"  → each method gets the package name
-		//   map:    python = { pkg = …, when = … } → each method gets a clone of the config
-		for k, v := range valMap {
-			if methods, ok := DefaultBuckets[k]; ok {
-				switch tv := v.(type) {
-				case bool:
-					if tv {
-						for _, m := range methods {
-							if _, exists := valMap[m]; !exists {
-								valMap[m] = true
-							}
-						}
-						delete(valMap, k)
-					}
-				case string:
-					for _, m := range methods {
-						if _, exists := valMap[m]; !exists {
-							valMap[m] = tv
-						}
-					}
-					delete(valMap, k)
-				case map[string]any:
-					shared := tv
-					for _, m := range methods {
-						if _, exists := valMap[m]; !exists {
-							cloned := make(map[string]any, len(shared))
-							for mk, mv := range shared {
-								cloned[mk] = mv
-							}
-							valMap[m] = cloned
-						}
-					}
-					delete(valMap, k)
-				}
-			}
-		}
-		// Read per-tool method preference keys. The per-tool `method_order`
-		// alias (deprecated spelling of method_prefer) has been removed; a
-		// schema still using it now gets its value treated like any other
-		// unrecognized key — see buildMethods/Validate for the resulting
-		// diagnostics.
-		if _, ok := valMap["method_prefer"]; ok {
-			tool.presence["MethodPrefer"] = true
-		}
-		if mp, ok := valMap["method_prefer"].([]any); ok {
-			tool.MethodPrefer = anySliceToStrings(mp)
-		}
-		if _, ok := valMap["method_only"]; ok {
-			tool.presence["MethodOnly"] = true
-		}
-		if mo, ok := valMap["method_only"].([]any); ok {
-			tool.MethodOnly = anySliceToStrings(mo)
-		}
-
-		if raw, ok := valMap["candidates"]; ok {
-			tool.Methods = parseExplicitCandidates(raw)
-		} else {
-			tool.Methods = OrderMethods(buildMethods(name, valMap), defaults.MethodOrder)
-		}
-		if raw, ok := valMap["candidate_order"]; ok {
-			tool.closedCandidates = parseClosedCandidates(raw)
-			tool.hasClosedCandidates = true
-		}
-		tools[name] = tool
+func parseToolDecl(path, name string, val any, defaults Defaults) (*Tool, error) {
+	tool := &Tool{Name: name, presence: fieldPresence{"Name": true, "IsSimple": true}}
+	valMap, ok := val.(map[string]any)
+	if !ok {
+		line, _ := findLineInFile(path, name)
+		return nil, fmt.Errorf("%s:%d: tool %q: expected inline table, got %T", path, line, name, val)
 	}
-	return tools, nil
+
+	if _, ok := valMap["description"]; ok {
+		tool.presence["Description"] = true
+	}
+	tool.Description, _ = valMap["description"].(string)
+	if _, ok := valMap["version"]; ok {
+		tool.presence["Version"] = true
+	}
+	tool.Version, _ = valMap["version"].(string)
+	if _, ok := valMap["requires"]; ok {
+		tool.presence["Requires"] = true
+	}
+	if r, ok := valMap["requires"].([]any); ok {
+		tool.Requires = anySliceToStrings(r)
+		if len(tool.Requires) == 0 {
+			tool.Requires = nil
+		}
+	}
+	if v, ok := valMap["optional_requires"]; ok {
+		tool.presence["OptionalRequires"] = true
+		tool.OptionalRequires = toStringSlice(v)
+	}
+	if _, ok := valMap["dependency_only"]; ok {
+		tool.presence["DependencyOnly"] = true
+	}
+	tool.DependencyOnly, _ = valMap["dependency_only"].(bool)
+	// requires_when gates individual deps by platform facts:
+	// `requires_when = { fontconfig = { target_family = ["unix"] } }`.
+	if _, ok := valMap["requires_when"]; ok {
+		tool.presence["RequiresWhen"] = true
+	}
+	if rw, ok := valMap["requires_when"].(map[string]any); ok {
+		tool.RequiresWhen = make(map[string]*Condition, len(rw))
+		for dep, v := range rw {
+			wm, ok := v.(map[string]any)
+			if !ok {
+				line, _ := findLineInFile(path, name)
+				return nil, fmt.Errorf("%s:%d: tool %q: requires_when.%s: expected inline table, got %T", path, line, name, dep, v)
+			}
+			tool.RequiresWhen[dep] = parseCondition(wm)
+		}
+	}
+	if _, ok := valMap["pre_install"]; ok {
+		tool.presence["PreInstall"] = true
+	}
+	if _, ok := valMap["post_install"]; ok {
+		tool.presence["PostInstall"] = true
+	}
+	tool.PreInstall = parseHooks(valMap["pre_install"])
+	tool.PostInstall = parseHooks(valMap["post_install"])
+	if _, ok := valMap["tags"]; ok {
+		tool.presence["Tags"] = true
+	}
+	if t, ok := valMap["tags"].([]any); ok {
+		tool.Tags = anySliceToStrings(t)
+	}
+
+	expandMethodBuckets(valMap)
+
+	// Read per-tool method preference keys. The per-tool `method_order`
+	// alias (deprecated spelling of method_prefer) has been removed; a
+	// schema still using it now gets its value treated like any other
+	// unrecognized key — see buildMethods/Validate for the resulting
+	// diagnostics.
+	if _, ok := valMap["method_prefer"]; ok {
+		tool.presence["MethodPrefer"] = true
+	}
+	if mp, ok := valMap["method_prefer"].([]any); ok {
+		tool.MethodPrefer = anySliceToStrings(mp)
+	}
+	if _, ok := valMap["method_only"]; ok {
+		tool.presence["MethodOnly"] = true
+	}
+	if mo, ok := valMap["method_only"].([]any); ok {
+		tool.MethodOnly = anySliceToStrings(mo)
+	}
+
+	if raw, ok := valMap["candidates"]; ok {
+		tool.Methods = parseExplicitCandidates(raw)
+	} else {
+		tool.Methods = OrderMethods(buildMethods(name, valMap), defaults.MethodOrder)
+	}
+	if raw, ok := valMap["candidate_order"]; ok {
+		tool.closedCandidates = parseClosedCandidates(raw)
+		tool.hasClosedCandidates = true
+	}
+	return tool, nil
+}
+
+func expandMethodBuckets(valMap map[string]any) {
+	// Expand bucket names into their corresponding method kinds.
+	// Ex: `ruff = { python = true }` → `ruff = { pipx = true, uv = true }`
+	// Supports three shapes:
+	//   bool:   python = true       → each method gets true
+	//   string: python = "pkgname"  → each method gets the package name
+	//   map:    python = { pkg = …, when = … } → each method gets a clone of the config
+	for k, v := range valMap {
+		methods, ok := DefaultBuckets[k]
+		if !ok {
+			continue
+		}
+		switch tv := v.(type) {
+		case bool:
+			if !tv {
+				continue
+			}
+			setBucketMethods(valMap, methods, true)
+		case string:
+			setBucketMethods(valMap, methods, tv)
+		case map[string]any:
+			for _, m := range methods {
+				if _, exists := valMap[m]; !exists {
+					valMap[m] = maps.Clone(tv)
+				}
+			}
+		default:
+			continue
+		}
+		delete(valMap, k)
+	}
+}
+
+func setBucketMethods(valMap map[string]any, methods []string, value any) {
+	for _, m := range methods {
+		if _, exists := valMap[m]; !exists {
+			valMap[m] = value
+		}
+	}
 }
 
 // platformMethodConditions maps method kinds that are inherently bound to
@@ -741,7 +761,7 @@ func parseMethod(kind string, val any) (*MethodCandidate, error) {
 	// Apply implicit platform condition if user didn't set explicit when.
 	if mc.When == nil {
 		if cond, ok := platformMethodConditions[kind]; ok {
-			mc.When = cloneCondition(&cond)
+			mc.When = hostcond.Clone(&cond)
 			mc.presence["When"] = true
 		}
 	}

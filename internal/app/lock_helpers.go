@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/lock"
 	"github.com/Khorea1/depengine/internal/platform"
 )
@@ -37,7 +38,7 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platf
 		}
 	}
 	if frozen {
-		if err := lock.ValidateFrozenForHost(s, lk, facts); err != nil {
+		if err := lock.ValidateFrozenForHost(s, lk, facts, lockCoverageSelector(s, facts)); err != nil {
 			lg.Error("--frozen-lockfile requires an up-to-date supported lock", "error", err)
 			return nil, exitWithCode(2)
 		}
@@ -52,6 +53,19 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platf
 		}
 	}
 	return lk, nil
+}
+
+// lockCoverageSelector adapts the executor's host-aware method selection to
+// lock coverage checks. It returns nil when no host facts are available, which
+// keeps whole-schema validation strict.
+func lockCoverageSelector(s *config.Schema, facts *platform.Facts) lock.ToolCoverageSelector {
+	if s == nil || facts == nil {
+		return nil
+	}
+	e := exec.New()
+	exec.WithFacts(facts)(e)
+	exec.WithDefaultMethodOrder(s.Defaults.MethodOrder)(e)
+	return e
 }
 
 // validateInstallPackageLockIdentity rejects stale mutable package identity before any remote

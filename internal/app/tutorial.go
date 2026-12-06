@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/run"
 	"github.com/spf13/cobra"
 )
@@ -91,7 +92,7 @@ func runTutorial(ctx context.Context, opts tutorialOptions) error {
 		fmt.Fprintf(os.Stderr, "error: create tutorial directory: %v\n", err)
 		return exitWithCode(3)
 	}
-	schemaPath := dir + string(os.PathSeparator) + "schema.toml"
+	schemaPath := dir + string(os.PathSeparator) + config.DefaultSchemaFilename
 	if err := os.WriteFile(schemaPath, []byte(tutorialSchema), 0o600); err != nil {
 		_ = os.RemoveAll(dir)
 		fmt.Fprintf(os.Stderr, "error: write tutorial schema: %v\n", err)

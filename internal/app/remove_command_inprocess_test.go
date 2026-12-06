@@ -28,7 +28,7 @@ func TestRunRemoveInvokesAdapterRemover(t *testing.T) {
 
 	all, dryRun, force := false, false, false
 	schema, only := "", "tool"
-	if err := runRemoveWithExecutor(context.Background(), nil, &all, &dryRun, &schema, &only, &force, new(bool), executor, nil); err != nil {
+	if err := runRemoveWithExecutor(context.Background(), removeOptions{args: nil, all: &all, dryRun: &dryRun, schema: &schema, only: &only, force: &force, json: new(bool), executor: executor, facts: nil}); err != nil {
 		t.Fatalf("runRemove: %v", err)
 	}
 	if !adapter.called {
@@ -58,7 +58,7 @@ func TestRunRemoveAdapterFailureRetainsState(t *testing.T) {
 
 	all, dryRun, force := false, false, false
 	schema, only := "", "tool"
-	if code := requireExitCode(t, runRemoveWithExecutor(context.Background(), nil, &all, &dryRun, &schema, &only, &force, new(bool), executor, nil)); code != 1 {
+	if code := requireExitCode(t, runRemoveWithExecutor(context.Background(), removeOptions{args: nil, all: &all, dryRun: &dryRun, schema: &schema, only: &only, force: &force, json: new(bool), executor: executor, facts: nil})); code != 1 {
 		t.Fatalf("runRemove exit code = %d, want 1", code)
 	}
 	if !adapter.called {
@@ -82,7 +82,7 @@ func TestRunRemoveDryRunDoesNotInvokeAdapterRemover(t *testing.T) {
 
 	all, dryRun, force := false, true, false
 	schema, only := "", "tool"
-	if err := runRemoveWithExecutor(context.Background(), nil, &all, &dryRun, &schema, &only, &force, new(bool), executor, nil); err != nil {
+	if err := runRemoveWithExecutor(context.Background(), removeOptions{args: nil, all: &all, dryRun: &dryRun, schema: &schema, only: &only, force: &force, json: new(bool), executor: executor, facts: nil}); err != nil {
 		t.Fatalf("runRemove dry-run: %v", err)
 	}
 	if adapter.called {
@@ -114,7 +114,7 @@ func TestRunRemoveRefusesLegacyTargets(t *testing.T) {
 			case "only":
 				only = "tool"
 			}
-			err := runRemoveWithExecutor(context.Background(), args, &all, &dry, &schema, &only, &force, new(bool), executor, nil)
+			err := runRemoveWithExecutor(context.Background(), removeOptions{args: args, all: &all, dryRun: &dry, schema: &schema, only: &only, force: &force, json: new(bool), executor: executor, facts: nil})
 			if requireExitCode(t, err) != 1 || adapter.called {
 				t.Fatalf("legacy removal was not refused: %v", err)
 			}
@@ -167,7 +167,7 @@ func TestRemoveAndUndoRefuseCorruptHostRegistry(t *testing.T) {
 				} else if !all {
 					args = []string{"tool"}
 				}
-				err := runRemoveWithExecutor(context.Background(), args, &all, &dry, &schema, &only, &force, new(bool), executor, nil)
+				err := runRemoveWithExecutor(context.Background(), removeOptions{args: args, all: &all, dryRun: &dry, schema: &schema, only: &only, force: &force, json: new(bool), executor: executor, facts: nil})
 				if requireExitCode(t, err) != 1 || adapter.called {
 					t.Fatalf("remove proceeded despite corrupt registry: %v", err)
 				}

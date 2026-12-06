@@ -52,7 +52,7 @@ func TestPendingInstallBlocksRemoveAndUndo(t *testing.T) {
 				list := false
 				err = runUndo(ctx, &list, &snapshot.Path, &jsonOut)
 			} else {
-				err = runRemoveWithExecutor(ctx, nil, &all, &dryRun, &schema, &only, &force, &jsonOut, executor, nil)
+				err = runRemoveWithExecutor(ctx, removeOptions{args: nil, all: &all, dryRun: &dryRun, schema: &schema, only: &only, force: &force, json: &jsonOut, executor: executor, facts: nil})
 			}
 			if dryRun {
 				if err != nil {
