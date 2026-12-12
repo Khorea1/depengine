@@ -3,6 +3,7 @@ package validate
 import (
 	"fmt"
 	"os"
+	slashpath "path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -177,8 +178,15 @@ func validateManagedPaths(tool string, index int, raw any, result *Result) {
 		if !ok {
 			continue
 		}
-		path = filepath.Clean(config.ExpandHomeDir(path))
-		if !filepath.IsAbs(path) || path == filepath.Dir(path) || path == filepath.Clean(home) || shared[path] {
+		path = config.ExpandHomeDir(path)
+		absolute := filepath.IsAbs(path)
+		if os.PathSeparator == '\\' && strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") {
+			path = slashpath.Clean(path)
+			absolute = true
+		} else {
+			path = filepath.Clean(path)
+		}
+		if !absolute || path == "/" || path == filepath.Dir(path) || path == filepath.Clean(home) || shared[path] {
 			result.Add(ValidationError{Code: ErrInvalidValue, Field: fieldPath(tool, index, "managed_paths"), Message: fmt.Sprintf("unsafe managed path %q: expected an absolute, exact owned target", path)})
 		}
 	}
