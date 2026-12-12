@@ -1711,6 +1711,54 @@ func TestExecutorDryRunQualifiesUnsyncedIndexAvailability(t *testing.T) {
 	}
 }
 
+func TestArchMissingIndexStopsFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name, stderr string
+		wantFallback bool
+	}{
+		{"missing index", "warning: database file for 'core' does not exist (use '-Sy' to download)\nerror: package '__depengine_index_probe__' was not found", false},
+		{"package absent from synced index", "error: package '__depengine_index_probe__' was not found", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nativeAdapter := &availabilityMockAdapter{
+				testMockAdapter:    testMockAdapter{kindValue: "native", checkFunc: func(string) bool { return false }},
+				checkAvailableFunc: func(string) bool { return false },
+			}
+			fallback := false
+			cargo := &testMockAdapter{kindValue: "cargo", stateful: true, installFunc: func(string) error {
+				fallback = true
+				return nil
+			}}
+			ex := New()
+			WithRunner(&run.FakeRunner{Stderr: tc.stderr, ExitCode: 1})(ex)
+			WithDefaultMethodOrder([]string{"native", "cargo"})(ex)
+			WithAdapters(nativeAdapter, cargo)(ex)
+			tool := &config.Tool{Name: "demo", Methods: []*config.MethodCandidate{
+				{Kind: "native", Config: map[string]any{"pkg": "demo"}},
+				{Kind: "cargo", Config: map[string]any{"pkg": "demo"}},
+			}}
+			result := &ToolResult{Tool: tool.Name}
+			ctx := context.Background()
+			ex.tryMethods(ctx, ex.newRunContext(ctx, nil, "arch"), tool, result, time.Now())
+			if fallback != tc.wantFallback {
+				t.Fatalf("fallback = %v, want %v; result: %+v", fallback, tc.wantFallback, result)
+			}
+			if !tc.wantFallback {
+				if len(result.Methods) == 0 || !strings.Contains(result.Methods[0].Error, "pacman -Syu") {
+					t.Fatalf("missing recovery instruction: %+v", result)
+				}
+				attempts := ex.ExplainTool(ctx, tool, "arch")
+				if len(attempts) != 1 || attempts[0].Status != "failed" || !strings.Contains(attempts[0].Error, "pacman -Syu") {
+					t.Fatalf("explain did not stop on missing index: %+v", attempts)
+				}
+				if _, err := ex.ResolveLockCandidate(ctx, tool, "arch"); err == nil || !strings.Contains(err.Error(), "pacman -Syu") {
+					t.Fatalf("lock resolution error = %v, want recovery instruction", err)
+				}
+			}
+		})
+	}
+}
+
 func TestExecutorPostInstall(t *testing.T) {
 	mock := &testMockAdapter{
 		kindValue:     "native",

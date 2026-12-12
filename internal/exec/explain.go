@@ -334,6 +334,13 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 			// repo/index". Without this check, `why` can call a phantom native
 			// candidate ready even though Execute will deterministically reject it.
 			if !checkAvailable(ctx, ex.probeRunner(tool.Name, displayKind), adapter, tool, method) {
+				if err := archIndexError(ctx, ex.probeRunner(tool.Name, displayKind), clan, method); err != nil {
+					attempt.Status = "failed"
+					attempt.ReasonCode = "native_index_unavailable"
+					attempt.Error = err.Error()
+					appendAttempt(attempt, method)
+					return attempts
+				}
 				attempt.Status = "skip_unavailable"
 				attempt.ReasonCode = ReasonPackageNotFound
 				attempt.Error = fmt.Sprintf("%s: package not found in repo/index", displayKind)

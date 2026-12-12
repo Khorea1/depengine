@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -426,6 +427,23 @@ func methodUsesNativeIndex(method *config.MethodCandidate, clan string) bool {
 	return ok && mapped == clan
 }
 
+func archIndexError(ctx context.Context, rn run.Runner, clan string, method *config.MethodCandidate) error {
+	if clan != "arch" || !methodUsesNativeIndex(method, clan) {
+		return nil
+	}
+	res := run.RunWithEnv(ctx, rn, map[string]string{"LC_ALL": "C"}, nil, "pacman", "-Si", "__depengine_index_probe__")
+	if res.Err != nil || res.WaitErr != nil {
+		return fmt.Errorf("cannot verify pacman repository indexes; inspect pacman before retrying")
+	}
+	if strings.Contains(string(res.Stderr), "database file for") && strings.Contains(string(res.Stderr), "does not exist") {
+		return fmt.Errorf("pacman repository index is incomplete; run 'sudo pacman -Syu' before retrying")
+	}
+	if res.ExitCode != 1 || !strings.Contains(string(res.Stderr), "was not found") {
+		return fmt.Errorf("cannot verify pacman repository indexes; inspect pacman before retrying")
+	}
+	return nil
+}
+
 // probeSourceAvailability is the read-only part of candidate selection. A
 // package backed by a source that is currently absent cannot be judged by
 // the manager's current repository index: "not found" may be exactly what
@@ -444,6 +462,10 @@ func (ex *Executor) probeSourceAvailability(ac *candidateAttempt, result *ToolRe
 	ac.deferred = len(sourceProbe.missing) > 0
 	ac.probed = sourceProbe
 	if !ac.deferred && !checkAvailable(ac.toolCtx, ex.probeRunner(ac.tool.Name, ac.displayKind), ac.adapter, ac.tool, ac.method) {
+		if err := archIndexError(ac.toolCtx, ex.probeRunner(ac.tool.Name, ac.displayKind), ac.run.clan, ac.method); err != nil {
+			ex.failCandidate(ac, result, err.Error())
+			return finishTool
+		}
 		ex.skipCandidate(ac, result, "skip_unavailable", ex.unavailableReason(ac.run, ac.displayKind, ac.method))
 		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "skip_not_in_repo")
 		return nextMethod
@@ -581,6 +603,10 @@ func (ex *Executor) recheckPostPrepareAvailability(ac *candidateAttempt, result 
 	if ac.deferred && !ex.dryRun && !checkAvailable(ac.toolCtx, ex.probeRunner(ac.tool.Name, ac.displayKind), ac.adapter, ac.tool, ac.method) {
 		if rollbackErr := ac.prepared.rollback(ac.toolCtx); rollbackErr != nil {
 			ex.failCandidate(ac, result, fmt.Sprintf("%s: package not found after source preparation; source rollback failed: %v", ac.displayKind, rollbackErr))
+			return finishTool
+		}
+		if err := archIndexError(ac.toolCtx, ex.probeRunner(ac.tool.Name, ac.displayKind), ac.run.clan, ac.method); err != nil {
+			ex.failCandidate(ac, result, err.Error())
 			return finishTool
 		}
 		ex.skipCandidate(ac, result, "skip_unavailable", fmt.Sprintf("%s: package not found in repo/index after source preparation", ac.displayKind))
