@@ -3,14 +3,20 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
+	"github.com/Khorea1/depengine/internal/ghrelease"
+	"github.com/Khorea1/depengine/internal/httpdownload"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/run"
@@ -92,6 +98,57 @@ func TestRemoveUsesRecordedGitHubArtifact(t *testing.T) {
 	}
 	if adapter.gotMethod.Config["url"] != "https://example.test/releases/v1/tool.zip" {
 		t.Fatalf("removal targeted %v", adapter.gotMethod.Config["url"])
+	}
+	if _, exists := st.Tools["tool"]; exists {
+		t.Fatal("removed tool remains tracked")
+	}
+}
+
+type rejectRemovalHTTP struct {
+	t *testing.T
+}
+
+func (r rejectRemovalHTTP) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.t.Errorf("unexpected release HTTP request: %s", req.URL)
+	return nil, errors.New("unexpected release HTTP request")
+}
+
+func TestRemoveRecordedGitHubArtifactWithRealAdapter(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected artifact HTTP request: %s", r.URL)
+		http.Error(w, "unexpected request", http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	previous := ghrelease.Default
+	resolver := ghrelease.NewResolver()
+	resolver.SetHTTPClient(&http.Client{Transport: rejectRemovalHTTP{t: t}})
+	ghrelease.Default = resolver
+	t.Cleanup(func() { ghrelease.Default = previous })
+
+	dir := t.TempDir()
+	payload := []byte("installed executable")
+	path := filepath.Join(dir, "tool")
+	if err := os.WriteFile(path, payload, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	checksum := sha256.Sum256(payload)
+	st := &state.State{Tools: map[string]state.ToolState{
+		"tool": {
+			Method: "github-release", MethodKind: "github", OwnerSchemaPath: "/project/schema.toml",
+			Config: map[string]any{
+				"repo": "example/tool", "asset": "tool-linux", "url": server.URL + "/tool-linux",
+				"extract_to": dir, "checksum": fmt.Sprintf("sha256:%x", checksum),
+			},
+		},
+	}}
+	sess := testRemoveSession(st, "tool")
+	exec.WithAdapters(httpdownload.NewGitHubAdapter())(sess.executor)
+	if !sess.removeTrackedTool(context.Background(), "tool") {
+		t.Fatal("tracked GitHub artifact was not removed")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("payload still exists or could not be inspected: %v", err)
 	}
 	if _, exists := st.Tools["tool"]; exists {
 		t.Fatal("removed tool remains tracked")
