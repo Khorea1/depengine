@@ -83,6 +83,26 @@ func TestGitResolvePrivateBranchWithValidatedLoggingRunner(t *testing.T) {
 	}
 }
 
+func TestGitInvalidManagedPathDoesNotFallBackToCheckout(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	method := &config.MethodCandidate{Kind: "git", Config: map[string]any{
+		"managed_paths": []any{"relative/path"},
+		"extract_to":    dir,
+	}}
+	adapter := NewGitAdapter()
+	ctx := context.Background()
+	runner := &run.FakeRunner{}
+	if adapter.Check(ctx, runner, &config.Tool{Name: "demo"}, method) {
+		t.Fatal("invalid managed path fell back to checkout presence")
+	}
+	if _, err := adapter.Observe(ctx, runner, &config.Tool{Name: "demo"}, method); err == nil {
+		t.Fatal("invalid managed path was treated as an observation")
+	}
+}
+
 func TestGitAdapterAvailable(t *testing.T) {
 	fr := &run.FakeRunner{ExitCode: 0}
 	adapter := NewGitAdapter()

@@ -45,7 +45,11 @@ func (a *GitAdapter) Available(ctx context.Context, rn run.Runner) bool {
 //  1. If extract_to is set and contains a .git dir, consider it installed.
 //  2. If binary is set and exists on PATH, consider it installed.
 func (a *GitAdapter) Check(ctx context.Context, rn run.Runner, _ *config.Tool, mc *config.MethodCandidate) bool {
-	if paths, err := managedPaths(mc); err == nil && len(paths) > 0 {
+	paths, err := managedPaths(mc)
+	if err != nil {
+		return false
+	}
+	if len(paths) > 0 {
 		for _, path := range paths {
 			if _, err := os.Stat(path); err != nil {
 				return false
@@ -85,7 +89,11 @@ func (a *GitAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.To
 	if tool == nil || mc == nil {
 		return plan.Observation{}, errors.New("git: tool and method are required")
 	}
-	if paths, err := managedPaths(mc); err == nil && len(paths) > 0 {
+	paths, err := managedPaths(mc)
+	if err != nil {
+		return plan.Observation{}, err
+	}
+	if len(paths) > 0 {
 		for _, path := range paths {
 			if _, err := os.Stat(path); err != nil {
 				return plan.Observation{Presence: plan.PresenceAbsent}, nil
