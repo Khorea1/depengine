@@ -1,6 +1,6 @@
 module github.com/Khorea1/depengine
 
-go 1.27.1
+go 1.27.5
 
 require (
 	github.com/klauspost/compress v1.20.5

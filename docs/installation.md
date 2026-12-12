@@ -5,7 +5,7 @@
 | Need | For |
 |---|---|
 | Linux, macOS or Windows | Running depengine. The binary has no runtime dependency on Go, Python, Node or a POSIX shell. |
-| Go 1.27.1+ and Git | Building from source, the bootstrap script, `depengine self update`, and `git` install methods. |
+| Go 1.27.5+ and Git | Building from source, the bootstrap script, `depengine self update`, and `git` install methods. |
 | Network access | Release downloads and package managers. |
 
 Each install method also needs its own package manager or tool. Platform
