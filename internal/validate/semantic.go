@@ -277,8 +277,6 @@ func validateAuthenticatedArtifactURLs(toolName string, methodIdx int, mc *confi
 	}
 }
 
-// validateUnknownDistroFamily checks that when.distro_family values are
-// known clan names.
 func validateUnknownDistroFamily(s *config.Schema) *Result {
 	r := &Result{}
 
@@ -287,13 +285,21 @@ func validateUnknownDistroFamily(s *config.Schema) *Result {
 			if mc.When == nil {
 				continue
 			}
-			for _, family := range mc.When.DistroFamily {
-				if !knownDistroFamilies[platform.NormalizeFamily(family)] {
-					r.Add(ValidationError{
-						Code:    WarnUnknownDistroFamily,
-						Field:   fieldPath(toolName, i, "when.distro_family"),
-						Message: fmt.Sprintf("unknown distro family %q (expected one of: %s)", family, knownDistroFamilyList()),
-					})
+			for _, condition := range []struct {
+				field    string
+				families []string
+			}{
+				{"when.distro_family", mc.When.DistroFamily},
+				{"when.distro_family_not", mc.When.DistroFamilyNot},
+			} {
+				for _, family := range condition.families {
+					if !knownDistroFamilies[platform.NormalizeFamily(family)] {
+						r.Add(ValidationError{
+							Code:    WarnUnknownDistroFamily,
+							Field:   fieldPath(toolName, i, condition.field),
+							Message: fmt.Sprintf("unknown distro family %q (expected one of: %s)", family, knownDistroFamilyList()),
+						})
+					}
 				}
 			}
 		}

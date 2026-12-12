@@ -32,6 +32,7 @@ candidate selection.
 | Field | Type | Contract |
 |---|---|---|
 | `distro_family` | string[] | Exact, case-insensitive match against the resolved clan (`platform.ResolveFamily`). Groups related distributions: `debian` covers Debian, Ubuntu, Mint, and derivatives whose `ID_LIKE` resolves to the clan. |
+| `distro_family_not` | string[] | Exclusion against resolved clans; if any listed clan matches, the condition does not match. OpenWrt and its legacy `opkg` clan alias as in `distro_family`; an unknown clan does not match. |
 | `target_family` | string[] | Exact, case-insensitive. `unix` or `windows`. |
 | `distro_id` | string[] | Exact, case-insensitive match against the raw `ID` (for example `ubuntu`, not its family). |
 | `distro_version` | string[] | Exact normalized comparison using `platform.CompareVersion`. Not SemVer. |
@@ -107,6 +108,7 @@ host:
 - A dimension-independent condition (arch only) on a host with every other
   fact missing.
 - `distro_family` grouping versus exact `distro_id`.
+- `distro_family_not`: excluded clans, OpenWrt/`opkg` aliasing, and an unknown clan.
 - Detection failure paths: unreadable `/proc/version` and cgroup files.
 
 ## Compatibility

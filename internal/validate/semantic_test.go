@@ -389,6 +389,24 @@ func TestValidateUnknownDistroFamily_Unknown(t *testing.T) {
 	}
 }
 
+func TestValidateUnknownDistroFamily_Excluded(t *testing.T) {
+	s := &config.Schema{
+		Tools: map[string]*config.Tool{
+			"app": tool("app", []*config.MethodCandidate{
+				mc("native", &config.Condition{DistroFamilyNot: []string{"DEBIAN", "madeup"}}, map[string]any{}),
+			}, nil),
+		},
+	}
+	r := validateUnknownDistroFamily(s)
+	if len(r.Warnings) != 1 {
+		t.Fatalf("expected 1 warning, got %d: %v", len(r.Warnings), r.Warnings)
+	}
+	warning := r.Warnings[0]
+	if warning.Code != WarnUnknownDistroFamily || warning.Field != "tools.app.methods[0].when.distro_family_not" {
+		t.Errorf("unexpected warning: %+v", warning)
+	}
+}
+
 func TestValidateUnknownDistroFamily_NilWhen(t *testing.T) {
 	s := &config.Schema{
 		Tools: map[string]*config.Tool{

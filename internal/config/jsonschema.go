@@ -445,6 +445,7 @@ func methodFieldJSONSchema(field methodkind.Field) map[string]any {
 // `depengine explain`. The semantics live in docs/schema-reference.md.
 var conditionFieldNotes = map[string]string{
 	"distro_family":      "Resolved distro clan such as debian or arch, not the raw distro ID.",
+	"distro_family_not":  "Excluded resolved distro clans; unknown clans do not match.",
 	"distro_id":          "Raw distro ID such as ubuntu or fedora; use distro_family for the clan.",
 	"distro_version":     "Exact normalized distro version; numeric runs ignore leading zeroes.",
 	"distro_version_min": "Inclusive minimum distro version.",

@@ -104,6 +104,13 @@
           },
           "type": "array"
         },
+        "distro_family_not": {
+          "description": "Excluded resolved distro clans; unknown clans do not match.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "distro_id": {
           "description": "Raw distro ID such as ubuntu or fedora; use distro_family for the clan.",
           "items": {

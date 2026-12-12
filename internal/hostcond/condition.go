@@ -17,6 +17,7 @@ import (
 // Match with AND semantics across fields and OR semantics within slices.
 type Condition struct {
 	DistroFamily     []string `cfg:"distro_family" json:"distro_family,omitempty"`
+	DistroFamilyNot  []string `cfg:"distro_family_not" json:"distro_family_not,omitempty"`
 	TargetFamily     []string `cfg:"target_family" json:"target_family,omitempty"`
 	DistroID         []string `cfg:"distro_id" json:"distro_id,omitempty"`
 	DistroVersion    []string `cfg:"distro_version" json:"distro_version,omitempty"`
@@ -44,6 +45,7 @@ func Clone(in *Condition) *Condition {
 	}
 	out := *in
 	out.DistroFamily = append([]string(nil), in.DistroFamily...)
+	out.DistroFamilyNot = append([]string(nil), in.DistroFamilyNot...)
 	out.TargetFamily = append([]string(nil), in.TargetFamily...)
 	out.DistroID = append([]string(nil), in.DistroID...)
 	out.DistroVersion = append([]string(nil), in.DistroVersion...)
@@ -70,6 +72,7 @@ func Clone(in *Condition) *Condition {
 // IsZero reports whether the condition constrains nothing.
 func (c *Condition) IsZero() bool {
 	return len(c.DistroFamily) == 0 &&
+		len(c.DistroFamilyNot) == 0 &&
 		len(c.TargetFamily) == 0 &&
 		len(c.DistroID) == 0 &&
 		len(c.DistroVersion) == 0 &&
@@ -116,6 +119,7 @@ func (c *Condition) String() string {
 	}
 
 	appendList("distro_family", c.DistroFamily)
+	appendList("distro_family_not", c.DistroFamilyNot)
 	appendList("target_family", c.TargetFamily)
 	appendList("distro_id", c.DistroID)
 	appendList("distro_version", c.DistroVersion)
@@ -156,6 +160,12 @@ func (c *Condition) Match(facts *platform.Facts) bool {
 	if len(c.DistroFamily) > 0 {
 		clan := platform.ResolveFamily(facts)
 		if !platform.MatchesDistroFamily(clan, c.DistroFamily) {
+			return false
+		}
+	}
+	if len(c.DistroFamilyNot) > 0 {
+		clan := platform.ResolveFamily(facts)
+		if clan == "unknown" || platform.MatchesDistroFamily(clan, c.DistroFamilyNot) {
 			return false
 		}
 	}
@@ -221,6 +231,15 @@ func (c *Condition) Mismatch(facts *platform.Facts) string {
 		clan := platform.ResolveFamily(facts)
 		if !platform.MatchesDistroFamily(clan, c.DistroFamily) {
 			return fmt.Sprintf("distro family %q is not in %v", clan, c.DistroFamily)
+		}
+	}
+	if len(c.DistroFamilyNot) > 0 {
+		clan := platform.ResolveFamily(facts)
+		if clan == "unknown" {
+			return "distro family is unknown"
+		}
+		if platform.MatchesDistroFamily(clan, c.DistroFamilyNot) {
+			return fmt.Sprintf("distro family %q is excluded by %v", clan, c.DistroFamilyNot)
 		}
 	}
 	if len(c.DistroID) > 0 && !matchExact(c.DistroID, facts.DistroID) {

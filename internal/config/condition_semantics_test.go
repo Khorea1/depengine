@@ -103,6 +103,30 @@ func TestConditionDimensionIndependence(t *testing.T) {
 	}
 }
 
+func TestConditionExcludedDistroFamily(t *testing.T) {
+	cond := &Condition{DistroFamilyNot: []string{"openwrt"}}
+	for _, tc := range []struct {
+		name  string
+		facts *platform.Facts
+		want  bool
+	}{
+		{"legacy OpenWrt", &platform.Facts{DistroID: "openwrt", DistroVersion: "24.10"}, false},
+		{"current OpenWrt", &platform.Facts{DistroID: "openwrt", DistroVersion: "25.12"}, false},
+		{"Debian", &platform.Facts{DistroID: "debian"}, true},
+		{"unknown", &platform.Facts{}, false},
+		{"missing", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := cond.Match(tc.facts); got != tc.want {
+				t.Fatalf("Match() = %v, want %v", got, tc.want)
+			}
+			if !tc.want && cond.Mismatch(tc.facts) == "" {
+				t.Fatal("missing mismatch explanation")
+			}
+		})
+	}
+}
+
 func TestConditionAndroidMismatch(t *testing.T) {
 	// Termux reports os = linux, so is_android is the only dimension that can
 	// reject an Android host; the diagnostic must name it.
