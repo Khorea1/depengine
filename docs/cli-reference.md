@@ -533,6 +533,7 @@ Examples:
 | `--format <string>` | local | `text` | output format: text or json |
 | `-h, --help` | local | `false` | help for remove |
 | `--json` | local | `false` | shorthand for --format=json |
+| `--manifest <string>` | local | `` | path to personal manifest (requires --schema) |
 | `--only <string>` | local | `` | only remove specific tool (alternative to positional arg) |
 | `--quiet` | local | `false` | suppress per-tool status lines |
 | `--schema <string>` | local | `` | path to schema.toml (optional, for validation) |

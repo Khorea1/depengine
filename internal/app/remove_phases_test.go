@@ -73,6 +73,31 @@ func (a *recordingRemoveAdapter) Observe(_ context.Context, _ run.Runner, _ *con
 	return observation, nil
 }
 
+type githubRemoveAdapter struct{ recordingRemoveAdapter }
+
+func (*githubRemoveAdapter) Kind() string { return "github" }
+
+func TestRemoveUsesRecordedGitHubArtifact(t *testing.T) {
+	adapter := &githubRemoveAdapter{}
+	st := &state.State{Tools: map[string]state.ToolState{
+		"tool": {
+			Method: "github-windows", MethodKind: "github", OwnerSchemaPath: "/project/schema.toml",
+			Config: map[string]any{"repo": "example/tool", "asset": "tool.zip", "url": "https://example.test/releases/v1/tool.zip", "scope": "user", "entrypoints": map[string]any{"tool": "tool.exe"}},
+		},
+	}}
+	sess := testRemoveSession(st, "tool")
+	exec.WithAdapters(adapter)(sess.executor)
+	if !sess.removeTrackedTool(context.Background(), "tool") || !adapter.called {
+		t.Fatal("tracked GitHub artifact was not removed")
+	}
+	if adapter.gotMethod.Config["url"] != "https://example.test/releases/v1/tool.zip" {
+		t.Fatalf("removal targeted %v", adapter.gotMethod.Config["url"])
+	}
+	if _, exists := st.Tools["tool"]; exists {
+		t.Fatal("removed tool remains tracked")
+	}
+}
+
 func TestVerifyRemovalTargetKeepsSchemaCandidateMetadata(t *testing.T) {
 	adapter := &recordingRemoveAdapter{packageID: "state-pkg"}
 	st := &state.State{Tools: map[string]state.ToolState{

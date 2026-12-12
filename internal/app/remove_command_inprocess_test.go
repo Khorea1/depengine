@@ -11,6 +11,25 @@ import (
 	"github.com/Khorea1/depengine/internal/state"
 )
 
+func TestRemoveLoadsExplicitManifest(t *testing.T) {
+	dir := t.TempDir()
+	schema := filepath.Join(dir, "schema.toml")
+	manifest := filepath.Join(dir, "manifest.toml")
+	if err := os.WriteFile(schema, []byte("schema_version = 1\n[tools]\ntool = {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifest, []byte("schema_version = 1\n[packages.tool.github-release]\nkind = 'github'\nrepo = 'example/tool'\nasset = 'tool.zip'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tools, _, err := loadRemoveSchemaTools(schema, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := findStateMethodCandidate(tools["tool"], state.ToolState{Method: "github-release", MethodKind: "github"}); err != nil {
+		t.Fatalf("manifest candidate unavailable for removal: %v", err)
+	}
+}
+
 // TestRunRemoveInvokesAdapterRemover exercises the command orchestration in
 // process: state load, target selection, adapter lookup, Remove, and state
 // persistence. The adapter is deliberately inert, so no host package manager

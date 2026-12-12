@@ -102,7 +102,7 @@ func TestCLIDocsHighRiskFlags(t *testing.T) {
 		"depengine doctor":                {"catalog", "format", "help", "json", "lock", "manifest", "no-catalog", "no-manifest", "schema", "with-optional", "without-optional"},
 		"depengine import":                {"catalog", "dry-run", "expected-digest", "force", "format", "help", "json"},
 		"depengine graph":                 {"catalog", "depth", "direction", "format", "help", "manifest", "no-catalog", "no-manifest", "only", "profile", "schema", "show-inactive", "skip", "view", "width", "with-optional", "without-optional"},
-		"depengine remove":                {"all", "dry-run", "force", "format", "help", "json", "only", "quiet", "schema"},
+		"depengine remove":                {"all", "dry-run", "force", "format", "help", "json", "manifest", "only", "quiet", "schema"},
 		"depengine diff":                  {"format", "help", "json", "other"},
 		"depengine sbom":                  {"format", "help", "lock"}, "depengine audit": {"catalog", "format", "help", "json", "lock", "manifest", "no-catalog", "no-manifest", "schema", "strict", "with-optional", "without-optional"},
 		"depengine explain":       {"format", "help", "json"},

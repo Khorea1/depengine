@@ -1348,6 +1348,7 @@ engine evaluates all non-empty fields against the detected system facts:
 | Field | Type | Comparison | Example values |
 |-------|------|------------|-----------------|
 | `distro_family` | `string[]` | Exact (case-insensitive) | `arch`, `debian`, `fedora`, `alpine`, `openwrt`, `gentoo`, `macos`, `freebsd`... |
+| `distro_family_not` | `string[]` | Excludes resolved clans; unknown does not match | `openwrt`, `opkg`, `fedora`... |
 | `distro_id` | `string[]` | Exact (case-insensitive) | `ubuntu`, `arch`, `fedora`, `debian`, `alpine`... |
 | `distro_version` | `string[]` | Exact normalized version | `22.04`, `24.04`, `14.6.1` |
 | `distro_version_min` | `string` | Inclusive minimum | `22.04` |
@@ -1368,6 +1369,11 @@ OpenWrt 25.12 and later resolve to the `openwrt` clan, whose native manager is
 `apk`; 24.10 and older resolve to the legacy `opkg` clan. A `distro_family`
 condition may name either `openwrt` or `opkg` and matches both, because they
 describe the same distribution lineage.
+`distro_family_not` excludes the listed clans using the same OpenWrt/opkg
+aliasing. If the clan cannot be determined, this condition does not match.
+As with any `requires_when` condition, a non-match disables that dependency
+edge; it does not report an error.
+
 
 Version conditions compare numeric and textual runs rather than applying SemVer
 rules, because OS release identifiers are not uniformly SemVer. Numeric runs
@@ -1551,6 +1557,9 @@ then change the preference and reinstall. If the installation was removed
 externally, inspect the host and use `depengine forget <tool>` to release the
 tracking record; **forget does not remove software**. Coexistence and automatic
 cross-manager migrations are not supported by this safety boundary.
+When the tracked method comes from a personal manifest, use
+`depengine remove <tool> --schema <schema> --manifest <manifest>` to include
+that manifest in removal validation.
 
 **Shared declared package targets.** A second logical tool that declares the
 same method kind and package specifier as an existing tracked installation is a
