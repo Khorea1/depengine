@@ -179,17 +179,6 @@ func (project *loadedProject) presentWarnings(tool string) {
 	}
 }
 
-// loadSchema preserves the older tuple API for call sites that only need a
-// schema, while delegating to the canonical project loader.
-func loadSchema(path string) (*config.Schema, string, *platform.Facts, error) {
-	project, err := loadProject(path, projectLoadOptions{})
-	if err != nil {
-		return nil, "", nil, err
-	}
-	project.presentWarnings("")
-	return project.Schema, project.Clan, project.Facts, nil
-}
-
 // newProjectExecutor wires the host-specific adapters and selection policy
 // consistently for install-adjacent read-only operations.
 func newProjectExecutor(schema *config.Schema, clan string, facts *platform.Facts, rn run.Runner) *exec.Executor {
