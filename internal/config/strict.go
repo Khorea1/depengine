@@ -17,6 +17,7 @@ import (
 
 var conditionFields = map[string]string{
 	"distro_family":      "strings",
+	"distro_family_not":  "strings",
 	"target_family":      "strings",
 	"distro_id":          "strings",
 	"distro_version":     "strings",

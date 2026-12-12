@@ -105,6 +105,10 @@ func definitionHash(tool *config.Tool) string {
 		writeMapCanonical(h, e.config)
 		if e.when != nil {
 			_, _ = h.Write([]byte(strings.Join(e.when.DistroFamily, "\x00")))
+			if len(e.when.DistroFamilyNot) > 0 {
+				_, _ = h.Write([]byte("\x00distro_family_not:"))
+				_, _ = h.Write([]byte(strings.Join(e.when.DistroFamilyNot, "\x00")))
+			}
 		}
 		h.Write([]byte{0})
 		// Candidate-local hooks are part of the full definition/audit hash, but

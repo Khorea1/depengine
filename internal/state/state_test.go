@@ -611,6 +611,26 @@ func TestDesiredStateHashStillDetectsNonHookDefinitionDrift(t *testing.T) {
 		t.Fatal("DesiredStateHash should change for desired package drift")
 	}
 }
+
+func TestHashesTrackExcludedDistroFamily(t *testing.T) {
+	tool := &config.Tool{Name: "demo", Methods: []*config.MethodCandidate{{
+		Kind: "native",
+		When: &config.Condition{DistroFamilyNot: []string{"openwrt"}},
+	}}}
+	schema := &config.Schema{Tools: map[string]*config.Tool{"demo": tool}}
+	definition, desired, schemaHash := DefinitionHash(tool), DesiredStateHash(tool), SchemaHash(schema)
+
+	tool.Methods[0].When.DistroFamilyNot = []string{"arch"}
+	if DefinitionHash(tool) == definition {
+		t.Error("DefinitionHash did not change when the excluded distro family changed")
+	}
+	if DesiredStateHash(tool) == desired {
+		t.Error("DesiredStateHash did not change when the excluded distro family changed")
+	}
+	if SchemaHash(schema) == schemaHash {
+		t.Error("SchemaHash did not change when the excluded distro family changed")
+	}
+}
 func TestLockedStateSaveRequiresOpenExclusiveLock(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	ls, err := LoadShared()
