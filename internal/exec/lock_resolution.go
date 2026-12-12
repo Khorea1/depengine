@@ -224,6 +224,9 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 			displayKind = method.Label
 		}
 		if len(probe.missing) == 0 && !checkAvailable(ctx, ex.probeRunner(tool.Name, displayKind), selection.adapter, tool, method) {
+			if err := archIndexError(ctx, ex.probeRunner(tool.Name, displayKind), clan, method); err != nil {
+				return ResolvedCandidate{}, err
+			}
 			if lastErr == nil {
 				lastErr = lockUnavailableReason(displayKind, method, clan)
 			}
