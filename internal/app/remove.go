@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"sort"
 	"strings"
@@ -26,6 +27,7 @@ func newRemoveCmd() *cobra.Command {
 	removeAll := new(bool)
 	removeDryRun := new(bool)
 	removeSchema := new(string)
+	removeManifest := new(string)
 	removeOnly := new(string)
 	removeForce := new(bool)
 	removeQuiet := new(bool)
@@ -47,13 +49,14 @@ func newRemoveCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
-			return runRemove(cmd.Context(), args, removeAll, removeDryRun, removeSchema, removeOnly, removeForce, removeQuiet, removeJSON)
+			return runRemove(cmd.Context(), args, removeAll, removeDryRun, removeSchema, removeManifest, removeOnly, removeForce, removeQuiet, removeJSON)
 		},
 	}
 	f := cmd.Flags()
 	f.BoolVar(removeAll, "all", false, "remove all tools")
 	f.BoolVar(removeDryRun, "dry-run", false, "show what would be removed")
 	f.StringVar(removeSchema, "schema", "", "path to schema.toml (optional, for validation)")
+	f.StringVar(removeManifest, "manifest", "", "path to personal manifest (requires --schema)")
 	f.StringVar(removeOnly, "only", "", "only remove specific tool (alternative to positional arg)")
 	f.BoolVar(removeForce, "force", false, "skip confirmation when removing all tools")
 	f.BoolVar(removeQuiet, "quiet", false, "suppress per-tool status lines")
@@ -81,9 +84,13 @@ type removeSession struct {
 
 // runRemove validates flags and configures a run-scoped executor before
 // delegating the state, selection, removal, ownership, and persistence flow.
-func runRemove(ctx context.Context, removeArgs []string, removeAll, removeDryRun *bool, removeSchema, removeOnly *string, removeForce, removeQuiet, removeJSON *bool) error {
+func runRemove(ctx context.Context, removeArgs []string, removeAll, removeDryRun *bool, removeSchema, removeManifest, removeOnly *string, removeForce, removeQuiet, removeJSON *bool) error {
 	if err := validateRemoveFlags(removeAll, removeOnly); err != nil {
 		return err
+	}
+	if *removeManifest != "" && *removeSchema == "" {
+		fmt.Fprintln(os.Stderr, "error: --manifest requires --schema")
+		return exitWithCode(2)
 	}
 
 	facts := gatherRemoveFacts()
@@ -98,7 +105,7 @@ func runRemove(ctx context.Context, removeArgs []string, removeAll, removeDryRun
 		exec.WithDefaultMethodOrder(config.DefaultMethodOrder)(executor)
 		exec.WithAdapters(exec.NewNativeAdapter(clan))(executor)
 	}
-	return runRemoveWithExecutor(ctx, removeOptions{args: removeArgs, all: removeAll, dryRun: removeDryRun, schema: removeSchema, only: removeOnly, force: removeForce, json: removeJSON, executor: executor, facts: facts})
+	return runRemoveWithExecutor(ctx, removeOptions{args: removeArgs, all: removeAll, dryRun: removeDryRun, schema: removeSchema, manifest: *removeManifest, only: removeOnly, force: removeForce, json: removeJSON, executor: executor, facts: facts})
 }
 
 // removeOptions is the resolved input for the removal flow.
@@ -107,6 +114,7 @@ type removeOptions struct {
 	all      *bool
 	dryRun   *bool
 	schema   *string
+	manifest string
 	only     *string
 	force    *bool
 	json     *bool
@@ -139,7 +147,7 @@ func runRemoveWithExecutor(ctx context.Context, opts removeOptions) error {
 		}
 	}
 
-	schemaTools, schemaAURHelper, err := loadRemoveSchemaTools(*opts.schema)
+	schemaTools, schemaAURHelper, err := loadRemoveSchemaTools(*opts.schema, opts.manifest)
 	if err != nil {
 		return err
 	}
@@ -261,15 +269,16 @@ func loadRemoveState(ctx context.Context, dryRun bool) (*state.State, *state.Loc
 
 // loadRemoveSchemaTools optionally loads schema tools for validation.
 // An empty path disables validation and returns a nil map.
-func loadRemoveSchemaTools(schemaPath string) (map[string]*config.Tool, string, error) {
+func loadRemoveSchemaTools(schemaPath, manifestPath string) (map[string]*config.Tool, string, error) {
 	if schemaPath == "" {
 		return nil, "", nil
 	}
-	s, _, _, err := loadSchema(schemaPath)
+	project, err := loadProject(schemaPath, projectLoadOptions{ManifestPath: manifestPath})
 	if err != nil {
 		return nil, "", presentSchemaLoadErrorFor("remove", err, false)
 	}
-	return s.Tools, s.Defaults.AurHelper, nil
+	project.presentWarnings("")
+	return project.Schema.Tools, project.Schema.Defaults.AurHelper, nil
 }
 
 // gatherRemoveFacts resolves the real distro clan from OS facts. The caller
@@ -403,7 +412,27 @@ func (s *removeSession) verifyRemovalTarget(ctx context.Context, toolName string
 	if s.executor == nil {
 		return verifiedRemovalTarget{}, fmt.Errorf("removal verifier is unavailable")
 	}
-	returnedPlan, verification, err := s.executor.ResolveAndVerifyCandidate(ctx, tool, method, s.clan)
+	var returnedPlan *plan.ResolvedInstallPlan
+	var verification plan.VerificationResult
+	var err error
+	if url, ok := method.Config["url"].(string); method.Kind == "github" && ok && url != "" {
+		declared := *method
+		declared.Config = maps.Clone(method.Config)
+		delete(declared.Config, "url")
+		returnedPlan, err = exec.CandidatePlanIntent(tool, &declared)
+		if err == nil {
+			artifact := plan.Artifact{URL: url}
+			artifact.Checksum, _ = method.Config["checksum"].(string)
+			artifact.ChecksumURL, _ = method.Config["checksum_url"].(string)
+			artifact.ChecksumFileFormat, _ = method.Config["checksum_file_format"].(string)
+			artifact.SignatureURL, _ = method.Config["signature_url"].(string)
+			artifact.SigningKey, _ = method.Config["signing_key"].(string)
+			returnedPlan.Artifacts = []plan.Artifact{artifact}
+			verification, err = s.executor.VerifyResolvedCandidate(ctx, tool, method, returnedPlan)
+		}
+	} else {
+		returnedPlan, verification, err = s.executor.ResolveAndVerifyCandidate(ctx, tool, method, s.clan)
+	}
 	if err != nil {
 		return verifiedRemovalTarget{}, err
 	}
