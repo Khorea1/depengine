@@ -1,0 +1,70 @@
+# Protocolo de equivalência — rascunho para discussão (PR #189)
+
+Estado: proposta em discussão, não decisão. Revisão 2 congelada como alvo;
+variante A/B (simplificação) fora do alvo até passar neste protocolo.
+
+## Cada fixture registra quatro coisas
+
+1. **Observado** — resultado no Go atual, com fonte: teste existente (T),
+   leitura de código (C) ou execução da fixture (E). C não substitui E.
+2. **Documentado** — contrato em `docs/schema-reference.md` e afins.
+3. **Pretendido** — resultado que o modelo alvo quer, decidido pela autoria.
+4. **Classificação** da divergência, taxonomia fechada de quatro classes:
+   - `bug-atual` — parser diverge do documentado; correção é trabalho
+     separado, com issue própria; não vira ajuste de golden no spike.
+   - `doc-errada` — observado é o pretendido; corrige-se a documentação.
+   - `ambiguidade` — nem doc nem comportamento decidem; exige decisão
+     explícita registrada antes de superfície nova depender dela.
+   - `mudanca-deliberada` — pretendido difere de observado e documentado,
+     por decisão registrada com justificativa e autor. Única classe que pode
+     mudar golden sem issue.
+
+Sem taxonomia fechada, classificação vira texto livre, e texto livre não é gate.
+
+## Gates A / B / C
+
+- **A**: TOML + adapter Go vs. TOML + adapter externo (contrato de extensão).
+- **B**: TOML + adapter Go vs. Lua + adapter Go (lowering da autoria).
+- **C**: Lua + adapter externo (interação), só depois de A e B.
+
+Falha em C com A/B verdes bloqueia a **combinação**, não cada gate: TOML+externo
+e Lua+Go podem entrar separadamente. Senão um erro de interação derruba dois
+experimentos que passaram isolados e voltamos a um gate só com três nomes.
+
+## Modelo normalizado inclui o bit Inferred/Explicit
+
+Achado da Shannon: `Inferred` vira `plan.CandidateIdentity.Explicit` e participa
+do casamento na recuperação de substituição (`exactReplacementMethod`). Logo,
+equivalência de plano compara também esse bit, e a spec Lua precisa declarar,
+para cada forma de autoria, se o candidato nasce inferido ou explícito — antes
+das fixtures, não depois. Fixture obrigatória: estado/journal persistido com
+`Explicit=false` carregado contra a configuração Lua equivalente.
+
+## Açúcar residual como propriedade
+
+Substituir `native { "a", "b" }` por strings no nível superior deve preservar
+integralmente o modelo normalizado: ordem, duplicatas, precedência,
+diagnósticos, origem individual e bit Inferred/Explicit (admitindo diferenças
+de coordenadas de origem). Testável como propriedade sobre listas geradas —
+incluindo duplicatas, nomes que colidem com métodos e nomes inexistentes — não
+como exemplos. Se exigir mudança no planejador em vez de só no lowering,
+rejeita-se.
+
+## Matriz mínima da fixture de metadados
+
+Mesma identidade nas formas: `simple = ["x"]`, escalar, `x = { go = "p" }`,
+`x = { go = { pkg = "p" } }` / `[tools.x.go]`, `x = { apt = "p" }`, `x = {}`,
+só metadados (`requires` etc.), `native = true`; cada uma com e sem receita no
+manifest (ausente / fechada / `extend`). Baseline lido no código pela Shannon;
+falta execução (E) com Go 1.27.5 para fechar observado.
+
+## Critérios eliminatórios herdados da revisão
+
+- `typo-em-referencia`: referência com typo é erro fail-closed com sugestão.
+- Grupo não vira namespace: identidade global sem prefixo automático;
+  concatenação de identidade proibida no spike (endereço é dado, não string).
+- Candidato fantasma: nenhuma forma de autoria cria candidato operacional
+  sem declaração explícita ou açúcar definido com propriedade provada.
+- Grupo instalável vs. marcador distinguíveis sem regra dupla de default.
+- Candidatos selecionados vazios não terminam em silêncio: diagnóstico
+  nomeado, não só log debug (a verificar no código atual).
