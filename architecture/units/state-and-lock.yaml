@@ -2,8 +2,8 @@ archmap: 2
 doc: unit
 id: state-and-lock
 verified:
-  revision: "7816f6921dce515ff36d4958a955d59eee7077dc"
-  verified_on: "2026-11-18"
+  revision: "5fd5a6d3208d49101cf2d30c295212e378db1962"
+  verified_on: "2026-12-13"
 type: subsystem
 paths:
   - internal/state/
@@ -17,22 +17,22 @@ invariants:
     evidence: ["internal/state/replacement.go:40-94", "internal/state/replacement.go:120-150", "internal/exec/replacement.go:19-205"]
   - text: "A v2 universal lock stores an encoded plan projection; legacy v1 pins may remain compatibility data but do not override v2 operational identity."
     confidence: confirmed
-    evidence: ["internal/lock/universal.go:17-35", "internal/lock/universal.go:79-90"]
-  - text: "Legacy method-specific pins are still refreshed by lock.ResolveLegacyV1 and merged with preserved pins; they remain distinct from the adapter-neutral universal projection."
+    evidence: ["internal/lock/universal.go:17-35", "internal/lock/universal.go:57-84"]
+  - text: "Legacy method-specific pins remain readable and applicable; successful updates write an adapter-neutral v2 projection without merging v1 pins."
     confidence: confirmed
-    evidence: ["internal/lock/lock.go:458-595", "internal/app/update.go:214-260"]
-  - text: "Lock v1 is compatibility-only: catalog-sourced identity cannot be pinned by v1, and a whole-schema update migrates readable v1 input to v2 while profiled updates stay on the legacy path."
+    evidence: ["internal/lock/legacy_v1.go:139-242", "internal/app/update.go:318-326", "internal/app/update_test.go:207-224"]
+  - text: "Lock v1 is compatibility-only: a whole-schema update can regenerate a readable v1 input as v2, while profiled updates require a readable v2 lock."
     confidence: confirmed
-    evidence: ["internal/lock/lock.go:379-395", "internal/app/update.go:150-200", "docs/support-boundary.md:20-55"]
+    evidence: ["internal/app/update_test.go:147-199", "internal/app/update_test.go:207-224"]
   - text: "Archive payload ownership is persisted as a typed ToolState field; the old underscore Config key is read only as migration compatibility for existing state."
     confidence: confirmed
     evidence: ["internal/state/state.go:76-93", "internal/exec/state.go:71-90"]
   - text: "depengine.lock v2 persists a universal LockDocument projection only when exact full-install-closure coverage can be proven; missing, extra, mutable, or mismatched identities fail closed."
     confidence: confirmed
     evidence: ["internal/plan/lock.go:512-539", "internal/plan/lock.go:1070-1100", "internal/app/universal_lock.go:88-92"]
-  - text: "Recipe content digests are stored only in v2 and are canonical over recipe bytes before host specialization; a v1 lock cannot carry them."
+  - text: "Both lock v1 and v2 can carry canonical catalog recipe content digests; v1 validates them against catalog-sourced identity."
     confidence: confirmed
-    evidence: ["internal/lock/universal.go:52-73", "internal/config/catalog.go:516-518"]
+    evidence: ["internal/lock/lock.go:65-72", "internal/lock/lock.go:129-145", "internal/lock/lock.go:358-385", "internal/lock/recipe_digest_test.go:150-198"]
   - text: "State, manifest, and lock-projection readers accept exactly one current format version during pre-freeze; unknown or older versions are rejected rather than guessed or silently migrated."
     confidence: confirmed
     evidence: ["internal/formatversion/policy.go:1-75", "internal/state/state.go:25-35"]
@@ -51,7 +51,7 @@ symbols:
     role: "Fail-closed exact coverage check before persistence or reuse."
   - name: ValidateCatalogLockVersion
     path: internal/lock/lock.go
-    role: "Rejects catalog-sourced tools when no v2 projection can pin them."
+    role: "Validates catalog recipe digests for legacy locks; v2 uses projection-specific validation."
   - name: AppendJournal
     path: internal/state/journal.go
     role: "Appends redacted mutation records with rotation."
@@ -99,14 +99,14 @@ relations:
   - from: state-and-lock
     to: adapters
     kind: calls
-    via: "executor v2 resolver; explicit legacy v1 resolver"
-    evidence: ["internal/app/universal_lock.go:26-92", "internal/exec/lock_resolution.go:88-120", "internal/lock/lock.go:458-595"]
+    via: "executor v2 resolver"
+    evidence: ["internal/app/universal_lock.go:26-92", "internal/exec/lock_resolution.go:88-120"]
     confidence: confirmed
   - from: state-and-lock
     to: planning
     kind: depends-on
     via: "universal LockDocument projection"
-    evidence: ["internal/lock/universal.go:79-90", "internal/plan/lock.go:512-539"]
+    evidence: ["internal/lock/universal.go:75-84", "internal/plan/lock.go:512-539"]
     confidence: confirmed
   - from: state-and-lock
     to: host-os
