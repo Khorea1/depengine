@@ -34,7 +34,7 @@ select {
     "awww", "easyeffects", "firefox", "cabextract", "wget", "upower", "less",
     "cliphist", "unace",
   },
-  "ctpv", "qsv", "usql", "file", "sqlite3", "lf", "nsxiv-build",
+  "ctpv", "qsv", "usql", "file", "sqlite3", "lf",
   "matugen", "nvim", "codex-acp", "hypr", "organize", "fd", "golang",
   "fzf", "paru-helper", "yay-helper", "bun-runtime", "nodejs", "gomi", "memy",
   "buku", "rdrview", "glide-bin", "dms", "taskwarrior", "zpaq", "arc",
