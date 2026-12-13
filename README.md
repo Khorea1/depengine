@@ -11,10 +11,11 @@
   <img src="https://img.shields.io/badge/go-1.27-blue" alt="Go 1.27">
 </p>
 
-A project declares its tools in `schema.toml`. depengine picks an install
-method that works on the current machine and falls back to the next configured
-one when a method fails. Methods include native package managers, language
-package managers, GitHub releases, direct downloads, Git builds and Flatpak.
+A project declares its tools in `schema.toml`. depengine picks an install method
+that works on the current machine and can try the next configured method when it
+is safe to do so. If an install may have changed the host, depengine stops
+rather than guessing. Methods include native package managers, language package
+managers, GitHub releases, direct downloads, Git builds and Flatpak.
 
 It ships as one Go executable for Linux, macOS and Windows. What was tested
 where: [platform matrix](docs/platform-matrix.md).
