@@ -1,42 +1,89 @@
-# Lua no depengine — discussão de desenho
+# Depengine — externalização e autoria
 
-Estado: **discussão e desenho, nada implementado.** Nenhum código Lua roda no depengine hoje; os arquivos `.lua` aqui são protótipos de superfície. A correção de rumo registrada em `autoria-depends.md` mudou o próximo passo: antes do spike, fechar como o modelo se apresenta ao usuário, do nível inferior ao superior — depends, manifest, adapters.
+**Estado: proposta de consolidação (Sião), para revisão na PR #189. Nada implementado.**
+A [RFC 001](rfc-001.md) continua sendo a referência da fronteira de extensão.
+A revisão 2 e os demais documentos registram experiências, não APIs congeladas.
+Esta proposta reduz o primeiro corte; não revoga funcionalidades atuais.
 
-## Ordem de leitura
+## Objetivo
 
-1. [proposta-inicial.md](proposta-inicial.md) — a ideia original: depengine como engine, adapters Lua externos, substituir TOML.
-2. [rfc-001.md](rfc-001.md) — RFC 001: externalização de adapters e execução controlada. Adapters descrevem e propõem; o core Go valida, autoriza, executa e reconcilia. TOML preservado nesta fase; configuração programável é RFC 002, adiada.
-3. [prototipos/](prototipos/) — protótipos-alvo originais (`npm-original.lua`, `ripgrep-original.lua`, `acme-original.lua`): máxima simplicidade de uso a custo de complexidade de desenvolvimento.
-4. [prototipos-v2.md](prototipos-v2.md) e [prototipo-consolidado.md](prototipo-consolidado.md) — revisão dos protótipos: remover redeclaração, sondas declarativas, `needs` em vez de `permissions`, declaração explícita e adapter denso.
-5. [depends-desenho.md](depends-desenho.md) e [depends-alternativas.md](depends-alternativas.md) — a ponta do usuário (`depends.lua`), casos inspirados no mise e alternativas que usam Lua como linguagem, não como TOML traduzido.
-6. [conversao-relatorio.md](conversao-relatorio.md) — conversão de um manifest/depends reais (903 linhas de TOML) para o protótipo: onde escala, onde não coube. Resultado considerado insatisfatório; foi o que motivou formalizar o modelo antes de qualquer spike.
-7. [modelo-alvo.md](modelo-alvo.md) — modelo formal derivado do caso real: aresta como valor, receita em três formas, condição como predicado-valor inspecionável (`when.linux + when.macos`), fail-closed, proveniência e concessão.
-8. [modelo-alvo-revisao-2.md](modelo-alvo-revisao-2.md) — revisão 2, a superfície vigente: sem namespace, grupo como abstração única, receita fechada por padrão. Arquivos convertidos em [prototipos/depends-revisao-2.lua](prototipos/depends-revisao-2.lua) e [prototipos/manifest-revisao-2.lua](prototipos/manifest-revisao-2.lua).
-9. [simplificacao-proposta.md](simplificacao-proposta.md) — proposta posterior de simplificação adicional; cortes 1 e 3 rejeitados por medição na PR, variante preservada como evidência em [prototipos/depends-simplificado.lua](prototipos/depends-simplificado.lua).
-10. [protocolo-equivalencia.md](protocolo-equivalencia.md) — protocolo de equivalência: taxonomia de divergências, gates A/B/C e o bit Inferred/Explicit. Instrumento posterior, não governa o desenho da autoria.
-11. [autoria-depends.md](autoria-depends.md) — correção de rumo: depends como lista de necessidades (`want`), não de mecanismos. Experiências de lista mínima, condições e perfis.
-12. [autoria-manifest.md](autoria-manifest.md) — manifest como receitas: ripgrep simples, node com alternativas reais e `match`, personalizada com `define` + `want` separados.
-13. [autoria-adapters.md](autoria-adapters.md) — adapter como código de especialista auditado por desconfiança: manager npm, artifact ripgrep e a fronteira do que o adapter nunca escreve.
+O usuário declara o que precisa. Receitas descrevem como obter. Adapters
+conhecem ecossistemas; Go decide, autoriza, executa e reconcilia.
+Medir desacoplamento e ergonomia, não apenas linhas ou adoção de Lua.
 
-## Decisões registradas
+## Dois cortes independentes
 
-- Adapter propõe, core decide: avaliação pura, sondas/evidências coletadas pelo core, verificação de hash/assinatura no core.
-- Capacidades pedidas pelo adapter (`needs`), concedidas por política, com degradação visível onde não há isolamento real.
-- Modelo alvo antes do spike; spike como prova de viabilidade e equivalência de plano, com ergonomia de autoria como critério eliminatório e N=0 de escapes específicos de ecossistema no core.
-- Condição como dado inspecionável, não `if` solto: auditabilidade acima de concisão na declaração.
-- Depends é primordialmente lista de necessidades; definição de ferramenta é exceção visível. Separar arquivos é organização, não exigência do modelo; adapter mantém fronteira de confiança própria.
+**A — extensão.** Manter TOML e o modelo normalizado. Carregar um adapter
+local fixado por digest, com descritor e avaliação pura (pedir evidência,
+concluir ou falhar). Hipótese: bridge para `AdapterV2`, não outro planner.
+O [registry de execução](../../../internal/exec/registry.go) já é injetável,
+mas o [contrato de método](../../../internal/methodkind/methodkind.go)
+também precisa admitir o novo kind: registrar apenas um adapter não basta.
+Investigar um registro coerente de contrato + implementação antes da
+validação, sem especialização por ecossistema no Go.
 
-## Divergências registradas
+**B — autoria.** Entrada opcional que normaliza para o mesmo modelo,
+independente de A. Exemplo exploratório, não API aprovada:
 
-- Avaliação impura com evidência registrada vs. sondas declarativas: resolvido a favor de evidência registrada e pinada, mantendo ergonomia.
-- Restrição vs. liberdade do usuário: default estreito com escape visível; disciplina não forçada (analogia PKGBUILD/AUR).
-- Verboso e claro vs. conciso e denso: clareza na declaração, concisão no adapter.
-- `native` com contrato por arquivo e indexação dinâmica de predicados: pontos de atenção da revisão 2.
-- Operadores de condição (`+`/`*`/`-`) vs. formas nomeadas (`any`/`all`/`not`): decide-se com teste de leitura, não por argumento.
+```lua
+want { "ripgrep", "fd" }
+define("fd", { native { apt = "fd-find" }, cargo "fd-find" })
+```
 
-## Próximos passos
+Definição não instala; identidade não implica candidato. Necessidade sem
+resolução é erro. Reuso por funções comuns; condições externas inspecionáveis.
+Preservar arestas, grupos selecionáveis, opcionais, ordem, rótulos, overrides,
+proveniência e semântica vigente, ou registrar divergência deliberada.
 
-1. Responder as duas experiências de manifest pendentes da Sofia (customizar receita de registro sem copiá-la; reutilizar família de receitas com parâmetros).
-2. Resolver as três perguntas abertas da autoria dos adapters (observação antes/depois da seleção; granularidade de `runs_code`; grafia de `mutation = "possible"` na API pública).
-3. Spike de viabilidade: npm, Go e apt como teste adversarial, mais os casos reais dominantes (github-release com sidecar, git build, native com overrides).
-4. Equivalência de plano TOML vs. Lua em hosts representativos; só então decidir linguagem final, congelar API e planejar migração com coexistência.
+## Invariantes
+
+- Avaliação pura, determinística e limitada; evidência coletada pelo core.
+- Operações estruturadas e autorizadas pelo consumidor; restrição obrigatória
+  não imponível bloqueia. Não confundir capacidade semântica com permissão.
+- Presença, ausência comprovada e estado desconhecido distintos; erro de
+  observação não é ausência. Risco omitido não reduz proteção.
+- Integridade, lock, journal e atribuição de ownership no core.
+  Pré-existência não concede ownership; mutação incerta exige reconciliação;
+  fallback exige prova de ausência de mutação. Sem remoção sem autoridade.
+- N=0: sem conhecimento novo de ecossistema no Go na solução final.
+
+## Prova mínima e critérios de rejeição
+
+1. A: npm externo vs. npm Go, com as mesmas fixtures e plano normalizado:
+   resolução, observação, instalação/remoção, autorização negada, estado
+   pré-existente, falha com efeito incerto e replay. Comparar também o contrato
+   de scripts e a operação efetiva, não só argv de instalação simplificado.
+2. A: segundo ecossistema, sem recompilar após a instalação do bridge.
+   Opam é candidato exploratório de Sofia, não escolha cega nem elegibilidade
+   confirmada. Duas receitas distintas; registrar todo escape ou repetição.
+3. B: comparar TOML e autoria candidata, mantendo adapters Go. Usar casos
+   reais e adversariais; distinguir baseline observada de contrato desejado
+   conforme [protocolo de equivalência](protocolo-equivalencia.md).
+4. Só combinar A+B se passarem independentemente. Rejeitar se houver perda
+   de garantias, duplicação do planner, dependência de conhecimento por
+   ecossistema no core ou ausência de ganho relevante. Não congelar API antes.
+
+## Fora do primeiro corte
+
+Frameworks manager/artifact obrigatórios, builders, namespace automático,
+novas APIs de patch/extend remoto, registro remoto e distribuição de adapters.
+Substituição explícita e composição local bastam para explorar autoria.
+Preservar o merge e os rótulos existentes enquanto a migração não for decidida.
+Autoria independente/cega pode medir ergonomia posteriormente; não bloqueia
+a prova técnica inicial.
+
+## Histórico (evidência, não contratos concorrentes)
+
+- [Proposta inicial](proposta-inicial.md), [RFC 001](rfc-001.md),
+  [protótipos](prototipos/), [v2](prototipos-v2.md), [consolidado](prototipo-consolidado.md).
+- [Depends: desenho](depends-desenho.md), [alternativas](depends-alternativas.md),
+  [conversão real](conversao-relatorio.md), [modelo alvo](modelo-alvo.md),
+  [revisão 2](modelo-alvo-revisao-2.md), [simplificação A/B](simplificacao-proposta.md).
+- [Autoria: depends](autoria-depends.md), [manifest](autoria-manifest.md),
+  [composição](autoria-manifest-composicao.md), [adapters](autoria-adapters.md),
+  [experiência de extensibilidade](experiencia-extensibilidade.md).
+- [Sião: subtração](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681002498)
+  e [Sofia: convergência](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681018591).
+
+Limite: síntese de revisão documental e leitura do Go, sem execução de testes.
+A aprovação desta consolidação e o desenho mínimo do bridge permanecem em aberto.
