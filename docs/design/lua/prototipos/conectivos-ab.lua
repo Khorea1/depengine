@@ -3,17 +3,32 @@
 -- Sem I/O de fatos, planner, resolução ou normalização de aliases.
 local UNKNOWN = "indeterminado"
 
+local predicate = {}
+
 local function atom(name)
-    return { op = "fact", name = name }
+    return setmetatable({ op = "fact", name = name }, predicate)
 end
 
-local function node(op)
-    return function(...) return { op = op, ... } end
+-- Hipótese local: validar a autoria antes de construir a árvore.
+local function node(op, spelling)
+    return function(...)
+        local count = select("#", ...)
+        if op == "not" and count ~= 1 then
+            error(spelling .. ": esperado exatamente um predicado", 2)
+        elseif count == 0 then
+            error(spelling .. ": esperado ao menos um predicado", 2)
+        end
+        for index = 1, count do
+            if getmetatable((select(index, ...))) ~= predicate then
+                error(("%s: argumento %d não é um predicado"):format(spelling, index), 2)
+            end
+        end
+        return setmetatable({ op = op, ... }, predicate)
+    end
 end
 
-local AND, OR, NOT = node("and"), node("or"), node("not")
-local A = { all = AND, any = OR, negate = NOT }
-local B = { AND = AND, OR = OR, NOT = NOT }
+local A = { all = node("and", "all"), any = node("or", "any"), negate = node("not", "negate") }
+local B = { AND = node("and", "AND"), OR = node("or", "OR"), NOT = node("not", "NOT") }
 
 local function evaluate(expr, facts)
     local op = expr.op
@@ -87,4 +102,31 @@ for _, fixture in ipairs(fixtures) do
         end
     end
 end
-print(("A/B: %d verificações passaram (%s)"):format(checks, _VERSION))
+-- Em ambas as grafias, a mensagem aponta o nome que o autor escreveu.
+-- A ausência de fatos continua coberta pelos casos válidos acima.
+local invalid = 0
+local function rejects(api, name, detail, ...)
+    local ok, message = pcall(api[name], ...)
+    local expected = name .. ": " .. detail
+    assert(not ok and tostring(message):find(expected, 1, true),
+        ("esperado %s, obtido %s"):format(expected, tostring(message)))
+    invalid = invalid + 1
+end
+
+for _, spelling in ipairs({
+    { A, "all", "any", "negate" },
+    { B, "AND", "OR", "NOT" },
+}) do
+    local api, conj, disj, neg = spelling[1], spelling[2], spelling[3], spelling[4]
+    rejects(api, conj, "esperado ao menos um predicado")
+    rejects(api, disj, "esperado ao menos um predicado")
+    rejects(api, conj, "argumento 2", unix, nil, cpu.aarch64)
+    rejects(api, disj, "argumento 2", cpu.x86_64, nil)
+    rejects(api, conj, "argumento 1", false, unix)
+    rejects(api, neg, "esperado exatamente um predicado")
+    rejects(api, neg, "esperado exatamente um predicado", android, openwrt)
+    rejects(api, neg, "argumento 1", nil)
+end
+
+print(("A/B: %d verificações de avaliação e %d de construção passaram (%s)")
+    :format(checks, invalid, _VERSION))
