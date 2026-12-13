@@ -108,12 +108,20 @@ designated incompatible release and documents a deprecation window; removal is
 permitted only after that window ends. Until then, lock v1 retains its existing
 method-specific read, application, and frozen-validation behavior.
 
-The maintainer decided on 2026-11-29 to retain v1 reading for now, without
-selecting an incompatible release or deprecation window. Removing it still
-requires both decisions and the end of the announced window. The convergence
-direction keeps v2 optional and freezes its scope; v1 reading is retired only
-after a later incompatible release announces and completes a warning window.
-No v1 removal is authorized by this document.
+Current decision: defer scheduling an incompatible release and a deprecation
+window for lock-v1 retirement. Retain existing v1 read, application, and
+frozen-validation behavior; do not extend v1 selector coverage. Revisit
+retirement only when measured maintenance burden or migration readiness makes
+the break worthwhile. This keeps the convergence direction unchanged: v2
+remains optional with frozen scope, and v1 retirement still requires an
+incompatible release to be designated, a deprecation window to be announced,
+and that window to end before removal. No v1 removal is authorized by this
+document.
+
+Migration readiness must account for the fact that a whole-schema
+`depengine update` from v1 to v2 re-resolves dependencies and candidates. It is
+not a lossless, format-only migration and may change resolved outcomes; assess
+that risk before scheduling retirement.
 
 The profiled-update v1 writer is retired: every successful `update` writes a
 complete v2 projection. The install v1 writer is also retired. Without a
