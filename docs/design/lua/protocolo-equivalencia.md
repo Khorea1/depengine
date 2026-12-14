@@ -56,6 +56,16 @@ se não puder preservar a guarda, deve apontar a aresta e pedir revisão,
 em vez de emitir uma negação que pareça equivalente. Testar o import contra
 `Condition.Match` para clã excluído, outro clã conhecido e clã desconhecido.
 
+Para declarar paridade da exportação, testar a ida e volta completa:
+`TOML → IR → Lua → IR`. Comparar o plano e os dependentes registrados com
+os do TOML original, com os mesmos fatos e estado inicial. Uma guarda marcada
+para revisão bloqueia a paridade do conjunto completo; se o experimento rodar
+só num subconjunto, listar as exclusões sem marcar o gate B como verde.
+
+O controle de escolha ordenada em que falso avança e indeterminado bloqueia
+depende de um consumidor novo. Não é baseline de migração do filtro legado:
+testá-lo separadamente, sob contrato explícito, se o desenho o adotar.
+
 ## Modelo normalizado inclui o bit Inferred/Explicit
 
 Achado da Shannon: `Inferred` vira `plan.CandidateIdentity.Explicit` e participa
