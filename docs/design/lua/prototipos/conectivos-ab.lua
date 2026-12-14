@@ -113,6 +113,20 @@ for _, fixture in ipairs(fixtures) do
         end
     end
 end
+-- Referência independente: não deixar que node normalize as duas grafias
+-- do mesmo jeito antes da comparação.
+local raw = {
+    op = "and",
+    { op = "fact", name = "unix" },
+    { op = "and", { op = "fact", name = "android" }, { op = "fact", name = "unix" } },
+    { op = "fact", name = "unix" },
+}
+assert(same_tree(A.all(unix, A.all(android, unix), unix), raw),
+    "all: a árvore bruta perdeu ordem, aninhamento ou repetições")
+assert(same_tree(B.AND(unix, B.AND(android, unix), unix), raw),
+    "AND: a árvore bruta perdeu ordem, aninhamento ou repetições")
+trees = trees + 2
+
 -- Em ambas as grafias, a mensagem aponta o nome que o autor escreveu.
 -- A ausência de fatos continua coberta pelos casos válidos acima.
 local invalid = 0
