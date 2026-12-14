@@ -73,7 +73,12 @@ cobertura no lock e a identidade final do candidato travado, quando houver.
 Testar um candidato guardado sozinho e o mesmo candidato seguido de uma
 alternativa aplicável: no segundo caso, a cobertura pode continuar necessária
 mesmo se a tradução trocar o candidato. O diagnóstico paralelo não pode
-mudar `skip_when`, cobertura ou identidade no contrato atual.
+mudar `skip_when`, cobertura ou identidade no contrato atual. Usar atualização
+completa na fixture de paridade do lock. Tratar atualização por perfil como
+teste separado de retenção: a presença ou ausência de um pin depois de um
+update parcial não prova que a guarda foi reavaliada. Isso é um controle do
+ensaio, não uma exigência de migração para o operador nem prova de paridade
+das arestas.
 
 ## Modelo normalizado inclui o bit Inferred/Explicit
 
