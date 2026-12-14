@@ -415,10 +415,6 @@ bind-mounted tree.
   parsing host, violating the host-independent candidate sequence contract.
   Selectors must be literal; use candidate `when` conditions for host
   selection. This also resolves the ADR-008 catalog prerequisite.
-- Whole-schema `depengine update` now keeps or refreshes the legacy v1 lock when
-  the only unpinnable tools are native methods, and warns which tools blocked
-  v2. It still never writes a partial v2 projection and never downgrades an
-  existing v2 lock; any non-native unpinnable method remains a hard failure.
 - `http` and `github` reject installer-script payloads (`.sh`, `.bash`,
   `.zsh`, `.ksh`, `.ps1`, `.psm1`, `.bat`, `.cmd`) with an actionable
   diagnostic instead of downloading the script text as a tool binary. The
