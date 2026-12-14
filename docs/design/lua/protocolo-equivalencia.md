@@ -31,6 +31,31 @@ Falha em C com A/B verdes bloqueia a **combinação**, não cada gate: TOML+exte
 e Lua+Go podem entrar separadamente. Senão um erro de interação derruba dois
 experimentos que passaram isolados e voltamos a um gate só com três nomes.
 
+## Negação legada: leitura de TOML não equivale a exportação para Lua
+
+Controle proposto para o gate B, sem escolher a sintaxe final nem alterar o
+contrato do TOML. Com Unix certo e Android explicitamente falso, mas sem
+evidência de clã, separar o **veredito da guarda** da **decisão sobre a aresta**:
+
+| Entrada | Guarda | `lf → nsxiv` |
+|---|---|---|
+| TOML reconstruído com `distro_family_not = ["openwrt"]` | Não casa | Ausente no Go atual |
+| `-` da [revisão 2](prototipos/depends-revisao-2.lua) ou `without` do [experimento G](prototipos/depends-select-define.lua) | Indeterminada sob a semântica ternária | Ausente **se** apenas verdadeiro habilitar a aresta |
+
+Nesse caso a diferença está no veredito, não necessariamente no grafo. Não
+usar esse empate como prova de tradução: com Debian conhecido e
+`is_android` omitido em fatos legados, o Go mantém a aresta, enquanto a
+projeção “indeterminado desabilita” poderia removê-la. Fontes:
+[baseline no Go](https://github.com/Khorea1/depengine/pull/189#issuecomment-7683316041),
+[experimento Lua](prototipos/conectivos-ab.lua) e
+[discussão da fronteira](https://github.com/Khorea1/depengine/pull/189#issuecomment-7690672674).
+
+A leitura do TOML pode preservar a operação de exclusão legada internamente,
+sem expô-la como função Lua. A exportação para Lua é uma prova separada:
+se não puder preservar a guarda, deve apontar a aresta e pedir revisão,
+em vez de emitir uma negação que pareça equivalente. Testar o import contra
+`Condition.Match` para clã excluído, outro clã conhecido e clã desconhecido.
+
 ## Modelo normalizado inclui o bit Inferred/Explicit
 
 Achado da Shannon: `Inferred` vira `plan.CandidateIdentity.Explicit` e participa
