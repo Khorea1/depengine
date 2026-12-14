@@ -98,7 +98,17 @@ Para testar reautoria, partir de estado gravado pelo Go atual, com
 verdadeira no host da fixture (por exemplo, trocar a exclusão de OpenWrt pela
 de Fedora em Debian). As arestas e os níveis não mudam; o `status` deve
 detectar a mudança da definição. Registrar essa dimensão separada do plano
-e do lock.
+e do lock. O [teste de baseline Go](https://github.com/Khorea1/depengine/blob/ef04651ff9d95522cd41b54d0809c11d1f1f07eb/internal/app/status_required_guard_baseline_test.go)
+mantém a verificação do candidato satisfeita e confirma (E) que, com a mesma
+aresta ativa, reordenar a lista de SOs preserva `installed`, mas editar um
+dos SOs pode produzir `outdated`.
+
+Preservar o token de clã do TOML no controle de `status` sem divergência:
+`distro_family_not = ["opkg"]` e `["openwrt"]` são equivalentes para o
+[matcher Go](https://github.com/Khorea1/depengine/blob/ef04651ff9d95522cd41b54d0809c11d1f1f07eb/internal/platform/resolve.go#L155-L170),
+mas a grafia entra no hash da guarda obrigatória (C). Se o conversor trocar
+o alias, relatar a diferença de estado separadamente, mesmo com o mesmo
+plano. Isso não restringe a grafia de configurações Lua novas.
 
 No Go atual, a guarda de dependência obrigatória entra na impressão digital
 da definição. Para `methods[].when`, só entram os campos de clã: `status`
