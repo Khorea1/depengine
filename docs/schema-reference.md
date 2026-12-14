@@ -1363,7 +1363,7 @@ engine evaluates all non-empty fields against the detected system facts:
 | `init_system` | `string[]` | Exact (case-insensitive) | `systemd`, `openrc`, `runit`, `sysvinit` |
 | `is_wsl` | `bool` | Three-state | `true` needs a positive detection; `false` needs a conclusive negative; an inconclusive probe matches neither |
 | `is_container` | `bool` | Three-state | Same rule as `is_wsl` |
-| `is_android` | `bool` | Three-state | Detected via Termux env vars. Needed because `os` reports `linux` on Termux: `os = ["android"]` never matches there |
+| `is_android` | `bool` | Exact boolean | Uses Termux environment markers or Android build properties. Use this field instead of `os = ["android"]`: Termux reports `os = "linux"`. |
 
 OpenWrt 25.12 and later resolve to the `openwrt` clan, whose native manager is
 `apk`; 24.10 and older resolve to the legacy `opkg` clan. A `distro_family`
