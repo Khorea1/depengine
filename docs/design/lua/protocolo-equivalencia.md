@@ -68,6 +68,13 @@ O controle de escolha ordenada em que falso avança e indeterminado bloqueia
 depende de um consumidor novo. Não é baseline de migração do filtro legado:
 testá-lo separadamente, sob contrato explícito, se o desenho o adotar.
 
+Para guardas de **candidato**, comparar também se a ferramenta exige
+cobertura no lock e a identidade final do candidato travado, quando houver.
+Testar um candidato guardado sozinho e o mesmo candidato seguido de uma
+alternativa aplicável: no segundo caso, a cobertura pode continuar necessária
+mesmo se a tradução trocar o candidato. O diagnóstico paralelo não pode
+mudar `skip_when`, cobertura ou identidade no contrato atual.
+
 ## Modelo normalizado inclui o bit Inferred/Explicit
 
 Achado da Shannon: `Inferred` vira `plan.CandidateIdentity.Explicit` e participa
