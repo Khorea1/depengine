@@ -110,6 +110,14 @@ mas a grafia entra no hash da guarda obrigatória (C). Se o conversor trocar
 o alias, relatar a diferença de estado separadamente, mesmo com o mesmo
 plano. Isso não restringe a grafia de configurações Lua novas.
 
+O teste Go acima não prova leitura de estado histórico: ele calcula o hash
+do registro inicial com a codificação corrente. Se o conversor declarar
+compatibilidade com uma versão publicada, usar um registro sintético fixo
+gravado por essa versão, com o TOML de origem. Ler primeiro com o Go atual e
+o TOML inalterado; só depois comparar Lua, em cópias do mesmo registro, com
+verificação satisfeita e antes de qualquer comando que regrave o estado.
+Assim, uma divergência já presente entre versões não é atribuída à reautoria.
+
 No Go atual, a guarda de dependência obrigatória entra na impressão digital
 da definição. Para `methods[].when`, só entram os campos de clã: `status`
 inalterado não certifica a preservação de `is_android`, `os` ou
