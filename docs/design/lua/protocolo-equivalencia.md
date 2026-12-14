@@ -64,6 +64,15 @@ divergente ou com revisão necessária. Uma guarda marcada para revisão não
 passa na prova do escopo que o conversor afirma cobrir; se o ensaio cobrir só
 um subconjunto, listar as exclusões sem declarar paridade do conjunto inteiro.
 
+Para guardas de **aresta**, comparar separadamente as arestas efetivas e os
+níveis que o executor agenda a partir das raízes. A projeção
+`graph --view effective` preserva nós mesmo quando corta suas arestas; a
+presença do nó não prova que ele será executado. Na fixture de `lf → nsxiv`,
+sem outra raiz ou caminho para `nsxiv`, esperar `nsxiv` antes de `lf` em
+Debian e só `lf` no caso OpenWrt excluído. Usar o
+[controle existente do executor](https://github.com/Khorea1/depengine/blob/ac7fdb866605ea9e90480a15c5b43211c3f6feab/internal/exec/executor_test.go#L2725-L2778)
+como padrão; vínculos registrados continuam uma asserção separada.
+
 O controle de escolha ordenada em que falso avança e indeterminado bloqueia
 depende de um consumidor novo. Não é baseline de migração do filtro legado:
 testá-lo separadamente, sob contrato explícito, se o desenho o adotar.
