@@ -90,8 +90,19 @@ local fixtures = {
     },
 }
 
-local checks = 0
+-- Comparar a árvore bruta: sem ordenar, achatar ou remover repetições.
+local function same_tree(a, b)
+    if a.op ~= b.op or a.name ~= b.name or #a ~= #b then return false end
+    for index = 1, #a do
+        if not same_tree(a[index], b[index]) then return false end
+    end
+    return true
+end
+
+local trees, checks = 0, 0
 for _, fixture in ipairs(fixtures) do
+    assert(same_tree(fixture.a, fixture.b), fixture.name .. ": as grafias geraram árvores distintas")
+    trees = trees + 1
     for _, case in ipairs(fixture.cases) do
         local label, facts, expected = case[1], case[2], case[3]
         for _, variant in ipairs({ "a", "b" }) do
@@ -128,5 +139,5 @@ for _, spelling in ipairs({
     rejects(api, neg, "argumento 1", nil)
 end
 
-print(("A/B: %d verificações de avaliação e %d de construção passaram (%s)")
-    :format(checks, invalid, _VERSION))
+print(("A/B: %d verificações de árvore, %d de avaliação e %d de construção passaram (%s)")
+    :format(trees, checks, invalid, _VERSION))
