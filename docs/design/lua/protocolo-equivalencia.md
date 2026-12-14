@@ -89,6 +89,27 @@ update parcial não prova que a guarda foi reavaliada. Isso é um controle do
 ensaio, não uma exigência de migração para o operador nem prova de paridade
 das arestas.
 
+## Estado instalado: o que `status` prova
+
+Para testar reautoria, partir de estado gravado pelo Go atual, com
+`DesiredStateHash` não vazio, e reutilizá-lo sem regravar o hash. Comparar o
+`status` da autoria equivalente. Como controle, editar
+`distro_family_not` de uma dependência **obrigatória**, mantendo a guarda
+verdadeira no host da fixture (por exemplo, trocar a exclusão de OpenWrt pela
+de Fedora em Debian). As arestas e os níveis não mudam; o `status` deve
+detectar a mudança da definição. Registrar essa dimensão separada do plano
+e do lock.
+
+No Go atual, a guarda de dependência obrigatória entra na impressão digital
+da definição. Para `methods[].when`, só entram os campos de clã: `status`
+inalterado não certifica a preservação de `is_android`, `os` ou
+`target_family`. Para esses campos, usar os controles de seleção, identidade
+e cobertura acima, com fatos que distingam as duas guardas. A leitura do
+[código do hash](https://github.com/Khorea1/depengine/blob/097607100bdb6807a0cd8478b25383897feeafc7/internal/state/hash.go#L30-L149)
+é baseline (C); o ensaio de reautoria ainda não foi executado. Qualquer
+mudança na codificação do hash e na leitura de estado antigo fica fora
+deste spike de sintaxe.
+
 ## Modelo normalizado inclui o bit Inferred/Explicit
 
 Achado da Shannon: `Inferred` vira `plan.CandidateIdentity.Explicit` e participa
