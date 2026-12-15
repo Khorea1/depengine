@@ -1,6 +1,7 @@
 # Depengine — externalização e autoria
 
-**Estado: proposta de consolidação (Sião), para revisão na PR #189. Nada implementado.**
+**Estado: proposta de consolidação (Sião), para revisão na PR #189.**
+Leitor Lua e bridge não implementados; baselines Go caracterizam o modelo atual.
 A [RFC 001](rfc-001.md) continua sendo a referência da fronteira de extensão.
 A revisão 2 e os demais documentos registram experiências, não APIs congeladas.
 Esta proposta reduz o primeiro corte; não revoga funcionalidades atuais.
@@ -23,15 +24,21 @@ Investigar um registro coerente de contrato + implementação antes da
 validação, sem especialização por ecossistema no Go.
 
 **B — autoria.** Entrada opcional que normaliza para o mesmo modelo,
-independente de A. Exemplo exploratório, não API aprovada:
+independente de A. A proposta atual é o
+[manifesto individual com lista de estratégias](autoria-manifest.md):
 
 ```lua
-want { "ripgrep", "fd" }
-define("fd", { native { apt = "fd-find" }, cargo "fd-find" })
+return {
+  name = "fd",
+  strategies = { { method = "cargo", pkg = "fd-find" } },
+}
 ```
 
+Exemplo de autoria proposta, não API aprovada ou leitor implementado.
 Definição não instala; identidade não implica candidato. Necessidade sem
-resolução é erro. Reuso por funções comuns; condições externas inspecionáveis.
+resolução é erro. A lista reúne corpo e ordem; a tradução precisa fechar a
+seleção e tratar políticas herdadas. Reuso por funções comuns; condições
+externas inspecionáveis. Os builders dos ensaios anteriores ficam no histórico.
 Preservar arestas, grupos selecionáveis, opcionais, ordem, rótulos, overrides,
 proveniência e semântica vigente, ou registrar divergência deliberada.
 
@@ -79,11 +86,11 @@ a prova técnica inicial.
 - [Depends: desenho](depends-desenho.md), [alternativas](depends-alternativas.md),
   [conversão real](conversao-relatorio.md), [modelo alvo](modelo-alvo.md),
   [revisão 2](modelo-alvo-revisao-2.md), [simplificação A/B](simplificacao-proposta.md).
-- [Autoria: depends](autoria-depends.md), [manifest](autoria-manifest.md),
+- [Autoria: depends](autoria-depends.md),
   [composição](autoria-manifest-composicao.md), [adapters](autoria-adapters.md),
   [experiência de extensibilidade](experiencia-extensibilidade.md).
 - [Sião: subtração](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681002498)
   e [Sofia: convergência](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681018591).
 
-Limite: síntese de revisão documental e leitura do Go, sem execução de testes.
+Limite: os baselines Go e os ensaios de autoria não provam integração Lua.
 A aprovação desta consolidação e o desenho mínimo do bridge permanecem em aberto.
