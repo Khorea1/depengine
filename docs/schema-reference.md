@@ -673,7 +673,682 @@ method-level `when`, when present, constrains every distribution further.
 
 `asset` also accepts an explicit regex, `asset = { regex = '...' }`, both as
 the principal method field and inside distribution overrides, matched
-with RE2, case-insensitively and anchored by depengine as `^(?:...)`. `{version}`,
+with RE2, case-insensitively and anchored by depengine as `^(?:...)# `schema.toml` reference
+
+This is the full reference for `schema.toml`. For setup and common commands,
+start with the [README](../README.md#quick-start).
+
+depengine currently accepts `schema_version = 1` only. The format is still
+pre-freeze, so version 1 is not yet a permanent backward-compatibility promise.
+See [file format compatibility](compatibility.md).
+
+A schema declares **tools** and one or more **install methods** for each tool.
+depengine tries candidates in configured priority order until one succeeds.
+TOML declaration order does not choose that priority.
+
+### Explicit candidates and closed order
+
+The opt-in `candidates` and `candidate_order` fields use the same syntax in
+project `[tools.NAME]`, manifest `[packages.NAME]`, and catalog recipes:
+
+```toml
+[tools.example]
+candidates = [
+  { kind = "go", label = "primary", config = { pkg = "example.org/tool" } },
+  { kind = "native", config = { pkg = "tool" } },
+]
+candidate_order = [
+  { kind = "go", label = "primary" },
+  { kind = "native" },
+]
+```
+
+Each entry is a complete method table with a `kind`, optional `label`, and
+`config`; no native fallback is inferred. The identity is the pair of kind and
+label. A candidate declared through `candidates` replaces the entire lower
+candidate with that identity; an upper legacy declaration retains legacy
+field-merge behavior. Other identities remain available, so `candidates = []`
+does not remove lower candidates. An explicit `candidate_order` is an
+exhaustive literal sequence, not a kind selector: an empty list selects no
+candidates. It replaces a lower layer's order. Do not combine `candidates`
+with legacy method declarations in one tool table, or `candidate_order` with
+`method_prefer` or `method_only`. Legacy declarations without these fields
+retain their existing v1 behavior.
+
+`depengine migrate-preview --file FILE --kind project --isolated` prints a
+read-only migration for an isolated project, personal manifest (`--kind
+manifest`), or catalog recipe (`--kind recipe`). It translates supported
+legacy methods and preserves tool metadata, defaults and candidate
+configuration. When shorthand creates an inferred native fallback, the
+shorthand remains in place and the preview adds a closed order instead of
+falsifying the fallback's identity. The preview compares candidates and their
+order for native managers and refuses cases it cannot establish as equivalent.
+For a manifest used with a project, use `--kind manifest --project PROJECT`
+with `--no-catalog` or explicit `--catalog ROOT` flags instead of `--isolated`.
+Explicit catalog roots also include builtin recipes. The project may declare
+methods and policy: the preview accepts them only when resolution preserves
+the effective candidates, ordering, defaults, warnings and existing field and
+candidate provenance in the supplied project, for the resolved tools and
+default optional selection. It does not compare other projects, manifest or
+catalog tools filtered out of that resolution, or alternate optional selections.
+The new candidate order has its own provenance entry. Catalog recipes that
+would be replaced or whose fallback would be excluded are refused.
+`--isolated` confirms that no other layer contributes; it does not establish
+safety in a layered project. Review the output and effective-diff notice.
+Leading document comments are preserved. For named tool tables without an
+existing method or candidate policy, internal comments are preserved byte for
+byte by retaining the legacy methods and inserting only `candidate_order`.
+Other internal-comment layouts are refused rather than moved. Preview output
+may contain credentials; the closed order excludes future lower-layer candidates.
+No files, state or locks are changed; a changed definition or catalog digest
+may require a deliberate lock update.
+
+Unless a section says "complete", examples below are fragments. Bare tool
+assignments belong under `[tools]`; `[tools.NAME...]` examples assume the file
+already contains `schema_version = 1`. See
+[`schema.example.toml`](../schema.example.toml) for a larger complete example.
+
+**On this page:**
+
+- [Naming a tool](#naming-a-tool): simple names, per-manager names, ecosystem buckets
+- [Custom sources](#custom-sources): git forks, manual builds, HTTP artifacts
+- [Method reference](#method-reference): one-line syntax for every method
+- [Hooks & dependencies](#hooks--dependencies): hooks before installation, tool-to-tool `requires`
+- [Platform targeting](#platform-targeting): `when` conditions, multi-method fallback
+- [Method control](#per-tool-method-control): `method_prefer`, `method_only`, tool-wide `version`
+- [Placeholders](#placeholders): `{arch}`, `{os}`, `{latest}`, and more
+- [Manifest merge rules](#manifest-merge-rules): how schema + personal manifest combine
+
+---
+
+## Complete copy-paste documents
+
+These examples are complete files and are validated by the test suite.
+
+### Minimal project schema (complete)
+
+```toml
+schema_version = 1
+
+[tools]
+simple = ["zsh", "bat"]
+```
+
+### GitHub release schema (complete)
+
+```toml
+schema_version = 1
+
+[tools]
+yq = { method_only = ["github"], github = { repo = "mikefarah/yq", asset = "yq_{os_any}_{arch_any}" } }
+```
+
+### Ordered candidates and hooks (complete)
+
+```toml
+schema_version = 1
+
+[defaults]
+method_order = ["native", "cargo", "github", "http"]
+
+[tools]
+myapp = { method_prefer = ["cargo"], pre_install = { run = ["test", "-x", "/usr/bin/cargo"] }, post_install = { run = ["myapp", "--version"] }, cargo = true }
+```
+
+### Personal manifest admitting new tools (complete)
+
+```toml
+schema_version = 1
+
+[manifest]
+allow_new_tools = true
+
+[packages]
+personal-tool = { git = { url = "https://github.com/example/personal-tool", depth = 1 } }
+```
+
+---
+
+## Naming a tool
+
+`depengine add ripgrep` adds `[tools.ripgrep]` to an existing schema without
+installing anything or selecting a method. A catalog recipe or personal manifest
+can supply its methods. Without one, the identity alone is inert: declare a
+method explicitly, such as `native = "ripgrep"`, or supply a recipe. Run
+`depengine why ripgrep --fields` with the same schema and catalog options to
+inspect the effective candidates and their origins before installation.
+`depengine add ripgrep --dry-run` prints the resulting schema without writing it.
+
+Project fields take precedence over personal manifest fields, which take
+precedence over catalog recipe fields. An empty identity does not override
+methods supplied by a lower layer. This differs from `simple` below, which
+declares a native method.
+
+An Aqua registry entry is not a depengine recipe. `add` does not extract Aqua
+metadata or generate one; using a delegate that supports Aqua is distinct from
+translating the registry's platform, version and integrity rules.
+
+### Simple tool (name = package everywhere)
+
+```toml
+simple = ["zsh", "bat", "kitty", "mpv"]
+```
+
+### Description (optional metadata)
+
+```toml
+[tools.ctpv]
+description = "File previews for the lf file manager"
+requires = ["file", "chafa"]
+```
+
+`description` is a literal string without control characters, accepted in
+project tools, manifest packages and catalog recipes. It follows normal layer
+precedence: project > personal manifest > catalog. Omission inherits the lower
+layer; `description = ""` clears it. It does not select a method or change the
+installed-state fingerprint. `why <tool>` (including JSON) and `catalog list`
+show descriptions. Catalog recipe digests still cover the entire canonical
+recipe, including this metadata, so a frozen catalog lock may need an update
+after a recipe description changes. Descriptions are not interpolated.
+
+### Package name varies per native manager
+
+```toml
+fd   = { apt = "fd-find" }                 # "fd" on all others
+nvim = { pacman = "neovim", apt = "neovim" }
+```
+
+Native manager aliases are explicit candidates, not operating-system clans. Only uniquely identifying or explicitly disambiguated manager names are global method aliases. The shared `pkg` executable is not a global alias; `pkg_overrides = { pkg = "..." }` remains valid inside `native` for clans such as Termux and FreeBSD. On macOS, `brew` remains the default `native` provider; selecting MacPorts uses an explicit `port` method, for example `delta = { port = "git-delta", method_prefer = ["port"] }`. Use `method_only = ["port"]` for MacPorts without a Homebrew fallback, or `method_only = ["native"]` for the platform default. MacPorts does not change the host `macos` clan.
+
+### Language ecosystem managers
+
+```toml
+organize = { pip = "organize-tool", pipx = "organize-tool" }
+fzf      = { go  = "github.com/junegunn/fzf" }
+lf       = { go  = "github.com/gokcehan/lf" }
+```
+
+### `true` shorthand and ecosystem buckets
+
+When the package name equals the tool name, use `true` instead of repeating it.
+Buckets expand to every method in an ecosystem at once.
+
+| Bucket | Expansion |
+|--------|-----------|
+| `python = true` | `{ pip = true, pipx = true, uv = true }` |
+| `node = true` | `{ npm = true, pnpm = true, bun = true }` |
+
+```toml
+ruff     = { python = true }   # ≡ { pip = "ruff", pipx = "ruff", uv = "ruff" }
+prettier = { node = true }     # ≡ { npm = "prettier", pnpm = "prettier", bun = "prettier" }
+```
+
+> Explicit methods are **not** overridden by the bucket:
+> `organize = { pip = "organize-tool", python = true }` keeps `pip` as
+> `"organize-tool"` and only expands `pipx`/`uv`.
+>
+> Buckets also accept a package name string or a config map:
+>
+> ```toml
+> organize = { python = "organize-tool" }
+> # ≡ { pip = "organize-tool", pipx = "organize-tool", uv = "organize-tool" }
+> ```
+>
+> `python = false` does not expand: the engine treats `python` as an
+> unknown method and errors on `validate`. `all = true` does not exist:
+> too imprecise, risks installing the wrong package from the wrong
+> ecosystem.
+
+---
+
+## Custom sources
+
+Generic `http` and `github` methods reject `.deb` artifacts because they do not
+own dpkg package identity, observation, or removal. Use the dedicated `deb`
+method below for Debian package lifecycles.
+
+### Cargo with a custom git source
+
+For forks or sources outside the official registry:
+
+```toml
+matugen = { cargo = { git = "https://github.com/InioX/matugen", rev = "0123456789abcdef" } }
+```
+
+Cargo Git installs accept exactly one of `branch`, `tag`, or `rev`; each of
+those fields requires `git`. Registry installs can select a registry and exact
+crate version:
+
+```toml
+ripgrep = { cargo = { pkg = "ripgrep", registry = "corp", version = "14.1.1" } }
+```
+
+`cargo.git` is mutually exclusive with `cargo.version` and `cargo.registry`.
+
+Private HTTPS Cargo Git sources may declare
+`secret_ref = { provider = "env", name = "PRIVATE_CARGO_TOKEN" }`. The URL
+must be credential-free HTTPS. depengine uses the resolved value only for an
+origin-scoped authenticated Git clone/fetch into a temporary checkout, then
+runs `cargo install --path` against that checkout without the credential in
+Cargo's environment or argv. An explicit missing or invalid reference fails
+the candidate instead of falling back to ambient credentials.
+
+Cargo also accepts typed build/profile options: `features = ["..."]`,
+`no_default_features = true`, `bins = ["..."]`, `target = "<triple>"`, and
+`root = "<path>"`. `root` is used consistently by install, check, and remove;
+selected bins are verified from `cargo install --list`.
+
+For Go tools, `version` selects the suffix passed to `go install` instead of
+the default `@latest`:
+
+```toml
+stringer = { go = { pkg = "golang.org/x/tools/cmd/stringer", version = "v0.36.0" } }
+```
+
+### Git: clone + manual build
+
+```toml
+ctpv = { git = { url = "https://github.com/NikitaIvanovV/ctpv", build = [{ run = ["make"] }, { run = ["sudo", "make", "install"] }] } }
+```
+
+| Field | Required | Description |
+|-------|----------|--------------|
+| `url` | yes | Git repository URL |
+| `secret_ref` | no | Env-backed Bearer credential reference for a credential-free HTTPS URL; scoped to that HTTPS origin for clone, fetch, and recursive submodules. Missing or invalid secrets fail the candidate. |
+| `build` | no | Command `{ run = ["program", "arg", ...] }`, or a list of commands, run in the cloned directory. Legacy strings remain POSIX `sh -c` shorthand. |
+| `branch` | no | Branch to clone; mutually exclusive with `tag` and `rev` |
+| `tag` | no | Tag to clone; mutually exclusive with `branch` and `rev` |
+| `rev` | no | Exact Git revision/commit to fetch and check out detached |
+| `depth` | no | Non-negative clone/fetch depth as an integer or numeric string: `1` is the default; `0` requests full history |
+| `submodules` | no | Run `git submodule update --init --recursive` after the selected revision is checked out |
+| `extract_to` | no | Directory to copy build artifacts into |
+| `artifact` | no | File or directory inside the clone to copy to `extract_to`; defaults to the clone root |
+| `binary` | no | Binary name for check/remove; required for removal from shared directories |
+| `managed_paths` | no | Absolute paths owned by the recipe; all must exist for `Check`, and removal deletes only these exact targets |
+
+Revision-aware verification is available when `extract_to` retains the clone root (the default or root artifact) and `managed_paths` is not active: depengine observes the checkout's actual HEAD commit. If that declared checkout exists but its Git metadata or HEAD cannot be verified, observation is broken rather than silently treated as absence. For a single installed binary with `extract_to` and `binary`, **clean Go builds** with embedded `vcs.revision` and `vcs.modified=false` also expose the installed commit, even after the temporary clone is removed. Set `-buildvcs=true` in `go build` to require VCS stamping. Unstamped, modified or non-Go binaries retain presence-only semantics. The revision is not a signature or proof of the remote publisher's identity; other non-root and managed-path artifacts remain presence-only.
+
+On upgrade, a Git method detaches its tracked target to a sibling
+`<target>.depengine-old` path before building the replacement. A failed build,
+install, or verification restores the old target; a successful replacement
+removes the backup after the new state is durable. `managed_paths` entries are
+detached individually. Windows keeps the ordinary remove-then-install path
+because a running executable cannot be renamed there. Single-file Git artifacts
+are staged and renamed atomically instead of deleting the destination first.
+
+For example, set `secret_ref = { provider = "env", name = "PRIVATE_GIT_TOKEN" }`
+on a Git method that clones a private HTTPS repository. depengine passes the
+token only through the Git child process environment. It is absent from argv,
+logs, plans, lockfiles, reports, and state. Redirects are disabled for that
+credential-scoped origin to prevent forwarding the token to another origin.
+Typed Git authentication cannot be combined with a `{latest}` URL because that
+placeholder is resolved before execution without access to the runtime secret.
+Without `secret_ref`, Git keeps its existing credential-helper and ambient
+credential behavior.
+
+### Debian packages: install and track a `.deb`
+
+Use the dedicated `deb` method so depengine can inspect package metadata,
+verify configured identity, and persist the exact package/version/architecture
+for observation and removal:
+
+```toml
+fastfetch = { deb = {
+  url = "https://github.com/fastfetch-cli/fastfetch/releases/download/{latest}/fastfetch-linux-amd64.deb",
+  pkg = "fastfetch",
+  architecture = "amd64",
+  checksum = "sha256:auto",
+  when = { distro_family = ["debian", "mint"], arch = ["x86_64"] }
+} }
+```
+
+`pkg`, `version`, and `architecture` are optional expected values; when supplied,
+each must match package metadata before dpkg is invoked. Metadata is recorded
+after installation and used to refuse removal if the installed identity has
+changed. The adapter requires `dpkg`, `dpkg-deb`, and `dpkg-query`.
+
+`.deb` is a distribution-specific package format, not a portable Linux
+binary. The `deb` method accepts a generic `.deb` automatically on Debian-family
+targets (including the separate `mint` clan). On native Termux, a `.deb` built
+specifically for Termux must be scoped explicitly with
+`when = { distro_family = ["termux"] }` or `distro_id = ["termux"]` so a
+Debian/Ubuntu package is not mistaken for a Termux package merely because both
+environments provide `apt`/`dpkg`. A `proot-distro` Debian/Ubuntu guest is
+detected as that guest distro and follows the normal Debian-family rule. Other
+non-Debian targets reject `.deb` by default; an exact
+`distro_family`/`distro_id` condition acts as an explicit author override for a
+package known to be built for that target. CPU architecture remains a separate
+compatibility requirement; hard-coded `amd64`/`arm64` artifacts should also be
+gated with `when.arch` (or expressed through the appropriate architecture
+mapping/placeholders).
+
+### HTTP: download and extract an artifact (archive or binary)
+
+```toml
+fastfetch = { http = {
+  url = "https://github.com/fastfetch-cli/fastfetch/releases/download/{latest}/fastfetch-linux-amd64.tar.gz",
+  checksum = "sha256:auto",
+  when = { distro_family = ["debian", "mint"], arch = ["x86_64"] }
+} }
+```
+
+For HTTP requests that require Bearer authentication, add typed references to
+environment variables for the exact request purpose:
+
+```toml
+[tools.private-tool.http]
+url = "https://downloads.example.com/private-tool.tar.gz"
+secret_ref = { provider = "env", name = "PRIVATE_TOOL_TOKEN" }
+checksum = "sha256:auto"
+checksum_url = "https://downloads.example.com/private-tool.tar.gz.sha256"
+checksum_secret_ref = { provider = "env", name = "PRIVATE_TOOL_CHECKSUM_TOKEN" }
+signature_url = "https://downloads.example.com/private-tool.tar.gz.sha256.sig"
+signature_secret_ref = { provider = "env", name = "PRIVATE_TOOL_SIGNATURE_TOKEN" }
+signing_key = "release-key-2026"
+```
+
+`secret_ref`, `checksum_secret_ref`, and `signature_secret_ref` each contain
+exactly `provider` and `name`. The supported provider is `env`; `name` is the
+environment variable name, not the token itself. depengine resolves references
+only when this HTTP candidate reaches real execution. Missing, empty, invalid,
+or unsupported references fail this candidate so another configured method can
+be tried. Values remain in process memory and authenticated requests use the
+in-process Go HTTP backend.
+
+Credentials are request-specific. `secret_ref` authenticates only the primary
+artifact request, `checksum_secret_ref` only an explicitly configured
+`checksum_url`, and `signature_secret_ref` only `signature_url`. depengine never
+implicitly forwards the primary artifact credential to checksum/signature
+sidecars or to an automatically inferred checksum URL.
+
+Any URL that receives one of these Bearer credentials must use HTTPS. depengine
+rejects explicit remote `http://` URLs during validation and rechecks the
+resolved URL immediately before attaching the Authorization header, so a
+`repo` + `asset` resolution cannot bypass the rule. The only plaintext
+exception is the local loopback interface (`localhost`, `127.0.0.0/8`, or
+`::1`). Unauthenticated HTTP downloads are unaffected.
+
+The same three typed Bearer references are available on `appimage`, `android`,
+and `msi`, because those methods delegate artifact transfer to the HTTP
+transport. With a direct `url`, `secret_ref` authenticates that artifact
+request. With `repo` + `asset`, depengine still performs release discovery
+through the existing public GitHub resolution path; the wrapper `secret_ref`
+is applied only after the asset URL has been resolved. Use the `github` method
+when authenticated GitHub release API resolution is required.
+
+> `checksum` accepts a literal hash (`sha256:...`) or `:auto` (automatic
+> resolution). `:auto` verifies artifact integrity against the fetched checksum,
+> but an unsigned checksum sidecar is Trust On First Use and does not authenticate
+> the hash source.
+> Without `checksum_url`, depengine may infer a sidecar from the artifact URL;
+> that same-host hash has the same limitation. A valid detached GPG signature
+> checked with the configured `signing_key` authenticates the checksum file to
+> that trusted key. A literal checksum avoids mutable sidecar lookup. Use
+> `sudo_required = false` if root isn't needed.
+>
+> **If `checksum` is omitted entirely, the file is installed with no
+> integrity check at all.** Treat that the same as any other
+> arbitrary-code-execution risk in the schema.
+>
+For a JSON checksum source (`checksum_file_format = "json"`), depengine traverses
+nested JSON objects/arrays, matching a **unique** object with `filename` equal
+to the downloaded artifact's exact filename and a field matching the declared
+hash algorithm (for example `sha256`). Missing, duplicated, malformed or
+incorrect-length hashes fail closed. JSON checksum metadata is not itself a
+signature; when obtained over HTTPS, integrity is anchored in the publisher
+endpoint and its TLS trust unless a detached signature is configured.
+
+For example, the curated `golang` recipe uses publisher metadata, so users
+can select a version without editing download URLs or checksums:
+
+```toml
+schema_version = 1
+[tools.golang]
+method_only = ["http"]  # choose the version-aware archive rather than native packages
+[tools.golang.http-linux-x64]
+kind = "http"
+version = "1.27"  # latest stable patch in 1.27; also accepts "latest" or "1.27.4"
+```
+
+Version resolution reads the configured official-style Go JSON index, selects
+only stable releases, matches the versioned artifact filename, and captures the
+exact SHA-256 into the resolved plan. The v2 lock stores that concrete URL,
+version and hash; frozen installation uses the stored plan rather than
+re-querying the moving index. Other publishers can already use JSON checksum
+metadata with `filename` and algorithm-named digest fields, but a generic
+version-index vocabulary is not yet implemented. A checksum discovered at
+resolution remains dependent on the source's trustworthiness (HTTPS/TOFU),
+not a publisher signature or independently authenticated digest. Go's version source is an
+explicit provider; it must not be silently applied to other tools.
+
+For Debian package compatibility and target rules, see the dedicated [`deb` method](#debian-packages-install-and-track-a-deb). Generic HTTP downloads do not install or remove `.deb` packages.
+
+| Field | Required | Description |
+|-------|----------|--------------|
+| `url` or `repo` + `asset` | yes | Exactly one artifact source. Literal URLs support runtime URL placeholders such as `{latest}`, `{arch}`, and `{os}`. `repo` + `asset` uses GitHub release asset matching. |
+| `release` | no | Named GitHub release tag for `repo` + `asset` |
+| `branch` | no | GitHub release tag expressing rolling-branch intent; when set, it takes precedence over `release` |
+| `checksum` | no | `"sha256:<hex>"`, `"md5:<hex>"`, `"sha1:<hex>"`, `"sha512:<hex>"`, or `"<algo>:auto"` |
+| `checksum_url` | no | Explicit URL for the checksum file (overrides auto patterns); requires `checksum = "<algo>:auto"` |
+| `checksum_secret_ref` | no | Typed Bearer credential reference used only for the explicitly configured `checksum_url` |
+| `checksum_file_format` | no | `"sha256sum"` (default), `"bsd"`, `"raw"`, or `"json"`; requires `checksum = "<algo>:auto"` |
+| `version_source` | no | HTTP only: `"go-json"` selects official-style Go release JSON to resolve a version and its artifact SHA-256 before installing. Requires `version`, `url` with `{version}`, `checksum = "sha256:auto"`, `checksum_url`, and `checksum_file_format = "json"`. |
+| `version` | no | With HTTP `version_source = "go-json"`: `"latest"` (newest stable), `"1.27"` (newest stable patch in that Go line), or `"1.27.4"` (exact release). Otherwise unsupported on HTTP. |
+| `signature_url` | no | GPG detached signature URL for verifying the checksum file; requires `checksum = "<algo>:auto"` and `signing_key` |
+| `signature_secret_ref` | no | Typed Bearer credential reference used only for `signature_url` |
+| `signing_key` | no | Required with `signature_url`; the GPG key URL or fingerprint pins the expected signer and is checked in an isolated keyring |
+| `secret_ref` | no | Typed Bearer credential reference used only for the primary artifact request |
+| `extract_to` | no | Extraction destination (default: `/usr/local/bin`) |
+| `strip_components` | no | Remove this many leading archive path components. Applies equally to tar and zip; negative or empty results are rejected. |
+| `entrypoints` | no (required for a pinned archive) | Map stable command names to relative files inside `extract_to`, e.g. `{ nvim = "bin/nvim" }`. Keys are launcher names and must be bare filenames: no path separators, drive prefixes, `.`/`..`, or empty names. A checksum authenticates the downloaded archive, not an extracted file, so a pinned archive without entrypoints cannot be observed or verified and is refused before download. |
+| `link_dir` | no | Launcher directory. Defaults to `~/.local/bin` for user payloads and `/usr/local/bin` for system payloads. |
+| `binary` | no | Installed filename for a direct asset, or payload name used by check/remove. HTTP/GitHub values must be a single filename; absolute, drive-qualified, traversal, and separator-containing values are rejected. |
+| `portable_executable` | no | Explicit opt-in for a raw Windows `.exe` release binary. A standalone candidate requires `when = { os = ["windows"] }`; a shared GitHub candidate may instead select a Windows-only distribution whose asset and `binary` are both `.exe`. The file is copied, observed, and removed as a payload and is never run as an installer. |
+| `scope` | no | Portable installation scope: `"user"` (default for user placement under XDG) or `"system"`. When set, supplies platform-native install and link defaults (`~/.local/share/depengine/tools/<tool>` + `~/.local/bin` for user scope, `/opt/depengine/tools/<tool>` + `/usr/local/bin` for system scope) without needing Unix paths in manifests. Explicit `extract_to`/`link_dir` override independently. |
+| `sudo_required` | no | Boolean, default is **path-derived**: `false` when `extract_to` is inside the user's home (e.g. `~/.local/share/fonts`), `true` for system paths (e.g. the `/usr/local/bin` default). Set explicitly to override. |
+A pinned archive (a literal checksum other than `<algo>:auto`) must declare
+`entrypoints`; otherwise install refuses it as an unverifiable declaration
+before any download, and observation of its destination or PATH entry is
+`unknown` rather than present. An unpinned archive keeps presence-only
+observation. Archives are extracted into private staging, validated, then
+committed as one owned payload root. Elevated commits normalize owner uid 0 across the payload
+tree without dereferencing symlinks, set only the root mode to 0755, and preserve
+archive-derived modes on inner files and directories. Successful HTTP/GitHub
+archive installs persist ownership in depengine state and in a reserved
+`.depengine-owner.json` marker inside the payload root. Replacement and recursive
+removal require the marker to match the tracked tool/method identity; an existing
+destination or stale backup without matching filesystem ownership fails closed
+before mutation. `Check` verifies payload files and launchers directly; `Remove`
+deletes declared launchers and recursively removes only a root with both recorded
+and filesystem ownership evidence. Legacy archive records without ownership
+metadata fail closed and leave the destination untouched. Raw-binary removal
+targets only the validated `binary` filename (or tool name) and preserves
+`extract_to`.
+`.msi`, `.pkg`, and `.dmg` remain rejected by `http`. A `.exe` is accepted only
+with `portable_executable = true` and a `.exe` `binary` name. A standalone
+candidate must declare `when = { os = ["windows"] }`; a shared GitHub candidate
+may instead select a Windows-only distribution with a `.exe` asset and `.exe`
+`binary`. This opt-in copies the executable as a raw payload; it does not launch
+it or accept installer arguments. An `.exe` without this opt-in continues to
+fail closed.
+
+Do not embed credentials in HTTP(S) URLs (for example,
+`https://token@example.com/file`). depengine rejects credential-bearing URLs so
+secrets cannot leak through command arguments, diagnostics, state, or lock data.
+For GitHub authentication, prefer `github.secret_ref` when the credential is
+part of project intent. If no typed reference is declared, `GITHUB_TOKEN`,
+`GH_TOKEN`, or an authenticated GitHub CLI remain valid fallbacks.
+Authenticated asset downloads use the in-process HTTP backend so the token is
+sent as an `Authorization` header rather than as a subprocess argument.
+
+
+### Local/offline: install a vendored artifact
+
+Use `local` when the payload lives inside the project rather than behind a
+network URL:
+
+```toml
+[tools.mytool.local]
+local_path  = "vendor/mytool"
+checksum    = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+install_dir = "~/.local/bin"
+```
+
+`local_path` is required and is resolved against the directory containing the
+project `schema.toml`, including when the method configuration originated in a
+personal manifest layer. The portable plan/lock identity keeps only the
+normalized project-relative path and checksum; the machine-specific absolute
+project root is runtime metadata and is not persisted. Absolute paths, `..`,
+backslashes, Windows drive prefixes, Windows-invalid/reserved path components
+(including ADS-style `:` separators), and any symlink component are rejected.
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `local_path` | yes | Project-relative vendored file. Raw files and `.zip`, `.tar`, `.tar.gz`, `.tgz` are supported offline. Platform installers and archive formats requiring external extraction backends are rejected. |
+| `checksum` | no | Fixed `sha256:<64 hex>` digest. It is checked while resolving and rechecked immediately before materialization. `:auto` is not supported for local artifacts. |
+| `install_dir` | no | Parent directory. The adapter owns only the child named after the tool. Defaults to `~/.local/bin` for raw files and `~/.local/opt` for archives. |
+| `signature_path` | no | Project-relative detached GPG signature of the vendored file. Requires `signing_key`; the signature is verified before any install mutation and failures are fail-closed. |
+| `signing_key` | no | GPG key URL or fingerprint identifying the expected signer. Requires `signature_path`. The vendored payload and signature are local, but `http://`/`https://` key URLs and fingerprint mode may use the network; use a `file://` key for a fully offline install. |
+
+A raw file becomes `install_dir/<tool>`. An archive is extracted into
+`install_dir/<tool>`, not directly into the shared parent. `remove` deletes only
+that owned child. Archive installs reserve `.depengine-local-artifact.sha256`
+at the archive root as a transactional provenance marker; an archive containing
+that path is rejected. `Check` uses the marker to confirm the installed directory
+came from the currently resolved vendored bytes. Without `signature_path` the
+adapter uses only Go's standard-library filesystem and archive support; it
+does not perform network I/O or invoke a subprocess. With `signature_path`
+configured, install invokes `gpg` to verify the vendored bytes. Payload and
+signature resolution remain local, but signing-key resolution may use the
+network for HTTP(S) URLs or fingerprints; `file://` keeps the full install
+offline. A missing `gpg`, an unresolvable key, or a bad signature fails before
+anything is materialized. Archive recipes currently do not create PATH launchers
+automatically, so choose an `install_dir`/payload layout appropriate for how the
+tool will be invoked.
+
+Local archive materialization is limited to 4 GiB of aggregate regular-file
+payload data. The limit counts bytes as they are decompressed across all files;
+an archive that exceeds it fails before the staged payload replaces the
+installed destination.
+
+### GitHub release assets
+
+Some projects publish a different asset filename convention per architecture
+(`amd64` vs `x86_64` vs `x64`, `arm64` vs `aarch64`, ...). Writing one `http`
+method per spelling can require several near-identical blocks for a single
+tool, one for each naming convention used by the upstream project.
+
+`github` takes a repo and an asset filename **pattern** instead of a fixed
+URL, resolves the latest release via the GitHub API, and matches the pattern
+against the release's asset names. This avoids enumerating architecture
+naming conventions in separate methods:
+
+```toml
+[tools.yq.github]
+repo  = "mikefarah/yq"
+asset = "yq_{os_any}_{arch_any}"
+
+[tools.node_exporter.github]
+repo  = "prometheus/node_exporter"      # "owner/repo", or a full github.com URL
+asset = "node_exporter-{version}.linux-{arch_any}.tar.gz"
+checksum   = "sha256:auto"
+extract_to = "~/.local/bin"
+strip_components = 1
+entrypoints = { node_exporter = "node_exporter" }
+link_dir = "~/.local/bin"
+```
+
+This single block replaces separate `http`/`http-arm64`/`http-armv7` blocks
+for the same tool.
+
+The pattern must match exactly one asset. Zero matches report every available
+asset; multiple matches fail and list the ambiguous matches. depengine never
+chooses the first result heuristically.
+
+Private GitHub releases can use a typed credential reference:
+
+```toml
+[tools.private-cli.github]
+repo = "acme/private-cli"
+asset = "private-cli-{os_any}-{arch_any}.tar.gz"
+secret_ref = { provider = "env", name = "PRIVATE_GITHUB_TOKEN" }
+```
+
+`secret_ref` contains the environment variable name, never the token value.
+depengine resolves it when the candidate reaches GitHub release resolution or
+execution. A declared reference fails closed when it is missing, empty, invalid,
+or uses an unsupported provider; depengine does not silently replace that
+explicit reference with ambient GitHub credentials. Without `secret_ref`, the
+existing `GITHUB_TOKEN`, `GH_TOKEN`, and authenticated `gh` fallback remain
+available.
+
+| Field | Required | Description |
+|-------|----------|--------------|
+| `repo` | yes | `"owner/repo"` (or a full `https://github.com/owner/repo` URL) |
+| `asset` | yes | Filename pattern matched against the release's real asset names (see placeholders below) |
+| `release` | no | Named release tag to resolve instead of the latest release (e.g. `"nightly"` for a project's rolling pre-release). Defaults to `"latest"`. Mutually exclusive with `branch`. |
+| `branch` | no | Literal branch name, for projects that tag a release identically to a branch (e.g. an `"unstable"` rolling build). **Does not query git branches/commits**: it resolves through the same GitHub release-by-tag API as `release`, while recording branch intent. Mutually exclusive with `release`. |
+| `secret_ref` | no | Typed env-backed Bearer credential reference for GitHub release API resolution and GitHub asset download |
+
+Every other field (`checksum`, `checksum_url`, `checksum_file_format`,
+`signature_url`, `signing_key`, `extract_to`, `binary`, `sudo_required`,
+`strip_components`, `entrypoints`, `link_dir`) has
+the exact same meaning as on `http`: once the asset is resolved, `github`
+downloads/verifies/extracts it exactly like `http` would.
+For `repo` + `asset`, checksum and detached-signature metadata remains attached to
+the resolved asset and is verified before extraction or installation mutates the
+destination.
+For a direct asset, `binary` is the installed filename. For an archive,
+`binary` retains its existing payload-check meaning; use `entrypoints` for
+stable commands whose files live below the archive root.
+
+Latest releases, implicit or written as `release = "latest"`, can be pinned by
+`depengine update`; installation using a pin resolves the asset only within
+that release. Without a lock, the reached candidate resolves the current release. Explicit `release` and `branch` values are left unchanged. The method
+name is canonically `github`, appears immediately before `http` in the default
+order, and has no global `gh` alias. This order only ranks declared candidates;
+it does not inject `github` automatically. A label such as `[tools.foo.gh]` is
+valid only with `kind = "github"`.
+
+`asset` supports three placeholders resolved by GitHub release asset matching
+(they are not part of the regular placeholder table below, and are never
+expanded to a single fixed value ahead of time: see the note at the end of
+the [Placeholders](#placeholders) section):
+
+- **`{arch_any}`**: matches any known spelling of the machine's
+  architecture (e.g. on `x86_64`, also matches `amd64` or `x64` in the asset
+  name).
+- **`{os_any}`**: matches any known spelling of the machine's OS (e.g. on
+  `darwin`, also matches `macos` or `osx`).
+- **`{version}`**: the resolved release tag, matched with or without a
+  leading `v` (covers both `v1.2.3` tags and `1.2.3`-named assets).
+
+If no asset in the release matches the pattern, `depengine install` fails
+with an error listing the assets found in that release. Adjust `asset` to a
+matching pattern; depengine does not silently select a non-matching file.
+
+### GitHub distributions
+
+When one upstream publishes different artifacts per platform, a single
+`github` method lists the common fields once plus one
+`[[...github.distributions]]` table per supported host (see the
+[`br` example](../schema.example.toml)). The list is exhaustive: with
+`distributions` present there is no implicit base distribution. The
+method-level `when`, when present, constrains every distribution further.
+
+- Zero matching distributions → the method is ineligible on this host and the
+  next method is tried.
+- More than one matching distribution → manifest error before any GitHub call.
+- An absent field inherits the base value; a declared scalar replaces it;
+  `entrypoints` replaces the whole map.
+- `distributions` is atomic across layers: redefining it replaces the whole
+  list. Only `asset`, `checksum`, `checksum_url`, `checksum_file_format`,
+  `signature_url`, `binary`, `entrypoints`, `strip_components`, and
+  `extract_to` may be specialized per distribution.
+
+`asset` also accepts an explicit regex, `asset = { regex = '...' }`, both as
+the principal method field and inside distribution overrides, matched
+with RE2, case-insensitively and . `{version}`,
 `{arch_any}`, and `{os_any}` expand to the same escaped groups as in literal
 patterns; everything else is regex. Invalid expressions, zero matches, and
 multiple matches are all errors: never heuristics, ordering, or scoring.
