@@ -1,12 +1,14 @@
-# Proposta de decisão — primeiro corte da PR #189
+# Decisão — primeiro corte da PR #189
 
-**Status: proposta, não ratificada.** Próxima ação: ratificar o corte e seus limites antes de escrever runtime. Referência: PR draft [#189](https://github.com/Khorea1/depengine/pull/189), cabeça `a169aec9b7c5e45439a945000d3fd6af2f15b294`, base `5fd5a6d3208d49101cf2d30c295212e378db1962`. A [revisão 2](modelo-alvo-revisao-2.md) continua congelada como referência; este registro não a substitui.
+**Status: ratificada para experimentação em 2026-12-16.** Próxima ação: A0 (npm offline, TOML, sem VM); B0 pode avançar independentemente com fixtures de IR. Referência: PR draft [#189](https://github.com/Khorea1/depengine/pull/189), cabeça `a169aec9b7c5e45439a945000d3fd6af2f15b294`, base `5fd5a6d3208d49101cf2d30c295212e378db1962`. A [revisão 2](modelo-alvo-revisao-2.md) continua congelada como referência; este registro não a substitui.
 
-## Direção proposta
+O mantenedor aprovou o pacote recomendado (`1A 2A 3A 4A 5A 6A`) e o [comentário publicado](https://github.com/Khorea1/depengine/pull/189#issuecomment-7787207245). Os limites abaixo condicionam cada etapa; nenhuma aprovação de merge, migração ou runtime de produção.
+
+## Direção ratificada
 
 Um modelo efetivo Go e um pipeline, preservando TOML e as delegações da [decisão 051](../../research/2026-11-30-product-convergence-051.md). Lua é candidata a frontend **opcional** de receita individual; a intenção, as raízes e o grafo continuam no TOML. A RFC 001 trata extensão, não migração de configuração. A e B são decisões independentes; C mede só a interação. Ratificar autoriza experimentação, não lançamento, troca de formato principal, remoção de TOML ou API pública. A forma fechada do [v0](schema-manifesto-v0.md) é compatível com essa direção: escolhe alternativas para uma identidade, não cria raízes nem representa todo o TOML. Isso não faz de `candidates` + `candidate_order` uma tradução suficiente em qualquer composição.
 
-O [pedido direto do mantenedor](https://github.com/Khorea1/depengine/pull/189#issuecomment-7680210684) fixa autoria antes de implementação; a [resposta de produto](https://github.com/Khorea1/depengine/pull/189#issuecomment-7680240830) separa necessidade de obtenção. Já a [subtração](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681002498) e o comentário [«Subtração aceita»](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681058922) registram convergência na mesa, não mandato: a [ressalva explícita](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681819672) e a solicitação atual reservam a decisão ao mantenedor. A/C/D/E do v0 e B com errata são a baseline **da rodada de desenho**, não uma liberação de runtime. Não reabrir por preferência de grafia.
+O [pedido direto do mantenedor](https://github.com/Khorea1/depengine/pull/189#issuecomment-7680210684) fixa autoria antes de implementação; a [resposta de produto](https://github.com/Khorea1/depengine/pull/189#issuecomment-7680240830) separa necessidade de obtenção. A [subtração](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681002498) e o comentário [«Subtração aceita»](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681058922) registraram convergência na mesa, não mandato, como explicita a [ressalva](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681819672). A/C/D/E do v0 e B com errata são a baseline de autoria do ensaio, não uma liberação de runtime. Não reabrir por preferência de grafia.
 
 ## Council consultivo
 
