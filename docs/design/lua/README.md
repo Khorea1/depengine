@@ -24,8 +24,10 @@ Investigar um registro coerente de contrato + implementação antes da
 validação, sem especialização por ecossistema no Go.
 
 **B — autoria.** Entrada opcional que normaliza para o mesmo modelo,
-independente de A. A proposta atual é o
-[manifesto individual com lista de estratégias](autoria-manifest.md):
+independente de A. A proposta consolidada é o
+[schema do manifesto individual v0](schema-manifesto-v0.md); a
+[consolidação anterior](autoria-manifest.md) registra os ensaios que levaram
+a ela:
 
 ```lua
 return {
@@ -86,7 +88,8 @@ a prova técnica inicial.
 - [Depends: desenho](depends-desenho.md), [alternativas](depends-alternativas.md),
   [conversão real](conversao-relatorio.md), [modelo alvo](modelo-alvo.md),
   [revisão 2](modelo-alvo-revisao-2.md), [simplificação A/B](simplificacao-proposta.md).
-- [Autoria: depends](autoria-depends.md),
+- [Autoria: depends](autoria-depends.md), [manifesto v0](schema-manifesto-v0.md),
+  [manifesto: consolidação anterior](autoria-manifest.md),
   [composição](autoria-manifest-composicao.md), [adapters](autoria-adapters.md),
   [experiência de extensibilidade](experiencia-extensibilidade.md).
 - [Sião: subtração](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681002498)
