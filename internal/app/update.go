@@ -315,7 +315,13 @@ func resolveUpdateDocument(in updateLockInput) (plan.LockDocument, *lock.Lock, e
 			projectionSchema.Tools[name] = tool
 		}
 	}
-	document, err := resolveUniversalLockDocument(in.ctx, universalLockInput{schema: &projectionSchema, clan: in.clan, facts: in.facts, schemaPath: *in.opts.schema, logger: in.lg, previous: in.previous, previousDocument: in.previousDocument, expectedTools: in.projectionCoverage, methodsHash: in.methodsHash})
+	document, err := resolveUniversalLockDocument(in.ctx, universalLockInput{
+		schema: &projectionSchema, clan: in.clan, facts: in.facts,
+		schemaPath: *in.opts.schema, logger: in.lg,
+		previous: in.previous, previousDocument: in.previousDocument,
+		expectedTools: in.projectionCoverage, coverageTools: in.fullInstallTools,
+		methodsHash: in.methodsHash,
+	})
 	if err != nil {
 		in.done("FAIL")
 		in.lg.Error("resolve universal lock", "error", err)
