@@ -14,8 +14,8 @@ import (
 )
 
 // ErrToolNotApplicable reports that every method declared for a tool was
-// excluded by its own target conditions (when/capability), so the tool does not
-// apply to this host by declaration. It is distinct from a host that is merely
+// excluded by its own target conditions (when, capability, or distribution).
+// This is distinct from a host that is merely
 // not ready to install the tool (missing adapter, unresolvable selector): those
 // remain hard failures. Callers use this to omit the tool from a lock
 // projection instead of aborting the whole resolution.
@@ -96,6 +96,15 @@ func (ex *Executor) staticCandidateSelection(tool *config.Tool, method *config.M
 	return candidateSelection{intent: intent, method: method}
 }
 
+// A target exclusion still allows later candidates to provide a fallback.
+func (s candidateSelection) excludedByTarget() bool {
+	switch s.status {
+	case "skip_when", "skip_capability", "skip_no_distribution":
+		return true
+	}
+	return false
+}
+
 // LockToolApplies reports whether selected candidates require lock coverage.
 // It performs no adapter or source probes.
 func (ex *Executor) LockToolApplies(tool *config.Tool, clan string) (bool, error) {
@@ -108,14 +117,13 @@ func (ex *Executor) LockToolApplies(tool *config.Tool, clan string) (bool, error
 	}
 	for _, method := range methods {
 		selection := ex.staticCandidateSelection(tool, method, clan)
-		switch selection.status {
-		case "skip_when", "skip_capability":
+		if selection.excludedByTarget() {
 			continue
-		case "failed":
-			return false, selection.err
-		default:
-			return true, nil
 		}
+		if selection.err != nil {
+			return false, selection.err
+		}
+		return true, nil
 	}
 	return false, nil
 }
@@ -179,14 +187,14 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 	manager := source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime)
 	var lastErr error
 	// applicable records whether any selected method matched the target by
-	// declaration. A tool whose every method is skipped by when/capability
+	// declaration. A tool whose every method is excluded by target conditions
 	// cannot be installed here at all, which is different from a host that
 	// could install it once its environment is ready.
 	applicable := false
 	for _, method := range ex.SelectedMethods(tool, clan) {
 		selection := ex.resolveCandidateForSelection(ctx, tool, method, clan)
 		if selection.err != nil {
-			if selection.status == "skip_when" || selection.status == "skip_capability" {
+			if selection.excludedByTarget() {
 				if lastErr == nil {
 					lastErr = selection.err
 				}
