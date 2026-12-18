@@ -177,26 +177,39 @@ func (a *BaseAdapter) Check(ctx context.Context, rn run.Runner, tool *config.Too
 // exactly as the planner projected them; InstallResolved consumes them as
 // authoritative.
 func (a *BaseAdapter) ResolvePlan(_ context.Context, _ run.Runner, tool *config.Tool, mc *config.MethodCandidate, intent *plan.ResolvedInstallPlan) (*plan.ResolvedInstallPlan, error) {
-	if intent == nil {
-		return nil, errors.New(a.config.KindName + ": nil plan intent")
-	}
-	if tool == nil || mc == nil {
-		return nil, errors.New(a.config.KindName + ": tool and method are required")
-	}
-	if resolvedPkg(tool, mc) == "" {
-		return nil, errors.New(a.config.KindName + ": no package name")
+	if err := validatePackageIntent(a.Kind(), tool, mc, intent); err != nil {
+		return nil, err
 	}
 	resolved := intent.Clone()
-	if resolved.Identity.Package == "" {
-		return nil, errors.New(a.config.KindName + ": no package name in plan intent")
-	}
-	if (a.config.KindName == "npm" || a.config.KindName == "pnpm" || a.config.KindName == "yarn") && mc.LockedVersion != "" {
-		if version, _ := mc.Config["version"].(string); version != "" {
-			return nil, fmt.Errorf("%s: locked version requires an unversioned request", a.config.KindName)
-		}
+	if usesRegistryPin(a.Kind(), mc) {
 		resolved.Identity.Version = mc.LockedVersion
 	}
 	return &resolved, nil
+}
+
+func usesRegistryPin(kind string, mc *config.MethodCandidate) bool {
+	return (kind == "npm" || kind == "pnpm" || kind == "yarn") && mc.LockedVersion != ""
+}
+
+func validatePackageIntent(kind string, tool *config.Tool, mc *config.MethodCandidate, intent *plan.ResolvedInstallPlan) error {
+	if intent == nil {
+		return errors.New(kind + ": nil plan intent")
+	}
+	if tool == nil || mc == nil {
+		return errors.New(kind + ": tool and method are required")
+	}
+	if resolvedPkg(tool, mc) == "" {
+		return errors.New(kind + ": no package name")
+	}
+	if intent.Identity.Package == "" {
+		return errors.New(kind + ": no package name in plan intent")
+	}
+	if usesRegistryPin(kind, mc) {
+		if version, _ := mc.Config["version"].(string); version != "" {
+			return fmt.Errorf("%s: locked version requires an unversioned request", kind)
+		}
+	}
+	return nil
 }
 
 // Observe reports installed state using VerificationResult-compatible
@@ -214,35 +227,15 @@ func (a *BaseAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.T
 	if observation, handled := a.observeSpecializedInventory(ctx, rn, tool, mc, pkg); handled {
 		return observation, nil
 	}
-	absent := plan.Observation{
-		Presence:    plan.PresenceAbsent,
-		Identity:    plan.ObservedIdentity{Package: pkg},
-		KnownFields: []plan.IdentityField{plan.FieldPackage},
-	}
 	requestedVersion, _ := mc.Config["version"].(string)
 	// A versionless declaration still needs a verified inventory; a failed
 	// boolean Check does not prove absence for methods with version queries.
 	if contract, ok := methodkind.Lookup(a.config.KindName); ok && contract.Supports(methodkind.CapabilityExactVersion) {
 		installedVersion, err := a.InstalledVersion(ctx, rn, tool, mc)
-		if errors.Is(err, errInstalledPackageAbsent) {
-			return absent, nil
-		}
-		if err != nil {
-			return plan.Observation{Presence: plan.PresenceBroken, Detail: err.Error()}, err
-		}
-		if installedVersion == "" {
-			return plan.Observation{Presence: plan.PresenceUnknown, Detail: a.config.KindName + ": installed version was not reported"}, nil
-		}
-		observation := plan.Observation{
-			Presence:    plan.PresencePresent,
-			Identity:    plan.ObservedIdentity{Package: pkg, Version: installedVersion},
-			KnownFields: []plan.IdentityField{plan.FieldPackage, plan.FieldVersion},
-		}
-		projectObservedScope(a.config.KindName, mc, &observation)
-		return observation, nil
+		return versionObservation(a.config.KindName, pkg, mc, installedVersion, err)
 	}
 	if !a.Check(ctx, rn, tool, mc) {
-		return absent, nil
+		return absentObservation(pkg), nil
 	}
 	observation := plan.Observation{
 		Presence:    plan.PresencePresent,
@@ -254,6 +247,33 @@ func (a *BaseAdapter) Observe(ctx context.Context, rn run.Runner, tool *config.T
 		observation.KnownFields = append(observation.KnownFields, plan.FieldVersion)
 	}
 	projectObservedScope(a.config.KindName, mc, &observation)
+	return observation, nil
+}
+
+func absentObservation(pkg string) plan.Observation {
+	return plan.Observation{
+		Presence:    plan.PresenceAbsent,
+		Identity:    plan.ObservedIdentity{Package: pkg},
+		KnownFields: []plan.IdentityField{plan.FieldPackage},
+	}
+}
+
+func versionObservation(kind, pkg string, mc *config.MethodCandidate, installedVersion string, err error) (plan.Observation, error) {
+	if errors.Is(err, errInstalledPackageAbsent) {
+		return absentObservation(pkg), nil
+	}
+	if err != nil {
+		return plan.Observation{Presence: plan.PresenceBroken, Detail: err.Error()}, err
+	}
+	if installedVersion == "" {
+		return plan.Observation{Presence: plan.PresenceUnknown, Detail: kind + ": installed version was not reported"}, nil
+	}
+	observation := plan.Observation{
+		Presence:    plan.PresencePresent,
+		Identity:    plan.ObservedIdentity{Package: pkg, Version: installedVersion},
+		KnownFields: []plan.IdentityField{plan.FieldPackage, plan.FieldVersion},
+	}
+	projectObservedScope(kind, mc, &observation)
 	return observation, nil
 }
 
@@ -484,17 +504,8 @@ func projectObservedScope(kind string, mc *config.MethodCandidate, observation *
 // Explicit operations have no generic interpretation and are rejected rather
 // than treated as arbitrary commands.
 func (a *BaseAdapter) InstallResolved(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate, resolved *plan.ResolvedInstallPlan) error {
-	if rn == nil {
-		return errors.New(a.config.KindName + ": runner is required")
-	}
-	if resolved == nil {
-		return errors.New(a.config.KindName + ": nil resolved plan")
-	}
-	if err := validateResolvedInstallOperation(a.config.KindName, resolved); err != nil {
+	if err := validatePackageInstall(a.Kind(), rn, resolved); err != nil {
 		return err
-	}
-	if resolved.Identity.Package == "" {
-		return errors.New(a.config.KindName + ": no package name in resolved plan")
 	}
 	if !a.Available(ctx, rn) {
 		return fmt.Errorf("%s: binary %q not available on PATH", a.config.KindName, a.config.Binary)
@@ -514,6 +525,22 @@ func (a *BaseAdapter) InstallResolved(ctx context.Context, rn run.Runner, tool *
 	cmd = a.commandForAvailableBinary(ctx, rn, cmd)
 	res := rn.Run(ctx, cmd[0], cmd[1:]...)
 	return run.CheckResult(res, a.config.KindName+": install")
+}
+
+func validatePackageInstall(kind string, rn run.Runner, resolved *plan.ResolvedInstallPlan) error {
+	if rn == nil {
+		return errors.New(kind + ": runner is required")
+	}
+	if resolved == nil {
+		return errors.New(kind + ": nil resolved plan")
+	}
+	if err := validateResolvedInstallOperation(kind, resolved); err != nil {
+		return err
+	}
+	if resolved.Identity.Package == "" {
+		return errors.New(kind + ": no package name in resolved plan")
+	}
+	return nil
 }
 
 // resolvedMethodCandidate overlays the resolved identity onto a copy of the
@@ -658,6 +685,9 @@ func (a *BaseAdapter) buildCmd(tmpl []string, tool *config.Tool, mc *config.Meth
 	if a.config.KindName == "flatpak" {
 		return buildFlatpakCmd(tmpl, tool, mc)
 	}
+	if a.config.KindName == "npm" && len(tmpl) > 1 {
+		return buildNPMCmd(tmpl, tool, mc)
+	}
 	cmd := exec.SubstitutePkg(tmpl, tool, mc)
 	pkg := resolvedPkg(tool, mc)
 	if a.config.KindName == "pip" && len(tmpl) > 1 && tmpl[1] == "install" {
@@ -693,33 +723,6 @@ func (a *BaseAdapter) buildCmd(tmpl []string, tool *config.Tool, mc *config.Meth
 	if a.config.KindName == "yarn" {
 		cmd = buildYarnCmd(cmd, tool, mc)
 	}
-	if a.config.KindName == "npm" && len(tmpl) > 1 {
-		switch tmpl[1] {
-		case "install":
-			if version, _ := mc.Config["version"].(string); version != "" {
-				for i := range cmd {
-					if cmd[i] == pkg {
-						cmd[i] = pkg + "@" + version
-					}
-				}
-			}
-			if registry, _ := mc.Config["registry"].(string); registry != "" {
-				cmd = append(cmd, "--registry", registry)
-			}
-			// npm 12 blocks install-time lifecycle scripts unless the package
-			// is explicitly allowed. The requested package's own scripts are
-			// part of installing it, so scope the allowance to that dependency
-			// identity; npm 10/11 accept the unknown config without a warning.
-			// --ignore-scripts and strict user policy still take precedence.
-			cmd = append(cmd, "--allow-scripts="+registryInventoryName(pkg))
-		case "uninstall":
-			for i := range cmd {
-				if cmd[i] == pkg {
-					cmd[i] = registryInventoryName(pkg)
-				}
-			}
-		}
-	}
 	bin := goBinaryName(pkg)
 	for i, arg := range cmd {
 		cmd[i] = strings.ReplaceAll(arg, "{bin}", bin)
@@ -730,6 +733,39 @@ func (a *BaseAdapter) buildCmd(tmpl []string, tool *config.Tool, mc *config.Meth
 		}
 		if channel := snapRequestedChannel(mc); channel != "" && channel != "stable" && channel != "latest/stable" {
 			cmd = append(cmd, "--channel="+channel)
+		}
+	}
+	return cmd
+}
+
+// Match the template slot before substitution. A package may itself be
+// named "npm" or "install", neither of which can change the executable or verb.
+func buildNPMCmd(tmpl []string, tool *config.Tool, mc *config.MethodCandidate) []string {
+	cmd := exec.SubstitutePkg(tmpl, tool, mc)
+	pkg := resolvedPkg(tool, mc)
+	switch cmd[1] {
+	case "install":
+		if version, _ := mc.Config["version"].(string); version != "" {
+			for i := range cmd {
+				if tmpl[i] == "{pkg}" {
+					cmd[i] = pkg + "@" + version
+				}
+			}
+		}
+		if registry, _ := mc.Config["registry"].(string); registry != "" {
+			cmd = append(cmd, "--registry", registry)
+		}
+		// npm 12 blocks install-time lifecycle scripts unless the package
+		// is explicitly allowed. The requested package's own scripts are
+		// part of installing it, so scope the allowance to that dependency
+		// identity; npm 10/11 accept the unknown config without a warning.
+		// --ignore-scripts and strict user policy still take precedence.
+		cmd = append(cmd, "--allow-scripts="+registryInventoryName(pkg))
+	case "uninstall":
+		for i := range cmd {
+			if tmpl[i] == "{pkg}" {
+				cmd[i] = registryInventoryName(pkg)
+			}
 		}
 	}
 	return cmd
@@ -1791,19 +1827,9 @@ func (a *BaseAdapter) npmInstalledVersion(ctx context.Context, rn run.Runner, pk
 	// `{"name": ...}` document that proves nothing, while a successful full
 	// listing proves absence when it omits the package.
 	res := a.runConfiguredBinary(ctx, rn, "ls", "-g", "--depth=0", "--json")
-	// npm can return a structured missing-package diagnostic on nonzero exit,
-	// but an incomplete capture cannot be trusted even in that case.
-	if res.Err != nil || res.WaitErr != nil {
-		return "", run.CheckResultCompleteOutput(res, "npm: list installed version")
-	}
-	var parsed npmListOutput
-	if err := json.Unmarshal(res.Stdout, &parsed); err != nil || (parsed.Dependencies == nil && parsed.Problems == nil && parsed.Name == "") {
-		return "", fmt.Errorf("npm: invalid list output")
-	}
-	for _, entry := range parsed.Dependencies {
-		if entry == nil {
-			return "", fmt.Errorf("npm: invalid list output")
-		}
+	parsed, err := parseNPMList(res)
+	if err != nil {
+		return "", err
 	}
 	entry, found := parsed.Dependencies[pkg]
 	if found {
@@ -1812,6 +1838,34 @@ func (a *BaseAdapter) npmInstalledVersion(ctx context.Context, rn run.Runner, pk
 		}
 		return entry.Version, nil
 	}
+	if parsed.reportsMissing(pkg) {
+		return "", absentInstalledPackage("npm", pkg)
+	}
+	if res.ExitCode != 0 {
+		return "", run.CheckResult(res, "npm: list installed version")
+	}
+	return "", absentInstalledPackage("npm", pkg)
+}
+
+func parseNPMList(res run.Result) (npmListOutput, error) {
+	// npm can return a structured missing-package diagnostic on nonzero exit,
+	// but an incomplete capture cannot be trusted even in that case.
+	if res.Err != nil || res.WaitErr != nil {
+		return npmListOutput{}, run.CheckResultCompleteOutput(res, "npm: list installed version")
+	}
+	var parsed npmListOutput
+	if err := json.Unmarshal(res.Stdout, &parsed); err != nil || (parsed.Dependencies == nil && parsed.Problems == nil && parsed.Name == "") {
+		return npmListOutput{}, fmt.Errorf("npm: invalid list output")
+	}
+	for _, entry := range parsed.Dependencies {
+		if entry == nil {
+			return npmListOutput{}, fmt.Errorf("npm: invalid list output")
+		}
+	}
+	return parsed, nil
+}
+
+func (parsed npmListOutput) reportsMissing(pkg string) bool {
 	for _, problem := range parsed.Problems {
 		const prefix = "missing: "
 		if !strings.HasPrefix(problem, prefix+pkg+"@") {
@@ -1820,13 +1874,10 @@ func (a *BaseAdapter) npmInstalledVersion(ctx context.Context, rn run.Runner, pk
 		diagnostic := strings.TrimPrefix(problem, prefix+pkg+"@")
 		const separator = ", required by "
 		if requiredBy := strings.Index(diagnostic, separator); requiredBy > 0 && strings.TrimSpace(diagnostic[:requiredBy]) != "" && strings.TrimSpace(diagnostic[requiredBy+len(separator):]) != "" {
-			return "", absentInstalledPackage("npm", pkg)
+			return true
 		}
 	}
-	if res.ExitCode != 0 {
-		return "", run.CheckResult(res, "npm: list installed version")
-	}
-	return "", absentInstalledPackage("npm", pkg)
+	return false
 }
 
 func (a *BaseAdapter) checkNPM(ctx context.Context, rn run.Runner, tool *config.Tool, mc *config.MethodCandidate) bool {

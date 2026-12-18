@@ -22,7 +22,13 @@ const (
 
 // Eval requires exactly one returned table. Empty tables stay maps until
 // the schema knows the destination type. No library or host binding is loaded.
-func Eval(src []byte) (out map[string]any, err error) {
+func Eval(src []byte) (map[string]any, error) {
+	return EvalWithInput(src, nil)
+}
+
+// EvalWithInput passes a private record as the chunk's sole vararg. Expose
+// only scalar data, never Go objects, host callbacks or a shared Lua VM.
+func EvalWithInput(src []byte, input map[string]any) (out map[string]any, err error) {
 	if !rt.QuotasAvailable {
 		return nil, errors.New("runtime quotas required for Lua")
 	}
@@ -55,7 +61,26 @@ func Eval(src []byte) (out map[string]any, err error) {
 			return err
 		}
 		result := rt.NewTerminationWith(nil, 0, true)
-		if err := rt.Call(thread, rt.FunctionValue(chunk), nil, result); err != nil {
+		var args []rt.Value
+		if input != nil {
+			t := rt.NewTable()
+			for k, v := range input {
+				r.RequireBytes(len(k))
+				var value rt.Value
+				switch x := v.(type) {
+				case string:
+					r.RequireBytes(len(x))
+					value = rt.StringValue(x)
+				case bool:
+					value = rt.BoolValue(x)
+				default:
+					return fmt.Errorf("unsupported Lua input field %q", k)
+				}
+				r.SetTable(t, rt.StringValue(k), value)
+			}
+			args = []rt.Value{rt.TableValue(t)}
+		}
+		if err := rt.Call(thread, rt.FunctionValue(chunk), args, result); err != nil {
 			return err
 		}
 		if len(result.Etc()) != 1 {

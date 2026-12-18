@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+
 	"github.com/Khorea1/depengine/internal/container"
 	"github.com/Khorea1/depengine/internal/deb"
 	"github.com/Khorea1/depengine/internal/dmg"
@@ -14,10 +16,30 @@ import (
 	"github.com/Khorea1/depengine/internal/windowsinstaller"
 )
 
-func InitAdapters() {
+// InitAdapters installs the built-in implementations for embedded callers.
+func InitAdapters() { initAdapters(nil) }
+
+// InitConfiguredAdapters is the CLI composition root. Only the operator can
+// select executable extensions, independently of the project and catalog.
+func InitConfiguredAdapters() error {
+	path, hasPath := os.LookupEnv("DEPENGINE_LUA_ADAPTER")
+	pin, hasPin := os.LookupEnv("DEPENGINE_LUA_ADAPTER_SHA256")
+	if !hasPath && !hasPin {
+		InitAdapters()
+		return nil
+	}
+	adapter, err := ecosystem.LoadLuaNPM(path, pin)
+	if err != nil {
+		return err
+	}
+	initAdapters(adapter)
+	return nil
+}
+
+func initAdapters(external exec.AdapterV2) {
 	exec.Register(exec.NewNativeAdapter(""))
 	exec.RegisterNativeManagerAliases()
-	ecosystem.RegisterAll("paru")
+	ecosystem.RegisterAll("paru", external)
 	exec.Register(gitadapter.NewGitAdapter())
 	exec.Register(localartifactadapter.NewAdapter())
 	exec.Register(httpdownload.NewHTTPAdapter())

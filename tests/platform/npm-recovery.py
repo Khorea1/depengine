@@ -101,7 +101,7 @@ def stop_session(process):
     process.wait(timeout=5)
 
 
-def probe(binary, npm, node, root, interrupt):
+def probe(binary, npm, node, root, interrupt, adapter, peer):
     name = PACKAGE
     # The real installer must see the durable fence BEFORE producing effects.
     script = b"""const fs = require('fs');
@@ -148,6 +148,7 @@ if (fs.existsSync(p + '/pause')) {
                    "NPM_CONFIG_GLOBALCONFIG": str(root / "prefix" / "etc" / "npmrc"),
                    "NPM_CONFIG_REGISTRY": url, "NPM_CONFIG_AUDIT": "false", "NPM_CONFIG_FUND": "false",
                    "NPM_CONFIG_UPDATE_NOTIFIER": "false", "NPM_CONFIG_FETCH_RETRIES": "0"}
+            env.update(adapter)
             env.update({"XDG_" + key + "_HOME": str(root / key.lower()) for key in ("CONFIG", "STATE", "CACHE", "DATA")})
             schema = root / "schema.toml"
             schema.write_text(f'''schema_version = 1
@@ -299,12 +300,49 @@ http = {{ url = "{url}/other", checksum = "sha256:{hashlib.sha256(payload).hexdi
             check(not other.exists() and "other" not in read_state().get("tools", {}),
                   "undo resumes after explicit recovery and removes the HTTP tool")
             check(lock.read_bytes() == before and "/fallback" not in hits, "lock unchanged; fallback never executed")
+            expected_effects = "postinstall\n"
+            if peer is not None:
+                # Replay the exact same bytes with the other implementation.
+                original = env.copy()
+                for key in adapter:
+                    del env[key]
+                env.update(peer)
+                install(frozen=True)
+                expected_effects += "postinstall\n"
+                check(npm_has_package() and effects.read_text() == expected_effects and lock.read_bytes() == before,
+                      "other adapter installed the absent target from the unchanged frozen lock")
+                env = original
+                run([binary, "remove", "probe", "--schema", str(schema)])
+                check(not npm_has_package() and "/fallback" not in hits,
+                      "original adapter removed the peer's tracked installation")
+
+            # An unauthorized project hook must not reach either the shell or npm.
+            blocked = root / "blocked.toml"
+            blocked.write_text(f'''schema_version = 1
+[tools.probe]
+method_only = ["npm"]
+npm = {{ pkg = "{name}", version = "{VERSION}" }}
+pre_install = {{ run = ["touch", "unauthorized"] }}
+''')
+            denied = run([binary, "install", "--no-manifest", "--no-catalog", "--schema", str(blocked)], 1)
+            check("allow-arbitrary-code" in denied and not (root / "unauthorized").exists()
+                  and not npm_has_package(), "policy denied the hook and installation before mutation")
+
+            # Simulate a package installed outside depengine, in this prefix only.
+            run([npm, "install", "-g", f"{name}@{VERSION}", "--ignore-scripts"])
+            install(frozen=True)
+            check(read_state()["tools"]["probe"].get("observed_only") and effects.read_text() == expected_effects,
+                  "pre-existing package was neither adopted nor reinstalled")
+            run([binary, "remove", "probe", "--schema", str(schema)], 1)
+            check(npm_has_package() and read_state()["tools"]["probe"].get("observed_only"),
+                  "removal refused for externally owned package")
+            return entry, effects.read_text()
         finally:
             server.shutdown()
             thread.join()
 
 
-def replacement_probe(binary, npm, node, root):
+def replacement_probe(binary, npm, node, root, adapter):
     """Crash inside a real replacement install and prove fail-closed recovery."""
     name = PACKAGE
     old, new, failed = REPLACEMENT_VERSIONS
@@ -363,6 +401,7 @@ if (fs.existsSync(p + '/pause-{version}')) {{
                    "NPM_CONFIG_GLOBALCONFIG": str(root / "prefix" / "etc" / "npmrc"),
                    "NPM_CONFIG_REGISTRY": url, "NPM_CONFIG_AUDIT": "false", "NPM_CONFIG_FUND": "false",
                    "NPM_CONFIG_UPDATE_NOTIFIER": "false", "NPM_CONFIG_FETCH_RETRIES": "0"}
+            env.update(adapter)
             env.update({"XDG_" + key + "_HOME": str(root / key.lower()) for key in ("CONFIG", "STATE", "CACHE", "DATA")})
             schema = root / "schema.toml"
             lock = root / "depengine.lock"
@@ -524,6 +563,7 @@ npm = {{ pkg = "{name}", version = "{version}" }}
             check(npm_version() == "" and "probe" not in read_state().get("tools", {}),
                   "removal after replacement recovery releases the package and tracking")
             check("/fallback" not in hits, "replacement scenario never used a fallback source")
+            return lock_entry()[1], effects.read_text()
         finally:
             server.shutdown()
             thread.join()
@@ -535,6 +575,8 @@ if __name__ == "__main__":
     parser.add_argument("--interrupt", action="store_true", help="kill depengine during a real npm postinstall")
     parser.add_argument("--replace", action="store_true",
                         help="kill depengine inside a real replacement install and verify recovery")
+    parser.add_argument("--compare-lua", action="store_true",
+                        help="repeat with adapters/npm.lua and compare the npm lock entry and real script effects")
     args = parser.parse_args()
     if not sys.platform.startswith("linux"):
         parser.error("this probe requires Linux")
@@ -542,8 +584,23 @@ if __name__ == "__main__":
     needs_ps = args.interrupt or args.replace
     if not npm or not node or (needs_ps and not shutil.which("ps")):
         parser.error("npm and node are required; --interrupt and --replace also require procps ps")
-    with tempfile.TemporaryDirectory(prefix="depengine-npm-recovery-") as tmp:
-        if args.replace:
-            replacement_probe(str(Path(args.binary).resolve()), npm, node, Path(tmp))
-        else:
-            probe(str(Path(args.binary).resolve()), npm, node, Path(tmp), args.interrupt)
+
+    def exercise(adapter, peer=None):
+        binary = str(Path(args.binary).resolve())
+        with tempfile.TemporaryDirectory(prefix="depengine-npm-recovery-") as tmp:
+            if args.replace:
+                return replacement_probe(binary, npm, node, Path(tmp), adapter)
+            return probe(binary, npm, node, Path(tmp), args.interrupt, adapter, peer)
+
+    if args.compare_lua:
+        source = Path(__file__).resolve().parents[2] / "adapters" / "npm.lua"
+        digest = "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest()
+        lua = {"DEPENGINE_LUA_ADAPTER": str(source), "DEPENGINE_LUA_ADAPTER_SHA256": digest}
+        print(f"Comparing built-in npm and external npm adapter {digest}", flush=True)
+        baseline = exercise({}, lua)
+        external = exercise(lua, {})
+        if external != baseline:
+            raise RuntimeError(f"npm parity mismatch: Go={baseline!r} Lua={external!r}")
+        print("PASS: Go and Lua produced the same npm lock entry and postinstall effects")
+    else:
+        exercise({})

@@ -108,6 +108,11 @@ go build -o /tmp/depengine-recovery .
 python3 tests/platform/npm-recovery.py /tmp/depengine-recovery
 ```
 
+Add `--compare-lua` to any of the three npm scenarios to repeat it with the
+[external adapter](../../docs/design/lua/npm.md) and compare the npm lock entry
+and script effects. The first two scenarios also replay the unchanged frozen
+lock in both directions and check removal across implementations.
+
 The probe creates a temporary HOME, XDG roots, npm prefix and cache; it does
 not use an external registry or sudo. It checks both candidates are eligible,
 then makes the npm postinstall verify the durable attempt, write an external

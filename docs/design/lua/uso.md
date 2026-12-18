@@ -122,6 +122,5 @@ go test ./internal/config ./internal/exec ./internal/app -run Lua
 
 Os testes comparam candidatos e planos estáticos com TOML explícito para cada
 grafia registrada. Também exercitam o lock v2 sem rede, o tratamento de
-estratégias vazias e o catálogo. A execução dos métodos continua nos adapters
-Go. As APIs de adapters externos e os builders dos protótipos históricos
-continuam fora desta implementação.
+estratégias vazias e o catálogo. O [adapter externo npm](npm.md) é opcional e
+independe da linguagem do projeto. Os demais métodos continuam em Go.

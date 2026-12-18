@@ -2,7 +2,7 @@
 
 **Estado: proposta de consolidação (Sião), para revisão na PR #189.**
 O [leitor experimental e exemplos executáveis](uso.md) cobrem projeto,
-manifesto e catálogo. O bridge de adapters externos continua em aberto.
+manifesto e catálogo. O [adapter externo npm](npm.md) já executa com TOML e Lua.
 A [RFC 001](rfc-001.md) continua sendo a referência da fronteira de extensão.
 A revisão 2 e os demais documentos registram experiências, não APIs congeladas.
 Esta proposta reduz o primeiro corte; não revoga funcionalidades atuais.
@@ -96,5 +96,5 @@ a prova técnica inicial.
 - [Sião: subtração](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681002498)
   e [Sofia: convergência](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681018591).
 
-Os testes do leitor cobrem a autoria com adapters Go.
-A aprovação desta consolidação e o desenho mínimo do bridge permanecem em aberto.
+A [prova de paridade com npm real](npm.md) cobre o primeiro ecossistema.
+A generalização para outros métodos e a aprovação da proposta seguem em aberto.

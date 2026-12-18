@@ -21,6 +21,10 @@ managers, GitHub releases, direct downloads, Git builds and Flatpak.
 projects, personal manifests and catalog recipes. Try
 `depengine init --schema depends.lua --add fd,bat --dry-run` to preview a project.
 
+The [experimental external npm adapter](docs/design/lua/npm.md) works with
+either TOML or Lua declarations. It requires an explicit local path and SHA-256
+pin. The built-in Go adapter remains the default.
+
 It ships as one Go executable for Linux, macOS and Windows. What was tested
 where: [platform matrix](docs/platform-matrix.md).
 
