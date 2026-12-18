@@ -63,7 +63,7 @@ identity. The executor looks adapters up by method kind and does not call
 package managers directly.
 
 Tests and callers can supply per-executor adapters with `WithAdapters()`.
-Production uses the process registry populated by `app.InitAdapters()`.
+The CLI uses the process registry populated by `app.InitConfiguredAdapters()`.
 
 An `Executor` holds configuration shared across its calls, including its adapter
 snapshot, per-instance overrides, and an owned copy of the configured method order.
@@ -326,7 +326,10 @@ ownership invariants.
 
 ## Bootstrap and adapter snapshots
 
-`app.InitAdapters()` registers production adapters in the default registry during startup. Each
+The CLI calls `app.InitConfiguredAdapters()` before loading a project. With an
+[operator-pinned Lua program](design/lua/npm.md), it registers the external npm
+implementation in the npm slot. Otherwise `app.InitAdapters()` supplies all
+built-ins. An invalid selection fails before registry population. Each
 `Executor` snapshots that registry when constructed; `WithAdapters` supplies per-instance
 overrides, which take precedence over the snapshot. The default registry is populated during
 bootstrap; runtime-specific adapter choices belong to the executor instance. Adapter authors

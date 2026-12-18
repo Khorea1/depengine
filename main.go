@@ -28,7 +28,10 @@ func interruptContext(parent context.Context) (context.Context, context.CancelFu
 }
 
 func main() {
-	app.InitAdapters()
+	if err := app.InitConfiguredAdapters(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	app.Version = version
 	app.ManPage = manPage
 	// SIGINT/SIGTERM cancel in-flight work instead of killing the

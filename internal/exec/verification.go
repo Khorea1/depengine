@@ -146,9 +146,12 @@ func (ex *Executor) resolveEffectiveCandidatePlan(ctx context.Context, tool *con
 	// through here. Specialize before the first effective plan so every
 	// consumer resolves the same payload; ineligibility fails here (callers
 	// iterate methods themselves) and ambiguity aborts loudly.
-	specialized, skipStatus, specErr := ex.specializeMethodForHost(method)
+	specialized, skipStatus, specErr := ex.specializeMethodForHost(method, clan)
 	if specErr != nil {
 		return nil, nil, specErr
+	}
+	if skipStatus == "skip_when" {
+		return nil, nil, fmt.Errorf("native package not declared for %s", clan)
 	}
 	if skipStatus != "" {
 		return nil, nil, fmt.Errorf("candidate %q has no distribution matching this host", method.Kind)

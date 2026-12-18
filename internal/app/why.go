@@ -59,7 +59,7 @@ func newWhyCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(whySchema, "schema", defaultSchemaPath(), "path to schema.toml")
+	f.StringVar(whySchema, "schema", defaultSchemaPath(), "path to project schema (.toml or .lua)")
 	f.StringVar(whyManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(whyNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, whyCatalog, whyNoCatalog)
@@ -254,7 +254,9 @@ func runWhy(ctx context.Context, toolName string, opts whyOptions) error {
 
 	c := newCLIStyle(os.Stdout)
 	detail := plural(len(attempts), "candidate method") + ", evaluated in order; fallback depends on a safe outcome"
-	if len(tool.Methods) == 0 {
+	if tool.EmptyCandidateOrder() {
+		detail = "no strategy allowed by candidate_order"
+	} else if len(tool.Methods) == 0 {
 		detail = "no installation methods declared"
 	} else if len(report.Recovery) != 0 {
 		detail = plural(len(attempts), "candidate method") + ", selection deferred until recovery"

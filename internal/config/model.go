@@ -80,6 +80,7 @@ type Tool struct {
 	enabledOptionalRequires []string
 	closedCandidates        []candidateIdentity
 	hasClosedCandidates     bool
+	luaRole                 luaRole
 
 	// Recipe is the catalog recipe that supplied this tool: winning root,
 	// canonical file path and content digest. It is transient metadata: never

@@ -195,7 +195,7 @@ func init() {
 // RegisterAll registers all language adapters with the global exec registry.
 // AUR needs special construction (configurable helper binary); cargo needs
 // git-repo support. Call this once from the binary's composition root.
-func RegisterAll(aurHelper string) {
+func RegisterAll(aurHelper string, external exec.AdapterV2) {
 	// cargo has special git-repo support.
 	exec.Register(NewCargoAdapter())
 
@@ -210,6 +210,10 @@ func RegisterAll(aurHelper string) {
 	for name, cfg := range Configs {
 		if name == "cargo" || name == "go" || name == "mas" {
 			continue // registered above or as a specialized adapter below
+		}
+		if external != nil && name == external.Kind() {
+			exec.Register(external)
+			continue
 		}
 		exec.Register(NewBaseAdapter(cfg))
 	}

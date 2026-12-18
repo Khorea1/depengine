@@ -515,6 +515,9 @@ func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts, selector
 
 	for _, name := range names {
 		tool := s.Tools[name]
+		if err := tool.SelectionError(); err != nil {
+			return fmt.Errorf("lock: frozen validation: %w", err)
+		}
 		if selector != nil && tool != nil && len(tool.Methods) != 0 {
 			applies, err := selector.LockToolApplies(tool, clan)
 			if err != nil {

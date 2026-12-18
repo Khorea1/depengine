@@ -94,7 +94,7 @@ func newInstallCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(installSchema, "schema", defaultSchemaPath(), "path to schema.toml")
+	f.StringVar(installSchema, "schema", defaultSchemaPath(), "path to project schema (.toml or .lua)")
 	f.StringVar(installManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(installNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, installCatalog, installNoCatalog)
@@ -418,6 +418,9 @@ func installNextStepHint(p installPlan, lk *lock.Lock, report *exec.ExecReport) 
 	if lk != nil && lk.Version == lock.CurrentVersion {
 		return ""
 	}
+	if filepath.Ext(p.schema) == ".lua" {
+		return "run 'depengine update' with the same --schema to pin the Lua project's dependencies"
+	}
 	return "run 'depengine update' to pin exact identities in depengine.lock"
 }
 
@@ -444,11 +447,15 @@ func finishInstallRun(ctx context.Context, report *exec.ExecReport, p installPla
 	// After successful install, guide the user to share.
 	if shouldShareInstallHint(report, p.dryRun) {
 		fmt.Fprintln(os.Stderr)
-		fmt.Fprintln(os.Stderr, cs.dim("Share schema.toml in git so others can reproduce your declared tool set:"))
-		if lk != nil {
-			fmt.Fprintln(os.Stderr, cs.dim("  git add schema.toml depengine.lock && git commit"))
+		if filepath.Ext(p.schema) == ".lua" {
+			fmt.Fprintln(os.Stderr, cs.dim(fmt.Sprintf("Share the Lua project %q in git so others can reproduce your declared tool set.", p.schema)))
 		} else {
-			fmt.Fprintln(os.Stderr, cs.dim("  git add schema.toml && git commit"))
+			fmt.Fprintln(os.Stderr, cs.dim("Share schema.toml in git so others can reproduce your declared tool set:"))
+			if lk != nil {
+				fmt.Fprintln(os.Stderr, cs.dim("  git add schema.toml depengine.lock && git commit"))
+			} else {
+				fmt.Fprintln(os.Stderr, cs.dim("  git add schema.toml && git commit"))
+			}
 		}
 	}
 

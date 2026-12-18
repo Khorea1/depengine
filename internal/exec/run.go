@@ -305,14 +305,14 @@ func (ex *Executor) recoverReplacementTransaction(ctx context.Context, rc *runCo
 	if err != nil {
 		return fmt.Errorf("old candidate: %w", err)
 	}
-	method, skipStatus, err := ex.specializeMethodForHost(method)
+	method, skipStatus, err := ex.specializeMethodForHost(method, rc.clan)
 	if err != nil {
 		return fmt.Errorf("specialize desired replacement candidate: %w", err)
 	}
 	if method == nil {
 		return fmt.Errorf("specialize desired replacement candidate: %s", skipStatus)
 	}
-	oldMethod, skipStatus, err = ex.specializeMethodForHost(oldMethod)
+	oldMethod, skipStatus, err = ex.specializeMethodForHost(oldMethod, rc.clan)
 	if err != nil {
 		return fmt.Errorf("specialize old replacement candidate: %w", err)
 	}

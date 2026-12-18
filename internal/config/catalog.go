@@ -165,10 +165,11 @@ func (c *Catalog) List() ([]CatalogListing, error) {
 	collect := func(entries []fs.DirEntry, source string) error {
 		for _, entry := range entries {
 			filename := entry.Name()
-			if !strings.HasSuffix(filename, catalogExtension) {
+			ext := filepath.Ext(filename)
+			if ext != catalogExtension && ext != ".lua" {
 				continue
 			}
-			name := strings.TrimSuffix(filename, catalogExtension)
+			name := strings.TrimSuffix(filename, ext)
 			if err := ValidateCatalogName(name); err != nil {
 				return &CatalogError{Err: fmt.Errorf("%s: invalid recipe filename %q: %w", source, filename, err)}
 			}
@@ -263,6 +264,12 @@ func (c *Catalog) Lookup(name string) (*Recipe, error) {
 	for i, root := range c.roots {
 		recipePath := filepath.Join(root, name+catalogExtension)
 		info, err := os.Lstat(recipePath)
+		// Preserve the established TOML winner within a root. Never fall
+		// back from an invalid recipe to another language or lower root.
+		if os.IsNotExist(err) {
+			recipePath = filepath.Join(root, name+".lua")
+			info, err = os.Lstat(recipePath)
+		}
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -275,7 +282,7 @@ func (c *Catalog) Lookup(name string) (*Recipe, error) {
 		if !info.Mode().IsRegular() {
 			return nil, &CatalogError{Err: fmt.Errorf("root %d (%s): recipe %s is not a regular file", i, root, recipePath)}
 		}
-		raw, err := os.ReadFile(recipePath) // #nosec G304 -- path is <validated root>/<validated name>.toml.
+		raw, err := ReadDeclaration(recipePath)
 		if err != nil {
 			return nil, &CatalogError{Err: fmt.Errorf("root %d (%s): read %s: %w", i, root, recipePath, err)}
 		}
@@ -313,7 +320,7 @@ func (c *Catalog) parseRecipe(name, file string, index int, root string, raw []b
 			return nil, &CatalogError{Err: fmt.Errorf("%s: recipe %s: %w", source, file, err)}
 		}
 	}
-	digest, err := canonicalRecipeDigest(raw)
+	digest, err := RecipeFileDigest(file, raw)
 	if err != nil {
 		return nil, &CatalogError{Err: fmt.Errorf("%s: %w", source, err)}
 	}
@@ -496,6 +503,9 @@ func ResolveLayersWithOptional(schema, manifest *Schema, cat *Catalog, facts map
 		merged = MergeLayers(layers...)
 	}
 	applyOptionalSelection(merged, selection)
+	if err := validateLuaRoles(schema, merged); err != nil {
+		return nil, err
+	}
 	if err := validateExplicitOptionalSelection(merged, override); err != nil {
 		return nil, err
 	}
@@ -522,7 +532,7 @@ func inertToolWarnings(declared, merged *Schema, catalogSources []string) []Laye
 	var warnings []LayerWarning
 	for _, name := range sortedToolNames(declared.Tools) {
 		tool := merged.Tools[name]
-		if tool == nil || len(tool.Methods) > 0 {
+		if tool == nil || len(tool.Methods) > 0 || tool.HasClosedCandidateOrder() {
 			continue
 		}
 		// An explicitly empty requires/requires_when is a deliberate marker
@@ -577,7 +587,7 @@ func resolveCatalogLayer(schema, manifest *Schema, cat *Catalog, facts map[strin
 			// A tool that exists only because allow_new_tools admitted it must
 			// be fully defined by the manifest. Its dependencies are still
 			// discovered from the effective merged tool below.
-			if manifestOnly[name] {
+			if manifestOnly[name] || (schema.Tools[name] != nil && schema.Tools[name].luaRole == luaGroup) {
 				continue
 			}
 
@@ -656,6 +666,16 @@ func catalogRoot(cat *Catalog, index int) string {
 		return ""
 	}
 	return roots[index]
+}
+
+// RecipeFileDigest pins the source of Lua recipes, including any local computation, before
+// placeholder expansion. Never evaluate a second time just to derive a hash.
+func RecipeFileDigest(file string, raw []byte) (string, error) {
+	if filepath.Ext(file) == ".lua" {
+		sum := sha256.Sum256(raw)
+		return "sha256:" + hex.EncodeToString(sum[:]), nil
+	}
+	return canonicalRecipeDigest(raw)
 }
 
 // CanonicalRecipeDigest returns the same content digest the lock records for a

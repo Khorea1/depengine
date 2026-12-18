@@ -55,7 +55,7 @@ Examples:
 | `--manifest <string>` | local | `` | path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml) |
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
-| `--schema <string>` | local | `` | path to schema.toml (default: the path recorded in state) |
+| `--schema <string>` | local | `` | path to project schema (.toml or .lua) (default: the path recorded in state) |
 | `--strict` | local | `false` | treat warnings as errors |
 | `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
 | `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
@@ -213,7 +213,7 @@ Examples:
 | `--manifest <string>` | local | `` | path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml) |
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
-| `--schema <string>` | local | `schema.toml` | path to schema.toml |
+| `--schema <string>` | local | `schema.toml` | path to project schema (.toml or .lua) |
 | `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
 | `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
@@ -365,7 +365,7 @@ Examples:
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--only <string>` | local | `` | only show subgraph for specific tool |
 | `--profile <string>` | local | `` | only show tools with any matching tag; comma-separated tags are unioned |
-| `--schema <string>` | local | `schema.toml` | path to schema.toml |
+| `--schema <string>` | local | `schema.toml` | path to project schema (.toml or .lua) |
 | `--show-inactive` | local | `false` | include guard-inactive edges in effective/resolved views |
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
 | `--view <string>` | local | `declared` | graph projection: declared, effective, resolved |
@@ -382,7 +382,7 @@ Help about any command
 | `-h, --help` | local | `false` | help for help |
 | `--man` | local | `false` | Show the man page |
 
-## `depengine import <recipe.toml> [flags]`
+## `depengine import <recipe> [flags]`
 
 Validate a recipe before writing it to the catalog: preview declared origins, integrity and candidates; reject arbitrary code and credential references; require a checksum and warn about TOFU. Use --expected-digest to verify a separately trusted recipe identity.
 
@@ -390,7 +390,7 @@ Examples:
 
 ```sh
   depengine import ./fd.toml --dry-run   # preview origin, integrity and candidates
-  depengine import ./fd.toml --dry-run --json  # inspect the preview in scripts
+  depengine import ./fd.lua --dry-run --json  # inspect the preview in scripts
   depengine import ./fd.toml --force     # replace an existing recipe
   depengine import ./fd.toml --expected-digest sha256:YOUR_TRUSTED_DIGEST  # verify an out-of-band pin
 ```
@@ -417,6 +417,7 @@ Examples:
   depengine init --add nvim --dry-run     # preview without creating files
   depengine init --from-state             # adopt installed tools from tracked state
   depengine init --from-manifest --dry-run  # adopt personal manifest entries without writing
+  depengine init --schema depends.lua --add fd,bat
   depengine init --schema path/to/schema.toml
 ```
 
@@ -466,7 +467,7 @@ Examples:
 | `--only <string>` | local | `` | only install specific tool |
 | `--profile <string>` | local | `` | only install tools with any matching tag; comma-separated tags are unioned (e.g. minimal,desktop) |
 | `--quiet` | local | `false` | suppress live per-tool status lines; show final per-tool report |
-| `--schema <string>` | local | `schema.toml` | path to schema.toml |
+| `--schema <string>` | local | `schema.toml` | path to project schema (.toml or .lua) |
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
 | `--sort-by <string>` | local | `` | sort output by: name, status, method |
 | `--verbose` | local | `false` | deprecated compatibility flag; detailed output is already the default |
@@ -536,7 +537,7 @@ Examples:
 | `--manifest <string>` | local | `` | path to personal manifest (requires --schema) |
 | `--only <string>` | local | `` | only remove specific tool (alternative to positional arg) |
 | `--quiet` | local | `false` | suppress per-tool status lines |
-| `--schema <string>` | local | `` | path to schema.toml (optional, for validation) |
+| `--schema <string>` | local | `` | path to project schema (.toml or .lua) (optional, for validation) |
 
 ## `depengine sbom [flags]`
 
@@ -689,7 +690,7 @@ Examples:
 | `--profile <string>` | local | `` | re-resolve tools with matching tags (comma-separated list); requires a v2 lock |
 | `--prune` | local | `false` | report obsolete lock metadata removed for tools absent from the full effective schema |
 | `--quiet` | local | `false` | suppress progress and the Next hint |
-| `--schema <string>` | local | `schema.toml` | path to schema.toml |
+| `--schema <string>` | local | `schema.toml` | path to project schema (.toml or .lua) |
 | `-v, --verbose` | local | `false` | include the resolved lock projection in the output |
 | `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
 | `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
@@ -721,14 +722,14 @@ Examples:
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
 | `--only <string>` | local | `` | only upgrade specific tool |
 | `--quiet` | local | `false` | suppress per-tool status lines |
-| `--schema <string>` | local | `schema.toml` | path to schema.toml |
+| `--schema <string>` | local | `schema.toml` | path to project schema (.toml or .lua) |
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
 | `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
 | `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 
 ## `depengine validate [flags]`
 
-Validate schema.toml
+Validate a TOML or Lua project
 
 Aliases: `lint`.
 
@@ -736,6 +737,7 @@ Examples:
 
 ```sh
   depengine validate                     # parse and validate schema.toml
+  depengine validate --schema depends.lua --manifest manifest.lua
   depengine validate --strict            # warnings become errors
   depengine validate --check-env --format json
 ```
@@ -750,7 +752,7 @@ Examples:
 | `--manifest <string>` | local | `` | path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml) |
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
-| `--schema <string>` | local | `schema.toml` | path to schema.toml |
+| `--schema <string>` | local | `schema.toml` | path to project schema (.toml or .lua) |
 | `--strict` | local | `false` | treat warnings as errors |
 | `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
 | `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
@@ -788,7 +790,7 @@ Examples:
 | `--manifest <string>` | local | `` | path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml) |
 | `--no-catalog` | local | `false` | disable the recipe catalog (default: auto-detect) |
 | `--no-manifest` | local | `false` | disable personal manifest (default: auto-detect) |
-| `--schema <string>` | local | `schema.toml` | path to schema.toml |
+| `--schema <string>` | local | `schema.toml` | path to project schema (.toml or .lua) |
 | `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |
 | `--without-optional` | local | `false` | disable all optional requirements, overriding the manifest |
 

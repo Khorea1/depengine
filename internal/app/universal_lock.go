@@ -65,7 +65,7 @@ func resolveUniversalLockDocument(ctx context.Context, opts universalLockInput) 
 	}
 	for _, name := range names {
 		tool := opts.schema.Tools[name]
-		if tool == nil || len(tool.Methods) == 0 {
+		if tool == nil || (len(tool.Methods) == 0 && !tool.HasClosedCandidateOrder()) {
 			continue
 		}
 		selected, err := resolver.ResolveLockCandidate(ctx, tool, opts.clan)
@@ -212,7 +212,7 @@ func universalLockIntentDrifted(previous *lock.Lock, previousDocument plan.LockD
 func universalLockCoverageNames(tools map[string]*config.Tool) []string {
 	names := make([]string, 0, len(tools))
 	for name, tool := range tools {
-		if tool == nil || len(tool.Methods) == 0 {
+		if tool == nil || (len(tool.Methods) == 0 && !tool.HasClosedCandidateOrder()) {
 			continue
 		}
 		names = append(names, name)

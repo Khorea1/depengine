@@ -59,6 +59,7 @@ func newInitCmd() *cobra.Command {
   depengine init --add nvim --dry-run     # preview without creating files
   depengine init --from-state             # adopt installed tools from tracked state
   depengine init --from-manifest --dry-run  # adopt personal manifest entries without writing
+  depengine init --schema depends.lua --add fd,bat
   depengine init --schema path/to/schema.toml`,
 		GroupID: groupManage,
 		Args:    cobra.NoArgs,
@@ -115,14 +116,19 @@ func runInit(cmd *cobra.Command, output, addTools string, interactive, dryRun bo
 		}
 	}
 
+	lua := filepath.Ext(path) == ".lua"
+	if interactive && lua {
+		_, _ = fmt.Fprintln(stderr, "error: interactive init only writes TOML; use --add for Lua")
+		return exitWithCode(2)
+	}
 	if interactive {
 		return runInteractiveInit(path, cmd.InOrStdin(), stdout, stderr, dryRun)
 	}
 
 	toolsSection := "# No tools declared yet. Add the tools this project needs to [tools].\n"
+	var quoted []string
 	if addTools != "" {
 		names := strings.Split(addTools, ",")
-		var quoted []string
 		for _, n := range names {
 			n = strings.TrimSpace(n)
 			if n == "" {
@@ -139,6 +145,13 @@ func runInit(cmd *cobra.Command, output, addTools string, interactive, dryRun bo
 	}
 
 	template := fmt.Sprintf(initTemplate, filepath.Base(path), toolsSection)
+	if lua {
+		template = fmt.Sprintf("return {\n  schema_version = 1,\n  tools = { %s },\n}\n", strings.Join(quoted, ", "))
+		if _, err := config.ParseProjectSchemaBytes(path, []byte(template), nil); err != nil {
+			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
+			return exitWithCode(2)
+		}
+	}
 	if dryRun {
 		_, _ = fmt.Fprintf(stderr, "Preview: %s (not written)\n", path)
 		_, _ = io.WriteString(stdout, template)
@@ -170,6 +183,10 @@ func runInit(cmd *cobra.Command, output, addTools string, interactive, dryRun bo
 		msg += " — no tools declared yet"
 	}
 	_, _ = fmt.Fprintln(stdout, styled(color, ansiGreen, msg))
+	if lua {
+		_, _ = fmt.Fprintf(stderr, "Next: provide recipes for the requested tools and run depengine validate --schema %q.\n", path)
+		return nil
+	}
 	if addTools == "" {
 		_, _ = fmt.Fprintln(stderr, "Next: edit [tools] to declare the tools this project needs, then run 'depengine validate' and 'depengine install --dry-run'.")
 	} else {

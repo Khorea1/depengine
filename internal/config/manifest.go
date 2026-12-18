@@ -110,6 +110,9 @@ func ResolveSchemaFromFiles(schemaPath string, manifestPaths ...string) (*Schema
 		}
 	}
 	applyOptionalSelection(merged, resolveOptionalSelection(s, preference, nil))
+	if err := validateLuaRoles(s, merged); err != nil {
+		return nil, err
+	}
 	return merged, nil
 }
 
@@ -620,6 +623,14 @@ func mergeTools(lower, upper *Tool, pc *provenanceCollector, st *provenanceState
 			}
 
 		case MergeMethods:
+			if upper.luaRole == luaStrategies {
+				// No hidden lower candidates, method requirements or hooks survive.
+				result.Methods = cloneMethods(upper.Methods)
+				st.declare(tf.name, upperLayer, schemaVal)
+				st.setOrigin(tf.name, upperLayer)
+				pc.record(tf.name, upperLayer, schemaVal, manifestVal, result.Methods, st.valuesCopy(tf.name), st.overriddenFor(tf.name, upperLayer))
+				continue
+			}
 			result.Methods = mergeMethodSlices(lower.Methods, upper.Methods, pc)
 			if upperDeclared {
 				st.declare(tf.name, upperLayer, schemaVal)

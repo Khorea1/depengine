@@ -43,6 +43,9 @@ func addTools(path string, names []string, dryRun bool, cmd *cobra.Command) erro
 			return fmt.Errorf("invalid tool name %q", name)
 		}
 	}
+	if filepath.Ext(path) == ".lua" {
+		return fmt.Errorf("add only edits TOML; append the names to the Lua tools list in %s", path)
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return fmt.Errorf("inspect schema %s: %w", path, err)

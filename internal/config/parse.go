@@ -122,12 +122,12 @@ func (e *SchemaCodeError) Error() string {
 	return fmt.Sprintf("%s:%d: [%s] %s", e.Path, e.Line, e.Code, e.Msg)
 }
 
-// ParseProjectSchema loads and normalizes a project schema.toml.
+// ParseProjectSchema loads and normalizes a project TOML or Lua schema.
 func ParseProjectSchema(path string, m map[string]string) (*Schema, error) {
 	return parseDocument(path, m, "tools", "schema_version", false)
 }
 
-// ParseManifest loads and normalizes a personal manifest.toml.
+// ParseManifest loads and normalizes a personal TOML or Lua manifest.
 func ParseManifest(path string, m map[string]string) (*Schema, error) {
 	return parseDocument(path, m, "packages", "schema_version", false)
 }
@@ -155,7 +155,7 @@ func ParseProjectSchemaBytes(path string, raw []byte, m map[string]string) (*Sch
 	return parseDocumentBytes(path, raw, m, "tools", "schema_version", false)
 }
 
-// parseDocument loads, decodes and normalizes a depengine TOML document. It produces a
+// parseDocument loads, decodes and normalizes a depengine declaration. It produces a
 // flat Schema where the three declaration shapes (simple list, inline table,
 // full [tools.X] block) all collapse into Tool + MethodCandidate pairs. The
 // substitution map m is applied to every string leaf during normalization:
@@ -172,7 +172,7 @@ func ParseProjectSchemaBytes(path string, raw []byte, m map[string]string) (*Sch
 //   - the `simple` list is processed first; an inline table redeclaring a
 //     simple tool is an error (SchemaCodeError with Code "E_DUPE_TOOL").
 func parseDocument(path string, m map[string]string, sectionName, versionField string, recipe bool) (*Schema, error) {
-	rawBytes, err := os.ReadFile(path) // #nosec G304 -- Parsing an explicitly selected schema/manifest path is this package's contract.
+	rawBytes, err := ReadDeclaration(path)
 	if err != nil {
 		return nil, &ParseSchemaError{Err: fmt.Errorf("reading schema %s: %w", path, err)}
 	}
@@ -185,7 +185,16 @@ func parseDocumentBytes(path string, rawBytes []byte, m map[string]string, secti
 	}
 
 	var raw map[string]any
-	if err := toml.Unmarshal(rawBytes, &raw); err != nil {
+	var roles map[string]luaRole
+	diagnostic := func(err error) error { return enrichSchemaError(err, rawBytes) }
+	if filepath.Ext(path) == ".lua" {
+		var err error
+		raw, roles, err = luaDocument(rawBytes, sectionName, versionField, recipe)
+		if err != nil {
+			return nil, &ParseSchemaError{Err: fmt.Errorf("parse Lua %s: %w", path, err)}
+		}
+		diagnostic = luaDiagnostic
+	} else if err := toml.Unmarshal(rawBytes, &raw); err != nil {
 		return nil, &ParseSchemaError{Err: fmt.Errorf("parse TOML %s: %w", path, err)}
 	}
 
@@ -193,11 +202,11 @@ func parseDocumentBytes(path string, rawBytes []byte, m map[string]string, secti
 	// expanding a placeholder there would make the candidate sequence depend
 	// on the parsing host (ADR-007).
 	if err := validateOrderSelectorsBeforeExpansion(raw, sectionName); err != nil {
-		return nil, &ParseSchemaError{Err: fmt.Errorf("%s: %w", path, enrichSchemaError(err, rawBytes))}
+		return nil, &ParseSchemaError{Err: fmt.Errorf("%s: %w", path, diagnostic(err))}
 	}
 
 	if err := validateOptionalNamesBeforeExpansion(raw, sectionName); err != nil {
-		return nil, &ParseSchemaError{Err: fmt.Errorf("%s: %w", path, enrichSchemaError(err, rawBytes))}
+		return nil, &ParseSchemaError{Err: fmt.Errorf("%s: %w", path, diagnostic(err))}
 	}
 
 	// {arch}/{os} are deliberately withheld from this first, whole-tree
@@ -235,7 +244,7 @@ func parseDocumentBytes(path string, rawBytes []byte, m map[string]string, secti
 	raw = expanded
 
 	if err := validateRawSchema(raw, sectionName, versionField, recipe); err != nil {
-		return nil, &ParseSchemaError{Err: fmt.Errorf("%s: %w", path, enrichSchemaError(err, rawBytes))}
+		return nil, &ParseSchemaError{Err: fmt.Errorf("%s: %w", path, diagnostic(err))}
 	}
 
 	// Extract rawTools from the specified section.
@@ -251,6 +260,14 @@ func parseDocumentBytes(path string, rawBytes []byte, m map[string]string, secti
 		return nil, &ParseSchemaError{Err: err}
 	}
 
+	for name, role := range roles {
+		tools[name].luaRole = role
+		if role == luaStrategies {
+			// Presence clears both parts of an inherited legacy policy during merge.
+			tools[name].presence["MethodOnly"] = true
+			tools[name].presence["MethodPrefer"] = true
+		}
+	}
 	allowNewTools := false
 	if sectionName == "packages" && !recipe {
 		if manifestRaw, ok := raw["manifest"]; ok {

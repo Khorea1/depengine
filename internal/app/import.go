@@ -33,7 +33,7 @@ func newImportCmd() *cobra.Command {
 	expectedDigest := new(string)
 
 	cmd := &cobra.Command{
-		Use:     "import <recipe.toml>",
+		Use:     "import <recipe>",
 		Short:   ifPT("Importar uma receita declarativa para o catálogo", "Import a declarative recipe into the catalog"),
 		GroupID: groupManage,
 		Long: ifPT(
@@ -41,7 +41,7 @@ func newImportCmd() *cobra.Command {
 			"Validate a recipe before writing it to the catalog: preview declared origins, integrity and candidates; reject arbitrary code and credential references; require a checksum and warn about TOFU. Use --expected-digest to verify a separately trusted recipe identity.",
 		),
 		Example: `  depengine import ./fd.toml --dry-run   # preview origin, integrity and candidates
-  depengine import ./fd.toml --dry-run --json  # inspect the preview in scripts
+  depengine import ./fd.lua --dry-run --json  # inspect the preview in scripts
   depengine import ./fd.toml --force     # replace an existing recipe
   depengine import ./fd.toml --expected-digest sha256:YOUR_TRUSTED_DIGEST  # verify an out-of-band pin`,
 		Args: cobra.ExactArgs(1),
@@ -148,7 +148,7 @@ func runImportToFormatPinned(opts importOptions) error {
 		return reject(3, fmt.Sprintf("resolve recipe path: %v", err))
 	}
 	preflight.Source = abs
-	raw, err := os.ReadFile(abs) // #nosec G304 -- the recipe path is the operator's explicit argument.
+	raw, err := config.ReadDeclaration(abs)
 	if err != nil {
 		return reject(3, fmt.Sprintf("read recipe: %v", err))
 	}
@@ -159,7 +159,7 @@ func runImportToFormatPinned(opts importOptions) error {
 		if !hasPrefix || len(value) != 64 || value != strings.ToLower(value) || decodeErr != nil {
 			return reject(2, "invalid --expected-digest: expected sha256:<64 lowercase hex characters>")
 		}
-		actual, err := config.CanonicalRecipeDigest(raw)
+		actual, err := config.RecipeFileDigest(abs, raw)
 		if err != nil {
 			return reject(2, fmt.Sprintf("canonicalize recipe: %v", err))
 		}
@@ -196,7 +196,18 @@ func runImportToFormatPinned(opts importOptions) error {
 		return reject(2, "no catalog root configured; pass --catalog or set DEPENGINE_CATALOG")
 	}
 	destRoot := roots[0]
-	dest := filepath.Join(destRoot, name+".toml")
+	ext, other := ".toml", ".lua"
+	if filepath.Ext(abs) == ".lua" {
+		ext, other = other, ext
+	}
+	dest := filepath.Join(destRoot, name+ext)
+	// Avoid silently masking an existing recipe or writing an unreachable one.
+	sibling := filepath.Join(destRoot, name+other)
+	if _, statErr := os.Lstat(sibling); statErr == nil {
+		return reject(2, fmt.Sprintf("catalog already contains a different format for %q: %s", name, sibling))
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return reject(3, fmt.Sprintf("cannot inspect %s: %v", sibling, statErr))
+	}
 	preflight.Destination = dest
 
 	report, err := inspectImportRecipe(abs, name, tool, raw)
@@ -302,7 +313,7 @@ func singleRecipeTool(recipe *config.Schema) (string, *config.Tool) {
 // inspectImportRecipe computes the preview and every blocking finding without
 // touching the filesystem beyond the source read.
 func inspectImportRecipe(source, name string, tool *config.Tool, raw []byte) (*importReport, error) {
-	digest, err := config.CanonicalRecipeDigest(raw)
+	digest, err := config.RecipeFileDigest(source, raw)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", source, err)
 	}

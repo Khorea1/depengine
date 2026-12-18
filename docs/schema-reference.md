@@ -11,6 +11,9 @@ A schema declares **tools** and one or more **install methods** for each tool.
 depengine tries candidates in configured priority order until one succeeds.
 TOML declaration order does not choose that priority.
 
+[Experimental Lua declarations](design/lua/uso.md) use the same method
+contracts and planner. Use explicit `.lua` paths for projects and manifests.
+
 ### Explicit candidates and closed order
 
 The opt-in `candidates` and `candidate_order` fields use the same syntax in
@@ -35,7 +38,9 @@ candidate with that identity; an upper legacy declaration retains legacy
 field-merge behavior. Other identities remain available, so `candidates = []`
 does not remove lower candidates. An explicit `candidate_order` is an
 exhaustive literal sequence, not a kind selector: an empty list selects no
-candidates. It replaces a lower layer's order. Do not combine `candidates`
+candidates. An explicitly empty order blocks execution and frozen lock
+validation. Only a tool without methods or a closed order can act as a
+virtual group. The closed order replaces a lower layer's order. Do not combine `candidates`
 with legacy method declarations in one tool table, or `candidate_order` with
 `method_prefer` or `method_only`. Legacy declarations without these fields
 retain their existing v1 behavior.
@@ -673,7 +678,7 @@ method-level `when`, when present, constrains every distribution further.
 
 `asset` also accepts an explicit regex, `asset = { regex = '...' }`, both as
 the principal method field and inside distribution overrides, matched
-with RE2, case-insensitively and anchored by depengine as `^(?:...)`. `{version}`,
+with RE2, case-insensitively and anchored by depengine as `^(?:...)$`. `{version}`,
 `{arch_any}`, and `{os_any}` expand to the same escaped groups as in literal
 patterns; everything else is regex. Invalid expressions, zero matches, and
 multiple matches are all errors: never heuristics, ordering, or scoring.
@@ -1363,7 +1368,7 @@ engine evaluates all non-empty fields against the detected system facts:
 | `init_system` | `string[]` | Exact (case-insensitive) | `systemd`, `openrc`, `runit`, `sysvinit` |
 | `is_wsl` | `bool` | Three-state | `true` needs a positive detection; `false` needs a conclusive negative; an inconclusive probe matches neither |
 | `is_container` | `bool` | Three-state | Same rule as `is_wsl` |
-| `is_android` | `bool` | Three-state | Detected via Termux env vars. Needed because `os` reports `linux` on Termux: `os = ["android"]` never matches there |
+| `is_android` | `bool` | Exact boolean | Uses Termux environment markers or Android build properties. Use this field instead of `os = ["android"]`: Termux reports `os = "linux"`. |
 
 OpenWrt 25.12 and later resolve to the `openwrt` clan, whose native manager is
 `apk`; 24.10 and older resolve to the legacy `opkg` clan. A `distro_family`

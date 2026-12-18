@@ -16,7 +16,7 @@ func TestArityErrorsCarryUsageAndExitTwo(t *testing.T) {
 		args      []string
 		wantUsage string
 	}{
-		{name: "import without file", args: []string{"import"}, wantUsage: "depengine import <recipe.toml>"},
+		{name: "import without file", args: []string{"import"}, wantUsage: "depengine import <recipe>"},
 		{name: "why with two tools", args: []string{"why", "fd", "extra"}, wantUsage: "depengine why [tool]"},
 		{name: "why --all with a tool", args: []string{"why", "--all", "fd"}, wantUsage: "depengine why [tool]"},
 		{name: "validate with an argument", args: []string{"validate", "extra"}, wantUsage: "depengine validate"},

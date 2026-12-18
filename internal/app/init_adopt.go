@@ -41,6 +41,10 @@ type initAdoptOptions struct {
 // knowledge instead of asking the user to retype tool names.
 func runInitAdopt(opts initAdoptOptions) error {
 	path := opts.Output
+	if filepath.Ext(path) == ".lua" {
+		_, _ = fmt.Fprintln(os.Stderr, "error: adoption only writes TOML; choose another output path")
+		return exitWithCode(2)
+	}
 	if path == "" {
 		path = config.DefaultSchemaFilename
 	}
@@ -236,6 +240,9 @@ func adoptFromManifest(spec string) ([]adoptedTool, string, error) {
 	}
 	if path == "" {
 		return nil, "", fmt.Errorf("cannot determine the manifest path; pass --from-manifest=<path>")
+	}
+	if filepath.Ext(path) == ".lua" {
+		return nil, "", fmt.Errorf("cannot adopt Lua strategies as TOML shorthand without losing candidate identity")
 	}
 	manifest, err := config.ParseManifest(path, nil)
 	if err != nil {
