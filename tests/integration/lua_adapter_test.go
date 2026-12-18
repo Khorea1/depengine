@@ -63,6 +63,11 @@ npm={pkg="demo",version="1.2.3"}
 		t.Fatalf("missing pin: %d %s", code, out)
 	}
 	pin(source)
+	t.Setenv("DEPENGINE_LUA_ADAPTER", filepath.Join(root, "missing.lua"))
+	if out, code := runDepengine(install...); code == 0 || !strings.Contains(out, "missing.lua") {
+		t.Fatalf("missing file: %d %s", code, out)
+	}
+	t.Setenv("DEPENGINE_LUA_ADAPTER", path)
 	override := `local req = ...
 if req.phase == "resolve" then return {version="other"} end
 ` + string(source)
@@ -84,6 +89,16 @@ if req.phase == "resolve" then return {version="other"} end
 			t.Fatalf("%v: %d %s", cmd, code, out)
 		}
 	}
+	luaSchema := write("depends.lua", `return {schema_version=1, tools={
+		{name="demo", strategies={{method="npm", pkg="demo", version="1.2.3"}}}
+	}}`, 0600)
+	out, code := runDepengine("install", "--schema", luaSchema, "--no-manifest", "--no-catalog")
+	if code != 0 || strings.Contains(out, "git add schema.toml") || !strings.Contains(out, "depends.lua") {
+		t.Fatalf("Lua project with external adapter: %d %s", code, out)
+	}
+	if out, code := runDepengine("remove", "demo", "--schema", luaSchema); code != 0 {
+		t.Fatalf("Lua project removal: %d %s", code, out)
+	}
 	raw, err := os.ReadFile(filepath.Join(root, "calls")) // #nosec G304 -- test fixture
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +109,8 @@ if req.phase == "resolve" then return {version="other"} end
 			mutations = append(mutations, line)
 		}
 	}
-	if strings.Join(mutations, "\n") != "install -g demo@1.2.3 --allow-scripts=demo\nuninstall -g demo" {
+	const cycle = "install -g demo@1.2.3 --allow-scripts=demo\nuninstall -g demo"
+	if strings.Join(mutations, "\n") != cycle+"\n"+cycle {
 		t.Fatalf("unexpected npm trace: %s", raw)
 	}
 }
