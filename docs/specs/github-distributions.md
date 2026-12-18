@@ -78,6 +78,11 @@ parser, validator, and JSON Schema.
    assets, forbidden format, bad checksum) is an explicit error, never silent
    fallback to another method.
 
+8. A candidate without a matching distribution contributes no host lock
+   coverage. `update` and frozen v2 validation still consider later candidates.
+   A matching fallback requires a projection entry. `why` reports
+   `no_distribution` for the skipped candidate.
+
 ## Asset matching
 
 Literal templates keep current behavior. Regex form (`asset = { regex = "..." }`):

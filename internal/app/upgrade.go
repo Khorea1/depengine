@@ -74,7 +74,7 @@ func newUpgradeCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(upgradeSchema, "schema", defaultSchemaPath(), "path to schema.toml")
+	f.StringVar(upgradeSchema, "schema", defaultSchemaPath(), "path to project schema (.toml or .lua)")
 	f.StringVar(upgradeLock, "lock", "", "lockfile to read (default: derived from schema path)")
 	f.StringVar(upgradeManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(upgradeNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")

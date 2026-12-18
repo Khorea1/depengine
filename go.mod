@@ -3,6 +3,7 @@ module github.com/Khorea1/depengine
 go 1.27.5
 
 require (
+	github.com/arnodel/golua v0.4.1
 	github.com/klauspost/compress v1.20.5
 	github.com/pelletier/go-toml/v2 v2.2.4
 	github.com/spf13/cobra v1.8.1

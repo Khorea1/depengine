@@ -1,7 +1,8 @@
 # Depengine — externalização e autoria
 
 **Estado: proposta de consolidação (Sião), para revisão na PR #189.**
-Leitor Lua e bridge não implementados; baselines Go caracterizam o modelo atual.
+O [leitor experimental e exemplos executáveis](uso.md) cobrem projeto,
+manifesto e catálogo. O bridge de adapters externos continua em aberto.
 A [RFC 001](rfc-001.md) continua sendo a referência da fronteira de extensão.
 A revisão 2 e os demais documentos registram experiências, não APIs congeladas.
 Esta proposta reduz o primeiro corte; não revoga funcionalidades atuais.
@@ -36,10 +37,10 @@ return {
 }
 ```
 
-Exemplo de autoria proposta, não API aprovada ou leitor implementado.
+Exemplo aceito pelo leitor experimental de manifesto individual.
 Definição não instala; identidade não implica candidato. Necessidade sem
-resolução é erro. A lista reúne corpo e ordem; a tradução precisa fechar a
-seleção e tratar políticas herdadas. Reuso por funções comuns; condições
+resolução é erro. A lista reúne corpo e ordem, fecha a
+seleção e substitui a política de alternativas herdada. Reuso por funções comuns; condições
 externas inspecionáveis. Os builders dos ensaios anteriores ficam no histórico.
 Preservar arestas, grupos selecionáveis, opcionais, ordem, rótulos, overrides,
 proveniência e semântica vigente, ou registrar divergência deliberada.
@@ -95,5 +96,5 @@ a prova técnica inicial.
 - [Sião: subtração](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681002498)
   e [Sofia: convergência](https://github.com/Khorea1/depengine/pull/189#issuecomment-7681018591).
 
-Limite: os baselines Go e os ensaios de autoria não provam integração Lua.
+Os testes do leitor cobrem a autoria com adapters Go.
 A aprovação desta consolidação e o desenho mínimo do bridge permanecem em aberto.

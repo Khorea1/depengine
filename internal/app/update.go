@@ -62,7 +62,7 @@ func newUpdateCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(updateSchema, "schema", defaultSchemaPath(), "path to schema.toml")
+	f.StringVar(updateSchema, "schema", defaultSchemaPath(), "path to project schema (.toml or .lua)")
 	f.StringVar(updateManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(updateNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, updateCatalog, updateNoCatalog)

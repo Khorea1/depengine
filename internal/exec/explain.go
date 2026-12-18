@@ -90,12 +90,20 @@ func (ex *Executor) ExplainToolWithTrackedTools(ctx context.Context, tool *confi
 	return ex.explainTool(ctx, tool, clan, source.NewManagerWithScoopRuntime(ex.rn, true, ex.scoopRuntime), tools)
 }
 
+func selectionFailure(tool *config.Tool, err error) []MethodAttempt {
+	code := "invalid_candidate_order"
+	if tool.EmptyCandidateOrder() {
+		code = "empty_candidate_order"
+	}
+	return []MethodAttempt{{Status: "failed", ReasonCode: code, Error: err.Error()}}
+}
+
 // ExplainToolWithRecovery annotates a snapshot with its first recovery boundary.
 // Install resolves all pending recovery before evaluating any new candidate.
 // Do not probe candidates or predict their selection until recovery is complete.
 func (ex *Executor) ExplainToolWithRecovery(ctx context.Context, tool *config.Tool, clan string, tools map[string]depstate.ToolState, recovery []RecoveryFinding) []MethodAttempt {
-	if err := tool.CandidateOrderError(); err != nil {
-		return []MethodAttempt{{Status: "failed", ReasonCode: "invalid_candidate_order", Error: err.Error()}}
+	if err := tool.SelectionError(); err != nil {
+		return selectionFailure(tool, err)
 	}
 	if len(recovery) != 0 && len(tool.Methods) != 0 {
 		return blockedByRecovery(tool, ex.SelectedMethods(tool, clan), recovery[0])
@@ -132,8 +140,8 @@ func blockedByRecovery(tool *config.Tool, methods []*config.MethodCandidate, fin
 }
 
 func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan string, manager *source.Manager, trackedTools map[string]depstate.ToolState) []MethodAttempt {
-	if err := tool.CandidateOrderError(); err != nil {
-		return []MethodAttempt{{Status: "failed", ReasonCode: "invalid_candidate_order", Error: err.Error()}}
+	if err := tool.SelectionError(); err != nil {
+		return selectionFailure(tool, err)
 	}
 	ctx = omitToolSecretEnvironment(ctx, tool)
 	var tracked *depstate.ToolState
@@ -436,7 +444,7 @@ type CheckResult struct {
 }
 
 func (ex *Executor) CheckDesiredState(ctx context.Context, tool *config.Tool, clan string, live bool) (CheckResult, error) {
-	if err := tool.CandidateOrderError(); err != nil {
+	if err := tool.SelectionError(); err != nil {
 		return CheckResult{}, err
 	}
 	ctx = omitToolSecretEnvironment(ctx, tool)
@@ -446,7 +454,7 @@ func (ex *Executor) CheckDesiredState(ctx context.Context, tool *config.Tool, cl
 		if method.When != nil && !method.When.Match(ex.facts) {
 			continue
 		}
-		specialized, skipStatus, specErr := ex.specializeMethodForHost(method)
+		specialized, skipStatus, specErr := ex.specializeMethodForHost(method, clan)
 		if specErr != nil {
 			// Terminal: a later satisfied method must not hide an earlier
 			// ambiguity or invalid configuration. The serial executor

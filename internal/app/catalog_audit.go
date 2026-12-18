@@ -96,7 +96,7 @@ func catalogAuditFailure(cmd *cobra.Command, format string, err error) error {
 	return exitWithCode(2)
 }
 
-// auditCatalogRoots independently validates every on-disk *.toml. It does not
+// auditCatalogRoots independently validates every on-disk TOML/Lua recipe. It does not
 // use Lookup (which would hide shadowed files), contact the network or mutate
 // catalog files. Errors within a recipe do not suppress other findings.
 func auditCatalogRoots(roots []string, allowMissing bool) (*catalogAuditReport, error) {
@@ -113,18 +113,26 @@ func auditCatalogRoots(roots []string, allowMissing bool) (*catalogAuditReport, 
 		if err != nil {
 			return nil, fmt.Errorf("catalog root %s: list: %w", root, err)
 		}
+		// Lookup prefers TOML over Lua in the same root, but ReadDir
+		// sorts x.lua before x.toml. Precompute those local winners.
+		for _, dirent := range entries {
+			if name, ok := strings.CutSuffix(dirent.Name(), ".toml"); ok && seen[name] == "" {
+				seen[name] = filepath.Join(root, dirent.Name())
+			}
+		}
 		for _, dirent := range entries {
 			filename := dirent.Name()
-			if !strings.HasSuffix(filename, ".toml") {
+			ext := filepath.Ext(filename)
+			if ext != ".toml" && ext != ".lua" {
 				continue
 			}
-			name := strings.TrimSuffix(filename, ".toml")
+			name := strings.TrimSuffix(filename, ext)
 			file := filepath.Join(root, filename)
 			entry := catalogAuditEntry{
 				Name: name, Source: file, RootIndex: index,
 				Candidates: []importCandidate{}, Warnings: []string{}, Errors: []string{},
 			}
-			if winner, exists := seen[name]; exists {
+			if winner, exists := seen[name]; exists && winner != file {
 				entry.ShadowedBy = winner
 			} else {
 				seen[name] = file
@@ -158,7 +166,7 @@ func auditCatalogRoots(roots []string, allowMissing bool) (*catalogAuditReport, 
 }
 
 func auditRecipeFile(entry *catalogAuditEntry) {
-	raw, err := os.ReadFile(entry.Source) // #nosec G304 -- source is within an operator-chosen catalog root.
+	raw, err := config.ReadDeclaration(entry.Source)
 	if err != nil {
 		entry.Errors = append(entry.Errors, fmt.Sprintf("read recipe: %v", err))
 		return

@@ -55,7 +55,7 @@ func newRemoveCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.BoolVar(removeAll, "all", false, "remove all tools")
 	f.BoolVar(removeDryRun, "dry-run", false, "show what would be removed")
-	f.StringVar(removeSchema, "schema", "", "path to schema.toml (optional, for validation)")
+	f.StringVar(removeSchema, "schema", "", "path to project schema (.toml or .lua) (optional, for validation)")
 	f.StringVar(removeManifest, "manifest", "", "path to personal manifest (requires --schema)")
 	f.StringVar(removeOnly, "only", "", "only remove specific tool (alternative to positional arg)")
 	f.BoolVar(removeForce, "force", false, "skip confirmation when removing all tools")

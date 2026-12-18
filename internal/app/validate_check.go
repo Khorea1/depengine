@@ -36,8 +36,9 @@ func newValidateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "validate",
 		Aliases: []string{"lint"},
-		Short:   ifPT("Validar schema.toml", "Validate schema.toml"),
+		Short:   ifPT("Validar projeto TOML ou Lua", "Validate a TOML or Lua project"),
 		Example: `  depengine validate                     # parse and validate schema.toml
+  depengine validate --schema depends.lua --manifest manifest.lua
   depengine validate --strict            # warnings become errors
   depengine validate --check-env --format json`,
 		GroupID: groupInspect,
@@ -51,7 +52,7 @@ func newValidateCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(validateSchema, "schema", defaultSchemaPath(), "path to schema.toml")
+	f.StringVar(validateSchema, "schema", defaultSchemaPath(), "path to project schema (.toml or .lua)")
 	f.StringVar(validateManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(validateNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	f.StringArrayVar(validateCatalog, "catalog", nil, "path to a recipe catalog root (repeatable; default: platform config dir/depengine/catalog)")
@@ -264,7 +265,7 @@ func newCheckCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(checkSchema, "schema", defaultSchemaPath(), "path to schema.toml")
+	f.StringVar(checkSchema, "schema", defaultSchemaPath(), "path to project schema (.toml or .lua)")
 	f.StringVar(checkManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(checkNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
 	addCatalogFlags(cmd, checkCatalog, checkNoCatalog)

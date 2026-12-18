@@ -40,7 +40,7 @@ func (ex *Executor) identifyBatchCandidates(ctx context.Context, rc *runContext,
 			if method.When != nil && !method.When.Match(ex.facts) {
 				continue
 			}
-			specialized, skipStatus, specErr := ex.specializeMethodForHost(method)
+			specialized, skipStatus, specErr := ex.specializeMethodForHost(method, rc.clan)
 			if specErr != nil {
 				// Like capability mismatches below: defer to the serial
 				// path, which records the terminal ambiguity failure.

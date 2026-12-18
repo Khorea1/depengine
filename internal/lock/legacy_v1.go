@@ -29,6 +29,9 @@ func validateFrozenV1(s *config.Schema, l *Lock) error {
 		if tool == nil {
 			return fmt.Errorf("lock: frozen validation requires a valid tool %q", name)
 		}
+		if err := tool.SelectionError(); err != nil {
+			return fmt.Errorf("lock: frozen validation: %w", err)
+		}
 		for _, method := range tool.Methods {
 			if method == nil {
 				return fmt.Errorf("lock: frozen validation requires a valid method for tool %q", name)

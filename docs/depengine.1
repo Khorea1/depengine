@@ -179,13 +179,13 @@ Examples:
 .B "depengine help [command] [flags]"
 Help about any command
 .TP
-.B "depengine import <recipe.toml> [flags]"
+.B "depengine import <recipe> [flags]"
 Validate a recipe before writing it to the catalog: preview declared origins, integrity and candidates; reject arbitrary code and credential references; require a checksum and warn about TOFU. Use \-\-expected\-digest to verify a separately trusted recipe identity.
 .PP
 Examples:
 .nf
   depengine import ./fd.toml \-\-dry\-run   # preview origin, integrity and candidates
-  depengine import ./fd.toml \-\-dry\-run \-\-json  # inspect the preview in scripts
+  depengine import ./fd.lua \-\-dry\-run \-\-json  # inspect the preview in scripts
   depengine import ./fd.toml \-\-force     # replace an existing recipe
   depengine import ./fd.toml \-\-expected\-digest sha256:YOUR_TRUSTED_DIGEST  # verify an out\-of\-band pin
 .fi
@@ -200,6 +200,7 @@ Examples:
   depengine init \-\-add nvim \-\-dry\-run     # preview without creating files
   depengine init \-\-from\-state             # adopt installed tools from tracked state
   depengine init \-\-from\-manifest \-\-dry\-run  # adopt personal manifest entries without writing
+  depengine init \-\-schema depends.lua \-\-add fd,bat
   depengine init \-\-schema path/to/schema.toml
 .fi
 .TP
@@ -318,12 +319,13 @@ Examples:
 .fi
 .TP
 .B "depengine validate [flags]"
-Validate schema.toml
+Validate a TOML or Lua project
 Aliases: lint.
 .PP
 Examples:
 .nf
   depengine validate                     # parse and validate schema.toml
+  depengine validate \-\-schema depends.lua \-\-manifest manifest.lua
   depengine validate \-\-strict            # warnings become errors
   depengine validate \-\-check\-env \-\-format json
 .fi
@@ -386,7 +388,7 @@ disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
 disable personal manifest (default: auto\-detect) Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
-path to schema.toml (default: the path recorded in state) Scope: local. Default: .
+path to project schema (.toml or .lua) (default: the path recorded in state) Scope: local. Default: .
 .TP
 .B "\-\-strict"
 treat warnings as errors Scope: local. Default: false.
@@ -533,7 +535,7 @@ disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
 disable personal manifest (default: auto\-detect) Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
-path to schema.toml Scope: local. Default: schema.toml.
+path to project schema (.toml or .lua) Scope: local. Default: schema.toml.
 .TP
 .B "\-\-with\-optional <string>"
 enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .
@@ -672,7 +674,7 @@ only show subgraph for specific tool Scope: local. Default: .
 only show tools with any matching tag; comma\-separated tags are unioned Scope: local. Default: .
 .TP
 .B "\-\-schema <string>"
-path to schema.toml Scope: local. Default: schema.toml.
+path to project schema (.toml or .lua) Scope: local. Default: schema.toml.
 .TP
 .B "\-\-show\-inactive"
 include guard\-inactive edges in effective/resolved views Scope: local. Default: false.
@@ -799,7 +801,7 @@ only install tools with any matching tag; comma\-separated tags are unioned (e.g
 suppress live per\-tool status lines; show final per\-tool report Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
-path to schema.toml Scope: local. Default: schema.toml.
+path to project schema (.toml or .lua) Scope: local. Default: schema.toml.
 .TP
 .B "\-\-skip <string>"
 skip specific tools (comma\-separated) Scope: local. Default: .
@@ -895,7 +897,7 @@ only remove specific tool (alternative to positional arg) Scope: local. Default:
 suppress per\-tool status lines Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
-path to schema.toml (optional, for validation) Scope: local. Default: .
+path to project schema (.toml or .lua) (optional, for validation) Scope: local. Default: .
 .SS "depengine sbom flags"
 .TP
 .B "\-\-format <string>"
@@ -1049,7 +1051,7 @@ report obsolete lock metadata removed for tools absent from the full effective s
 suppress progress and the Next hint Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
-path to schema.toml Scope: local. Default: schema.toml.
+path to project schema (.toml or .lua) Scope: local. Default: schema.toml.
 .TP
 .B "\-v, \-\-verbose"
 include the resolved lock projection in the output Scope: local. Default: false.
@@ -1101,7 +1103,7 @@ only upgrade specific tool Scope: local. Default: .
 suppress per\-tool status lines Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
-path to schema.toml Scope: local. Default: schema.toml.
+path to project schema (.toml or .lua) Scope: local. Default: schema.toml.
 .TP
 .B "\-\-skip <string>"
 skip specific tools (comma\-separated) Scope: local. Default: .
@@ -1138,7 +1140,7 @@ disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
 disable personal manifest (default: auto\-detect) Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
-path to schema.toml Scope: local. Default: schema.toml.
+path to project schema (.toml or .lua) Scope: local. Default: schema.toml.
 .TP
 .B "\-\-strict"
 treat warnings as errors Scope: local. Default: false.
@@ -1182,7 +1184,7 @@ disable the recipe catalog (default: auto\-detect) Scope: local. Default: false.
 disable personal manifest (default: auto\-detect) Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
-path to schema.toml Scope: local. Default: schema.toml.
+path to project schema (.toml or .lua) Scope: local. Default: schema.toml.
 .TP
 .B "\-\-with\-optional <string>"
 enable all optional requirements, or only a comma\-separated list (=name,name) Scope: local. Default: .

@@ -50,10 +50,10 @@ func TestValidateFrozenForHostRejectsUncoveredCandidates(t *testing.T) {
 				{When: &config.Condition{Arch: []string{"x86_64"}}},
 			},
 		}}}},
-		{"no matching distribution", &config.Tool{Name: "foreign", Methods: []*config.MethodCandidate{{
+		{"no matching distribution but applicable fallback", &config.Tool{Name: "foreign", Methods: []*config.MethodCandidate{{
 			Kind: "http", Config: map[string]any{"url": "https://example.test/tool"},
 			Distributions: []config.Distribution{{When: &config.Condition{OS: []string{"windows"}}}},
-		}}}},
+		}, {Kind: "cargo", Config: map[string]any{"pkg": "foreign"}}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			schema := &config.Schema{Tools: map[string]*config.Tool{

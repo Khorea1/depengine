@@ -117,7 +117,7 @@ func (ex *Executor) gateStaticIntent(ac *candidateAttempt, result *ToolResult) a
 	// cannot change). Methods without distributions keep the exact
 	// pre-existing flow: passthrough returns the same pointer.
 	original := ac.method
-	specialized, skipStatus, specErr := ex.specializeMethodForHost(original)
+	specialized, skipStatus, specErr := ex.specializeMethodForHost(original, ac.run.clan)
 	if specErr != nil {
 		ex.failCandidate(ac, result, specErr.Error())
 		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "failed", "reason", specErr.Error())
@@ -142,6 +142,10 @@ func (ex *Executor) gateStaticIntent(ac *candidateAttempt, result *ToolResult) a
 	return proceed
 }
 
+func nativeTargetExcluded(method *config.MethodCandidate, clan string) bool {
+	return method != nil && method.Kind == "native" && method.Config["pkg"] == nil && method.Config["pkg_overrides"] != nil && pkgFromConfig(method, clan) == ""
+}
+
 // specializeMethodForHost applies distribution specialization to one method
 // candidate. It returns the effective candidate and "" to proceed, a skip
 // status to try the next method, or a terminal error (ambiguous manifest).
@@ -150,7 +154,12 @@ func (ex *Executor) gateStaticIntent(ac *candidateAttempt, result *ToolResult) a
 // as a skip status, never as an error, so any error here describes a broken
 // manifest — ambiguous selection or an invalid effective configuration —
 // that a fallback method must not hide.
-func (ex *Executor) specializeMethodForHost(method *config.MethodCandidate) (*config.MethodCandidate, string, error) {
+func (ex *Executor) specializeMethodForHost(method *config.MethodCandidate, clan string) (*config.MethodCandidate, string, error) {
+	// A manager-only map is a closed set of native targets. Never let
+	// the planner's package-name default create a target on another host.
+	if nativeTargetExcluded(method, clan) {
+		return nil, "skip_when", nil
+	}
 	specialized, err := config.SpecializeDistribution(method, ex.facts)
 	if err != nil {
 		return nil, "", &terminalError{err: err}

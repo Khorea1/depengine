@@ -78,9 +78,12 @@ func (ex *Executor) staticCandidateSelection(tool *config.Tool, method *config.M
 	if method.When != nil && !method.When.Match(ex.facts) {
 		return candidateSelection{intent: intent, method: method, status: "skip_when", reason: ReasonWhenNotMatched, err: fmt.Errorf("when condition not met: %s", method.When.Mismatch(ex.facts))}
 	}
-	specialized, skipStatus, specErr := ex.specializeMethodForHost(method)
+	specialized, skipStatus, specErr := ex.specializeMethodForHost(method, clan)
 	if specErr != nil {
 		return candidateSelection{intent: intent, method: method, status: "failed", reason: ReasonSpecializationFailed, err: specErr}
+	}
+	if skipStatus == "skip_when" {
+		return candidateSelection{intent: intent, method: method, status: skipStatus, reason: ReasonWhenNotMatched, err: fmt.Errorf("native package not declared for %s", clan)}
 	}
 	if skipStatus != "" {
 		return candidateSelection{intent: intent, method: method, status: skipStatus, reason: ReasonNoDistribution, err: fmt.Errorf("no distribution matches this host")}
@@ -96,10 +99,20 @@ func (ex *Executor) staticCandidateSelection(tool *config.Tool, method *config.M
 	return candidateSelection{intent: intent, method: method}
 }
 
+// A target exclusion never suppresses a later eligible fallback. Resolution
+// failures (e.g. a matching distribution with a missing asset) are distinct.
+func (s candidateSelection) excludedByTarget() bool {
+	switch s.status {
+	case "skip_when", "skip_capability", "skip_no_distribution":
+		return true
+	}
+	return false
+}
+
 // LockToolApplies reports whether selected candidates require lock coverage.
 // It performs no adapter or source probes.
 func (ex *Executor) LockToolApplies(tool *config.Tool, clan string) (bool, error) {
-	if err := tool.CandidateOrderError(); err != nil {
+	if err := tool.SelectionError(); err != nil {
 		return false, err
 	}
 	methods := ex.SelectedMethods(tool, clan)
@@ -108,9 +121,10 @@ func (ex *Executor) LockToolApplies(tool *config.Tool, clan string) (bool, error
 	}
 	for _, method := range methods {
 		selection := ex.staticCandidateSelection(tool, method, clan)
-		switch selection.status {
-		case "skip_when", "skip_capability":
+		if selection.excludedByTarget() {
 			continue
+		}
+		switch selection.status {
 		case "failed":
 			return false, selection.err
 		default:
@@ -172,7 +186,7 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 	if tool == nil {
 		return ResolvedCandidate{}, fmt.Errorf("resolve lock candidate: nil tool")
 	}
-	if err := tool.CandidateOrderError(); err != nil {
+	if err := tool.SelectionError(); err != nil {
 		return ResolvedCandidate{}, err
 	}
 	ctx = omitToolSecretEnvironment(ctx, tool)
@@ -186,7 +200,7 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 	for _, method := range ex.SelectedMethods(tool, clan) {
 		selection := ex.resolveCandidateForSelection(ctx, tool, method, clan)
 		if selection.err != nil {
-			if selection.status == "skip_when" || selection.status == "skip_capability" {
+			if selection.excludedByTarget() {
 				if lastErr == nil {
 					lastErr = selection.err
 				}

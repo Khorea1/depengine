@@ -26,7 +26,7 @@ func (ex *Executor) hasApplicableNativeMethod(rc *runContext) bool {
 	}
 	for _, tool := range rc.schema.Tools {
 		for _, mc := range rc.selectedMethods(tool) {
-			if mc.When != nil && !mc.When.Match(ex.facts) {
+			if nativeTargetExcluded(mc, rc.clan) || (mc.When != nil && !mc.When.Match(ex.facts)) {
 				continue
 			}
 			// Version-ineligible candidates cannot justify native index sync
@@ -58,7 +58,7 @@ func (ex *Executor) needsElevation(rc *runContext) bool {
 
 	for _, tool := range rc.schema.Tools {
 		for _, mc := range rc.selectedMethods(tool) {
-			if mc.When != nil && !mc.When.Match(ex.facts) {
+			if nativeTargetExcluded(mc, rc.clan) || (mc.When != nil && !mc.When.Match(ex.facts)) {
 				continue
 			}
 			// Version-ineligible candidates cannot justify native index sync
@@ -106,7 +106,11 @@ func methodTimeoutError(cause error, toolTimeout, methodTimeout time.Duration, e
 
 func (ex *Executor) Execute(ctx context.Context, s *config.Schema, clan string) (*ExecReport, error) {
 	for _, tool := range s.Tools {
-		if err := tool.CandidateOrderError(); err != nil {
+		// Dependency-only declarations are checked if their edge is reached.
+		if tool.EmptyCandidateOrder() && tool.DependencyOnly {
+			continue
+		}
+		if err := tool.SelectionError(); err != nil {
 			return nil, err
 		}
 	}
@@ -202,7 +206,7 @@ func (ex *Executor) recordCancelledTools(rc *runContext, levels [][]string) {
 				}
 			}
 			if result.Error == "execution cancelled" {
-				if len(rc.selectedMethods(tool)) == 0 {
+				if len(rc.selectedMethods(tool)) == 0 && !tool.EmptyCandidateOrder() {
 					result.Status = StatusVirtual
 					result.Error = ""
 				} else if !ex.allowArbitraryCode && ex.hasDangerousMethod(rc, tool) {
@@ -235,6 +239,11 @@ func (ex *Executor) executeToolWithResolution(ctx context.Context, rc *runContex
 	}
 	methods := rc.selectedMethods(tool)
 	if len(methods) == 0 {
+		if err := tool.SelectionError(); err != nil {
+			result.Status = StatusFailed
+			result.Error = err.Error()
+			return result
+		}
 		result.Status = StatusVirtual
 		ex.logDebug(ctx, "tool", "tool", tool.Name, "status", "virtual")
 		result.Duration = time.Since(toolStart).String()

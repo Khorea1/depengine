@@ -11,6 +11,9 @@ A schema declares **tools** and one or more **install methods** for each tool.
 depengine tries candidates in configured priority order until one succeeds.
 TOML declaration order does not choose that priority.
 
+[Experimental Lua declarations](design/lua/uso.md) use the same method
+contracts and planner. Use explicit `.lua` paths for projects and manifests.
+
 ### Explicit candidates and closed order
 
 The opt-in `candidates` and `candidate_order` fields use the same syntax in
@@ -35,7 +38,9 @@ candidate with that identity; an upper legacy declaration retains legacy
 field-merge behavior. Other identities remain available, so `candidates = []`
 does not remove lower candidates. An explicit `candidate_order` is an
 exhaustive literal sequence, not a kind selector: an empty list selects no
-candidates. It replaces a lower layer's order. Do not combine `candidates`
+candidates. An explicitly empty order blocks execution and frozen lock
+validation. Only a tool without methods or a closed order can act as a
+virtual group. The closed order replaces a lower layer's order. Do not combine `candidates`
 with legacy method declarations in one tool table, or `candidate_order` with
 `method_prefer` or `method_only`. Legacy declarations without these fields
 retain their existing v1 behavior.

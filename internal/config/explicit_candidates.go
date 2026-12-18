@@ -111,6 +111,21 @@ func validateCandidateIdentityLiterals(raw any, path string, errs *[]string) {
 	}
 }
 
+// EmptyCandidateOrder distinguishes an explicit refusal of all strategies
+// from a virtual dependency group, including after a layered merge.
+func (t *Tool) EmptyCandidateOrder() bool {
+	return t != nil && t.hasClosedCandidates && len(t.closedCandidates) == 0
+}
+
+// SelectionError is checked before execution, explanation and lock coverage.
+// An empty list is valid data but cannot fulfill an installation request.
+func (t *Tool) SelectionError() error {
+	if t.EmptyCandidateOrder() {
+		return fmt.Errorf("tool %q: no strategy allowed by explicit candidate_order (CandidateOrder)", t.Name)
+	}
+	return t.CandidateOrderError()
+}
+
 // CandidateOrderError reports an unresolved closed-order identity.
 func (t *Tool) CandidateOrderError() error {
 	if t == nil || !t.hasClosedCandidates {

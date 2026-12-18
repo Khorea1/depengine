@@ -1,6 +1,6 @@
 # Schema do manifesto individual — v0
 
-**Estado: proposta consolidada para a PR #189; leitor Lua e bridge não implementados.**
+**Estado experimental na PR #189.** Consulte o [guia executável](uso.md).
 Este documento fixa a forma que uma pessoa escreve para descrever **um software**
 e as decisões da rodada de revisão: A, C, D e E aceitos, e B convergido com a
 errata de `pkg_overrides`. A [autoria-manifest.md](autoria-manifest.md) registra
@@ -78,13 +78,9 @@ dois métodos).
 Não converte a ferramenta em grupo nem autoriza outro método. Omitir
 `strategies` é erro, não pedido de herança ou fallback.
 
-O significado para os consumidores ainda precisa de um motivo compartilhado
-entre `why`, lock e execução: hoje o executor trata seleção vazia como
-`StatusVirtual`, `why` identifica grupo virtual pela ausência de métodos
-declarados e o caminho `--frozen` pula `LockToolApplies` quando `Tool.Methods`
-está vazio. Uma ferramenta pedida como instalável deve reportar "sem estratégia
-por decisão do manifesto", com origem em `CandidateOrder`, em vez de sucesso
-virtual. Um grupo virtual com `requires` e sem métodos é o controle positivo.
+A execução e o lock rejeitam o pedido de instalação com ordem vazia.
+`why` informa `empty_candidate_order` e `--fields` mostra a camada responsável
+por `CandidateOrder`. Grupos virtuais continuam sem ordem fechada.
 
 ## Plataforma e distribuições (decisão D)
 
@@ -186,17 +182,14 @@ público de proveniência.
 
 ## Limites e pendências
 
-- Composição com catálogo legado: a lista única substitui a política de
-  alternativas da camada inferior, mas o merge atual preserva `method_only`
-  herdado e a validação rejeita a combinação com `candidate_order` (baseline de
-  `shfmt`). A ponte precisa tratar essa substituição e sua proveniência; até
-  lá, a composição conflitante deve ser rejeitada. Política do consumidor em
-  camada superior não é revogada.
-- Consumidores da lista vazia: motivo compartilhado entre `why`, lock e
-  execução, incluindo `--frozen` v2, antes de liberar `install`.
-- Fora do v0: `depends`, grupos e seleção; novos contratos de método
-  (`from_source`, `git`, etc.); leitor Lua/sandbox; lint de fonte; distribuição
-  e versionamento de adapters; paridade de plano/lock/status com o TOML.
+- A lista Lua substitui as alternativas e a política de seleção da camada
+  inferior, registrando a origem. Uma política conflitante do consumidor em
+  camada superior continua sendo erro. A sintaxe TOML mantém o merge legado.
+- O [guia](uso.md) descreve as extensões experimentais de projeto, grupos e
+  coleções, as cotas da VM e a verificação de duplicatas literais.
+- Descritores externos, distribuição de adapters e exportação automática de
+  declarações legadas permanecem propostas. O caso `acme` abaixo é um requisito
+  futuro para o registro de métodos.
 
 ## Fixtures sentinela
 

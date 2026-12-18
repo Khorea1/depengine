@@ -65,7 +65,7 @@ func newAuditCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(auditSchema, "schema", "", "path to schema.toml (default: the path recorded in state)")
+	f.StringVar(auditSchema, "schema", "", "path to project schema (.toml or .lua) (default: the path recorded in state)")
 	f.StringVar(auditLockPath, "lock", "", "lockfile to audit (default: derived from schema path)")
 	f.StringVar(auditManifest, "manifest", "", "path to personal manifest (default: $XDG_CONFIG_HOME/depengine/manifest.toml)")
 	f.BoolVar(auditNoManifest, "no-manifest", false, "disable personal manifest (default: auto-detect)")
