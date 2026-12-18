@@ -10,6 +10,7 @@ import (
 
 	"github.com/Khorea1/depengine/internal/lock"
 	"github.com/Khorea1/depengine/internal/plan"
+	"github.com/Khorea1/depengine/internal/run"
 )
 
 func writeExecutableFixture(t testing.TB, path, content string) {
@@ -55,6 +56,9 @@ case "$1" in
   *) exit 92 ;;
 esac
 `)
+	// Use the fixture's sudo, independent of any cached host elevator.
+	run.OverrideElevation("sudo")
+	t.Cleanup(func() { run.OverrideElevation("") })
 	writeExecutableFixture(t, filepath.Join(binDir, "sudo"), `#!/bin/sh
 case "$1" in -v) exit 0 ;; -n) shift ;; esac
 [ "$1" = pacman ] || exit 91
