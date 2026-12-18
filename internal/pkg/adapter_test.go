@@ -164,7 +164,7 @@ func TestAdapterInstallStagedRunsElevatedInstaller(t *testing.T) {
 		t.Fatalf("installStaged() error = %v", err)
 	}
 	call := fr.Calls[len(fr.Calls)-1]
-	if call.Name == "sudo" && len(call.Args) > 0 {
+	if run.IsElevationPrefix(call.Name) && len(call.Args) > 0 {
 		call.Name, call.Args = call.Args[0], call.Args[1:]
 	}
 	if call.Name != "installer" || len(call.Args) != 4 || call.Args[0] != "-pkg" || call.Args[1] != "/tmp/package.pkg" || call.Args[2] != "-target" || call.Args[3] != "/" {
