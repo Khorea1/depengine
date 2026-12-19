@@ -1081,7 +1081,7 @@ func (ex *Executor) finishExhausted(result *ToolResult, lastMethodKind string, t
 			result.Status = StatusFailed
 			break
 		}
-		if !(candidateSelection{status: m.Status}).excludedByTarget() {
+		if m.Status != "skip_when" {
 			result.Status = StatusSkippedUnavailable
 		}
 	}
