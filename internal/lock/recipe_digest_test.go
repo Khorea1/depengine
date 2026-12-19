@@ -84,7 +84,7 @@ func TestFrozenCatalogDigestTracksLookupSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("recipe_version = 1\n[packages.tool.http]\nurl = \"https://example.test/tool.tar.gz\"\nchecksum = \"sha256:abc\"\n")
+	write("recipe_version = 1\n[packages.tool.http]\nurl = \"https://example.test/tool.tar.gz\"\n")
 	catalog := config.NewCatalog([]string{root})
 	original, err := catalog.Lookup("tool")
 	if err != nil {
@@ -108,7 +108,7 @@ func TestFrozenCatalogDigestTracksLookupSnapshot(t *testing.T) {
 	}
 
 	// This changes a recipe field without changing the resolved method intent.
-	write("recipe_version = 1\n[packages.tool.http]\nurl = \"https://example.test/tool.tar.gz\"\nchecksum = \"sha256:abc\"\nextract_to = \"lib\"\n")
+	write("recipe_version = 1\n[packages.tool.http]\nurl = \"https://example.test/tool.tar.gz\"\nextract_to = \"lib\"\n")
 	updated, err := catalog.Lookup("tool")
 	if err != nil {
 		t.Fatal(err)
