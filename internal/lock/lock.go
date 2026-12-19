@@ -53,6 +53,7 @@ import (
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 
 	"github.com/pelletier/go-toml/v2"
@@ -499,9 +500,9 @@ func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts, selector
 		return err
 	}
 
-	projected := make(map[string]struct{}, len(doc.Entries))
+	projected := make(map[string]plan.LockProjection, len(doc.Entries))
 	for _, entry := range doc.Entries {
-		projected[entry.Tool.Name] = struct{}{}
+		projected[entry.Tool.Name] = entry
 	}
 	names := make([]string, 0, len(s.Tools))
 	for name := range s.Tools {
@@ -544,8 +545,12 @@ func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts, selector
 		if storedMethodHash != currentMethods[name] {
 			return fmt.Errorf("lock: frozen lock needs update: methods changed for tool %q", name)
 		}
-		if _, ok := projected[name]; !ok {
+		entry, ok := projected[name]
+		if !ok {
 			return fmt.Errorf("lock: frozen lock needs update: tool %q is not present in universal projection", name)
+		}
+		if err := validateFrozenChecksum(tool, entry, facts); err != nil {
+			return err
 		}
 
 		kindCount := make(map[string]int)
@@ -565,6 +570,51 @@ func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts, selector
 			} else if hasStoredSourceHash && storedSourceHash != "" {
 				return fmt.Errorf("lock: frozen lock needs update: package sources changed for %q", key)
 			}
+		}
+	}
+	return nil
+}
+
+// MethodsHash identifies slots, not their integrity constraints. A v2
+// projection stores the kind but no label, so do not guess between mirrors.
+func validateFrozenChecksum(tool *config.Tool, entry plan.LockProjection, facts *platform.Facts) error {
+	var candidates, exact []*config.MethodCandidate
+	artifacts := entry.Identity.Artifacts
+	for _, method := range tool.Methods {
+		if method.Kind != entry.Candidate.Method {
+			continue
+		}
+		if facts != nil {
+			if method.When != nil && !method.When.Match(facts) {
+				continue
+			}
+			effective, err := config.SpecializeDistribution(method, facts)
+			if err != nil {
+				return err
+			}
+			if effective == nil {
+				continue
+			}
+			method = effective
+		}
+		candidates = append(candidates, method)
+		if url, _ := method.Config["url"].(string); url != "" && len(artifacts) == 1 && url == artifacts[0].URL {
+			exact = append(exact, method)
+		}
+	}
+	// A literal URL can disambiguate same-kind mirrors. Otherwise every
+	// possible candidate must agree with the projected integrity.
+	if len(exact) > 0 {
+		candidates = exact
+	}
+	for _, method := range candidates {
+		sum, _ := method.Config["checksum"].(string)
+		if sum == "" || strings.HasSuffix(sum, ":auto") {
+			continue
+		}
+
+		if len(artifacts) != 1 || !strings.EqualFold(artifacts[0].Checksum, sum) {
+			return fmt.Errorf("lock: cannot verify literal checksum for %q (%s) against frozen projection; check candidate ambiguity and run depengine update", tool.Name, method.Kind)
 		}
 	}
 	return nil
