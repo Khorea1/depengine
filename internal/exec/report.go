@@ -297,12 +297,13 @@ func requestedVersionDetail(intent *plan.VersionIntent) string {
 // JSON returns the report as a JSON string.
 func (r *ExecReport) JSON() string {
 	type jsonTool struct {
-		Tool       string                    `json:"tool"`
-		Status     string                    `json:"status"`
-		Method     string                    `json:"method,omitempty"`
-		Provider   string                    `json:"provider,omitempty"`
-		Error      string                    `json:"error,omitempty"`
-		PlanIntent *plan.ResolvedInstallPlan `json:"plan_intent,omitempty"`
+		Tool        string                    `json:"tool"`
+		Status      string                    `json:"status"`
+		Method      string                    `json:"method,omitempty"`
+		Provider    string                    `json:"provider,omitempty"`
+		Error       string                    `json:"error,omitempty"`
+		ReasonCodes []string                  `json:"reason_codes,omitempty"`
+		PlanIntent  *plan.ResolvedInstallPlan `json:"plan_intent,omitempty"`
 	}
 	out := struct {
 		Tools        []jsonTool `json:"tools"`
@@ -323,13 +324,20 @@ func (r *ExecReport) JSON() string {
 		Seconds:      r.Duration.Seconds(),
 	}
 	for _, tr := range r.Tools {
+		var reasons []string
+		for _, attempt := range tr.Methods {
+			if attempt.ReasonCode != "" {
+				reasons = append(reasons, attempt.ReasonCode)
+			}
+		}
 		out.Tools = append(out.Tools, jsonTool{
-			Tool:       tr.Tool,
-			Status:     statusLabel(tr.Status),
-			Method:     tr.Method,
-			Provider:   tr.Provider,
-			Error:      tr.Error,
-			PlanIntent: tr.PlanIntent,
+			ReasonCodes: reasons,
+			Tool:        tr.Tool,
+			Status:      statusLabel(tr.Status),
+			Method:      tr.Method,
+			Provider:    tr.Provider,
+			Error:       tr.Error,
+			PlanIntent:  tr.PlanIntent,
 		})
 	}
 	b, _ := json.MarshalIndent(out, "", "  ")

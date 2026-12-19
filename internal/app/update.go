@@ -311,17 +311,22 @@ func resolveUpdateDocument(in updateLockInput) (plan.LockDocument, *lock.Lock, e
 	projectionSchema.Tools = make(map[string]*config.Tool, len(in.fullInstallTools))
 	for name, tool := range in.fullInstallTools {
 		_, selected := in.selected.Tools[name]
-		if selected || universalLockIntentDrifted(in.previous, in.previousDocument, name, in.methodsHash, in.sourceHash, in.digests) {
+		if selected {
 			projectionSchema.Tools[name] = tool
 		}
 	}
-	document, err := resolveUniversalLockDocument(in.ctx, universalLockInput{
+	input := universalLockInput{
 		schema: &projectionSchema, clan: in.clan, facts: in.facts,
 		schemaPath: *in.opts.schema, logger: in.lg,
 		previous: in.previous, previousDocument: in.previousDocument,
 		expectedTools: in.projectionCoverage, coverageTools: in.fullInstallTools,
-		methodsHash: in.methodsHash,
-	})
+	}
+	if err := validateRetainedPins(in); err != nil {
+		in.done("FAIL")
+		in.lg.Error("retained lock coverage", "error", err)
+		return plan.LockDocument{}, nil, exitWithCode(2)
+	}
+	document, err := resolveUniversalLockDocument(in.ctx, input)
 	if err != nil {
 		in.done("FAIL")
 		in.lg.Error("resolve universal lock", "error", err)
@@ -330,6 +335,9 @@ func resolveUpdateDocument(in updateLockInput) (plan.LockDocument, *lock.Lock, e
 	newLock, err := lock.NewUniversal(document, in.methodsHash, in.sourceHash)
 	if err == nil {
 		err = newLock.SetRecipeDigests(in.digests)
+	}
+	if err == nil {
+		newLock.RetentionHash, err = snapshotRetention(in, document)
 	}
 	if err != nil {
 		in.done("FAIL")

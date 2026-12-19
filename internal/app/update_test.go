@@ -243,12 +243,7 @@ func TestFullUpdateMigratesBeforeProfileRefresh(t *testing.T) {
 	}
 }
 
-// TestRunUpdateRebuildsProjectionForProfileOnV2Lock is the counterpart of the
-// migration regression test above. When the previous lock is already v2, its
-// projection is the only source of identity for tools outside the profile, so
-// update must rebuild and persist it: the profiled tool accepts fresh identity
-// while the omitted tool with stale metadata is freshly resolved.
-func TestRunUpdateRebuildsProjectionForProfileOnV2Lock(t *testing.T) {
+func TestProfileRequiresProofForLegacyV2Pin(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
 	dir := t.TempDir()
@@ -260,7 +255,7 @@ func TestRunUpdateRebuildsProjectionForProfileOnV2Lock(t *testing.T) {
 		"[tools.outside.http]\nurl = \"https://example.com/outside\"\nchecksum = \""+checksum+"\"\n")
 
 	// Previous v2 lock whose projection deliberately seeds identities that a
-	// fresh resolution must replace for the profiled tool and refresh for the
+	// full update must replace, including for the
 	// omitted tool whose intent metadata is missing.
 	seeded := func(name, version string) plan.ResolvedInstallPlan {
 		p := plan.New(name, "http", true)
@@ -291,46 +286,19 @@ func TestRunUpdateRebuildsProjectionForProfileOnV2Lock(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	before, err := os.ReadFile(lockPath) // #nosec G304 -- fixture path.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runTestUpdateResult(t, schemaPath, "dev"); err == nil {
+		t.Fatal("profile accepted a v2 pin without retention proof")
+	}
+	after, err := os.ReadFile(lockPath) // #nosec G304 -- fixture path.
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("profile changed old v2 lock: %v", err)
+	}
+	runTestUpdate(t, schemaPath, "")
 	runTestUpdate(t, schemaPath, "dev")
-
-	got, err := lock.Load(lockPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got == nil {
-		t.Fatal("runUpdate did not write a lock")
-	}
-	if got.MethodsHash["outside"] == "stale" {
-		t.Fatal("out-of-profile method metadata drift was not refreshed")
-	}
-	if got.Version != lock.CurrentVersion {
-		t.Fatalf("lock version = %d, want %d (profiled update left a v2 lock behind)", got.Version, lock.CurrentVersion)
-	}
-	document, err := got.ProjectionDocument()
-	if err != nil {
-		t.Fatal(err)
-	}
-	entries := make(map[string]plan.LockProjection, len(document.Entries))
-	for _, entry := range document.Entries {
-		entries[entry.Tool.Name] = entry
-	}
-	profiled, ok := entries["profiled"]
-	if !ok {
-		t.Fatalf("projection entries = %v, want profiled", entries)
-	}
-	if profiled.Identity.Version == "0.0.0" {
-		t.Fatalf("profiled projection = %#v, want freshly resolved identity (stale 0.0.0 survived)", profiled.Identity)
-	}
-	outside, ok := entries["outside"]
-	if !ok {
-		t.Fatalf("projection entries = %v, want retained outside entry", entries)
-	}
-	if outside.Identity.Version == "9.9.9" {
-		t.Fatalf("outside projection = %#v, stale identity survived metadata drift", outside.Identity)
-	}
-	if got.MethodsHash["outside"] == "stale" {
-		t.Fatal("out-of-profile method hash was not refreshed")
-	}
 }
 
 // TestRunUpdateProfileOnV2RequiresCurrentFullCoverage proves that merely

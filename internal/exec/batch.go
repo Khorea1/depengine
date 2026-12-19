@@ -36,31 +36,16 @@ func (ex *Executor) identifyBatchCandidates(ctx context.Context, rc *runContext,
 		}
 
 		foundNative := false
-		for _, method := range rc.selectedMethods(tool) {
-			if method.When != nil && !method.When.Match(ex.facts) {
-				continue
-			}
-			specialized, skipStatus, specErr := ex.specializeMethodForHost(method)
-			if specErr != nil {
-				// Like capability mismatches below: defer to the serial
-				// path, which records the terminal ambiguity failure.
+		for _, declared := range rc.selectedMethods(tool) {
+			selection := ex.staticCandidateSelection(tool, declared, rc.clan)
+			if selection.err != nil {
+				// Preserve the attempted candidate and reason in serial execution.
 				break
 			}
-			if skipStatus != "" {
-				continue
-			}
-			method = specialized
-			planIntent, mismatch := candidatePlanIntent(tool, method)
-			planIntent = ex.hostResolvedPlanIntent(method, planIntent, rc.clan)
-			if mismatch != "" {
-				// Batch is only an optimization. A candidate rejected by the static
-				// planning boundary must fall back to the serial path, which records
-				// the capability failure and may try later methods in order.
-				break
-			}
+			method, planIntent := selection.method, selection.intent
 			adapter := ex.LookupAdapter(method.Kind)
 			if adapter == nil || !adapter.Available(toolCtx, ex.probeRunner(toolName, method.Kind)) {
-				continue
+				break
 			}
 			if method.Kind != "native" && !native.IsNativeManagerName(method.Kind) {
 				break
@@ -76,7 +61,7 @@ func (ex *Executor) identifyBatchCandidates(ctx context.Context, rc *runContext,
 			// serial execution. Preserve the result for any later serial fallback
 			// so a dynamic release/tag/asset lookup is never repeated.
 			resolvedPlan, resolveErr := ex.resolveCandidatePlan(toolCtx, tool, method, adapter, planIntent, method.Kind)
-			resolution := &candidateResolutionSeed{method: method, resolved: resolvedPlan, err: resolveErr}
+			resolution := &candidateResolutionSeed{method: declared, resolved: resolvedPlan, err: resolveErr}
 			if resolveErr != nil {
 				resolutions[toolName] = resolution
 				break

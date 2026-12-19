@@ -105,27 +105,59 @@ func (s candidateSelection) excludedByTarget() bool {
 	return false
 }
 
-// LockToolApplies reports whether selected candidates require lock coverage.
-// It performs no adapter or source probes.
-func (ex *Executor) LockToolApplies(tool *config.Tool, clan string) (bool, error) {
+func emptyCandidateOrderError() error {
+	return fmt.Errorf("%s: no applicable method candidate", ReasonCandidateOrder)
+}
+
+// TargetDecision summarizes the static prefix before the first applicable
+// candidate. Runtime availability remains the responsibility of the caller
+// that probes and attempts that candidate.
+type TargetDecision struct {
+	Applies bool
+	Reasons []string
+	Err     error
+}
+
+func (ex *Executor) TargetDecision(tool *config.Tool, clan string) TargetDecision {
+	var d TargetDecision
 	if err := tool.CandidateOrderError(); err != nil {
-		return false, err
+		d.Err = fmt.Errorf("invalid_candidate_order: %w", err)
+		d.Reasons = []string{"invalid_candidate_order"}
+		return d
 	}
 	methods := ex.SelectedMethods(tool, clan)
-	if len(methods) == 0 {
-		return false, fmt.Errorf("resolve lock candidate for %q: no applicable method candidate", tool.Name)
+	if len(methods) == 0 && len(tool.Methods) != 0 {
+		d.Err = emptyCandidateOrderError()
+		d.Reasons = []string{ReasonCandidateOrder}
+		return d
 	}
+	d.Applies = len(tool.Methods) == 0
 	for _, method := range methods {
 		selection := ex.staticCandidateSelection(tool, method, clan)
+		if selection.reason != "" {
+			d.Reasons = append(d.Reasons, selection.reason)
+		}
 		if selection.excludedByTarget() {
 			continue
 		}
 		if selection.err != nil {
-			return false, selection.err
+			d.Err = selection.diagnostic()
+			return d
 		}
-		return true, nil
+		d.Applies = true
+		break
 	}
-	return false, nil
+	return d
+}
+
+func (s candidateSelection) diagnostic() error {
+	return fmt.Errorf("%s: %w", s.reason, s.err)
+}
+
+// LockToolApplies reports whether selected candidates require lock coverage.
+func (ex *Executor) LockToolApplies(tool *config.Tool, clan string) (bool, error) {
+	d := ex.TargetDecision(tool, clan)
+	return d.Applies, d.Err
 }
 
 func (ex *Executor) resolveCandidateForSelection(ctx context.Context, tool *config.Tool, method *config.MethodCandidate, clan string) candidateSelection {
@@ -196,7 +228,7 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 		if selection.err != nil {
 			if selection.excludedByTarget() {
 				if lastErr == nil {
-					lastErr = selection.err
+					lastErr = selection.diagnostic()
 				}
 				continue
 			}
@@ -207,10 +239,10 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 			// silent source switch. Recoverable failures keep historic
 			// fallback. Classified centrally, never by error text.
 			if IsTerminalMethodError(selection.err) {
-				return ResolvedCandidate{}, selection.err
+				return ResolvedCandidate{}, selection.diagnostic()
 			}
 			if selection.status == "failed" || lastErr == nil {
-				lastErr = selection.err
+				lastErr = selection.diagnostic()
 			}
 			continue
 		}
@@ -270,7 +302,7 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 		return ResolvedCandidate{}, fmt.Errorf("%w: tool %q: %w", ErrToolNotApplicable, tool.Name, lastErr)
 	}
 	if lastErr == nil {
-		lastErr = fmt.Errorf("no applicable method candidate")
+		lastErr = emptyCandidateOrderError()
 	}
 	return ResolvedCandidate{}, fmt.Errorf("resolve lock candidate for %q: %w", tool.Name, lastErr)
 }

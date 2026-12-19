@@ -91,55 +91,21 @@ func (ex *Executor) failCandidate(ac *candidateAttempt, result *ToolResult, err 
 // gateStaticIntent builds the static plan intent and enforces the capability
 // and when gates. No host probes or mutations happen here.
 func (ex *Executor) gateStaticIntent(ac *candidateAttempt, result *ToolResult) attemptOutcome {
-	planIntent, mismatch := candidatePlanIntent(ac.tool, ac.method)
-	ac.planIntent = ex.hostResolvedPlanIntent(ac.method, planIntent, ac.run.clan)
-	ac.attempt.PlanIntent = ac.planIntent
-
-	if mismatch != "" {
-		ex.skipCandidate(ac, result, "skip_capability", mismatch)
-		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "skip_capability", "reason", mismatch)
+	selection := ex.staticCandidateSelection(ac.tool, ac.method, ac.run.clan)
+	ac.planIntent, ac.attempt.PlanIntent = selection.intent, selection.intent
+	ac.attempt.ReasonCode = selection.reason
+	if selection.err == nil {
+		ac.method = selection.method
+		return proceed
+	}
+	detail := selection.err.Error()
+	ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", selection.status, "reason_code", selection.reason, "reason", detail)
+	if selection.excludedByTarget() {
+		ex.skipCandidate(ac, result, selection.status, detail)
 		return nextMethod
 	}
-
-	if ac.method.When != nil && !ac.method.When.Match(ex.facts) {
-		reason := ac.method.When.Mismatch(ex.facts)
-		ex.skipCandidate(ac, result, "skip_when", reason)
-		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "skip_when", "requires", fmt.Sprintf("%v", ac.method.When), "reason", reason)
-		return nextMethod
-	}
-
-	// Distribution specialization runs after merge and before the first
-	// effective plan: one matching distribution materializes a conventional
-	// candidate copy; none means the method is ineligible on this host;
-	// ambiguity aborts the tool (never silent fallback). The intent is
-	// rebuilt from the specialized candidate so plan and method can never
-	// describe different payloads (same kind, so the capability outcome
-	// cannot change). Methods without distributions keep the exact
-	// pre-existing flow: passthrough returns the same pointer.
-	original := ac.method
-	specialized, skipStatus, specErr := ex.specializeMethodForHost(original)
-	if specErr != nil {
-		ex.failCandidate(ac, result, specErr.Error())
-		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "failed", "reason", specErr.Error())
-		return finishTool
-	}
-	if skipStatus != "" {
-		ex.skipCandidate(ac, result, skipStatus, "")
-		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", skipStatus)
-		return nextMethod
-	}
-	if specialized != original {
-		ac.method = specialized
-		planIntent, mismatch = candidatePlanIntent(ac.tool, ac.method)
-		ac.planIntent = ex.hostResolvedPlanIntent(ac.method, planIntent, ac.run.clan)
-		ac.attempt.PlanIntent = ac.planIntent
-		if mismatch != "" {
-			ex.skipCandidate(ac, result, "skip_capability", mismatch)
-			ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "skip_capability", "reason", mismatch)
-			return nextMethod
-		}
-	}
-	return proceed
+	ex.failCandidate(ac, result, detail)
+	return finishTool
 }
 
 // specializeMethodForHost applies distribution specialization to one method
@@ -166,12 +132,14 @@ func (ex *Executor) specializeMethodForHost(method *config.MethodCandidate) (*co
 func (ex *Executor) gateAdapterAvailable(ac *candidateAttempt, result *ToolResult) attemptOutcome {
 	adapter := ex.LookupAdapter(ac.method.Kind)
 	if adapter == nil {
+		ac.attempt.ReasonCode = ReasonNoAdapter
 		ex.skipCandidate(ac, result, "skip_unavailable", fmt.Sprintf("no adapter for %q", ac.displayKind))
 		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "skip_no_adapter")
 		return nextMethod
 	}
 	ac.adapter = adapter
 	if !adapter.Available(ac.toolCtx, ex.probeRunner(ac.tool.Name, ac.displayKind)) {
+		ac.attempt.ReasonCode = ReasonAdapterUnavailable
 		ex.skipCandidate(ac, result, "skip_unavailable", fmt.Sprintf("adapter %q not available", ac.displayKind))
 		ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "skip_unavailable")
 		return nextMethod
@@ -1113,7 +1081,7 @@ func (ex *Executor) finishExhausted(result *ToolResult, lastMethodKind string, t
 			result.Status = StatusFailed
 			break
 		}
-		if m.Status != "skip_when" {
+		if !(candidateSelection{status: m.Status}).excludedByTarget() {
 			result.Status = StatusSkippedUnavailable
 		}
 	}
