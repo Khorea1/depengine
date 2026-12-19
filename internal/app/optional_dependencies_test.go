@@ -69,13 +69,13 @@ func TestOptionalCLISelectionAndSeparateLocks(t *testing.T) {
 optional_dependencies = []
 [tools.app]
 optional_requires = ["extra", "other"]
-native = true
+http = { url = "https://example.org/demo", checksum = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
 [tools.extra]
 dependency_only = true
-native = true
+http = { url = "https://example.org/demo", checksum = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
 [tools.other]
 dependency_only = true
-native = true
+http = { url = "https://example.org/demo", checksum = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
 `)
 	manifest := filepath.Join(root, "manifest.toml")
 	if err := os.WriteFile(manifest, []byte("schema_version = 1\n[defaults]\noptional_dependencies = [\"extra\"]\n"), 0600); err != nil {
