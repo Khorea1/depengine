@@ -100,6 +100,7 @@ type MethodAttempt struct {
 // Stable reason codes attached to MethodAttempt. Consumers classify an attempt
 // by ReasonCode, never by parsing Error text.
 const (
+	ReasonCandidateOrder             = "candidate_order"
 	ReasonVirtual                    = "virtual"
 	ReasonCapabilityMismatch         = "capability_mismatch"
 	ReasonWhenNotMatched             = "when_not_matched"

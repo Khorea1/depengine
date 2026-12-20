@@ -232,7 +232,7 @@ project lock. V1 retains its existing selector classes and frozen requirements;
 an existing partial lock is not necessarily frozen-ready. A
 whole-schema `depengine update` can explicitly accept new content and produce
 a v2 projection when coverage permits. On an existing v2 lock, a `--profile`
-update re-resolves retained entries whose recipe digests changed. Older
+update requires a whole-schema refresh when a retained recipe digest changes. Older
 clients reject `recipe_digest` in v1; outside frozen mode they may continue
 without the lock, so do not use them with an extended v1 lock.
 
@@ -337,13 +337,13 @@ re-resolves the lockable selectors for every tool in scope, either the whole
 schema or only tools matching `--profile`, and refreshes those pins and their
 stored identity hashes. Pins the fresh resolution cannot recompute, such as an
 already-materialized `*:auto` checksum, are carried over from the existing
-lock instead of being dropped, as are the pins and identities of tools
-excluded by `--profile`, provided the existing lock is readable. A `--profile`
-update requires a readable v2 lock: a partial resolution cannot prove identity
-for the tools it left out otherwise. Run a whole-schema update first. On an
-existing v2 lock, omitted entries are retained only for installable tools still
-in the current whole-schema install closure, and the final projection must cover
-every non-virtual tool in that closure exactly. If the schema added an
+lock if the artifact declaration still matches. A `--profile` update requires a
+readable v2 lock. It preserves an omitted pin only if its retention proof
+matches both the prior projection and the current effective intent, recipe,
+candidate policy and target. A changed or missing proof requires a whole-schema
+update. Existing v2 locks without this metadata still work for install.
+A whole-schema update writes the proofs. The final projection must cover every
+applicable non-virtual tool in the whole-schema install closure exactly. If the schema added an
 out-of-profile tool that the previous
 projection cannot supply, the profiled update fails without rewriting the lock;
 a whole-schema update is required. If the existing lock is unreadable or has an unsupported version, a whole-schema

@@ -54,7 +54,7 @@ when = { distro_family = ["arch"] }
 	}
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	document, err := resolveUniversalLockDocument(context.Background(), universalLockInput{schema: schema, clan: "macos", facts: nil, schemaPath: schemaPath, logger: logger, previous: nil, previousDocument: plan.LockDocument{}, expectedTools: universalLockCoverageNames(schema.Tools), methodsHash: nil})
+	document, err := resolveUniversalLockDocument(context.Background(), universalLockInput{schema: schema, clan: "macos", facts: nil, schemaPath: schemaPath, logger: logger, previous: nil, previousDocument: plan.LockDocument{}, expectedTools: universalLockCoverageNames(schema.Tools)})
 	if err != nil {
 		t.Fatalf("resolve universal lock: %v", err)
 	}

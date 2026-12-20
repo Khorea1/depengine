@@ -71,6 +71,9 @@ type Lock struct {
 	// RecipeDigest pins the canonical content digest of the catalog recipe that
 	// supplied each tool. Keys are tool names. Both lock versions can carry it.
 	RecipeDigest map[string]string `toml:"recipe_digest,omitempty" json:"recipe_digest,omitempty"`
+	// RetentionHash binds a projected entry to its static intent and target.
+	// Older v2 readers ignore this optional metadata.
+	RetentionHash map[string]string `toml:"retention_hash,omitempty" json:"retention_hash,omitempty"`
 	// UniversalProjection is the adapter-neutral plan.LockDocument encoded as JSON.
 	// It is present in v2 lockfiles; v1 remains readable for migration.
 	UniversalProjection string `toml:"universal_projection,omitempty"`

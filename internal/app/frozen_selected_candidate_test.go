@@ -49,7 +49,7 @@ func TestUniversalLockFrozenSelectedCandidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	document, err := resolveUniversalLockDocument(context.Background(), universalLockInput{schema: schema, clan: "debian", facts: facts, schemaPath: filepath.Join(root, "schema.toml"), logger: slog.New(slog.NewTextHandler(io.Discard, nil)), previous: nil, previousDocument: plan.LockDocument{}, expectedTools: universalLockCoverageNames(schema.Tools), methodsHash: methods})
+	document, err := resolveUniversalLockDocument(context.Background(), universalLockInput{schema: schema, clan: "debian", facts: facts, schemaPath: filepath.Join(root, "schema.toml"), logger: slog.New(slog.NewTextHandler(io.Discard, nil)), previous: nil, previousDocument: plan.LockDocument{}, expectedTools: universalLockCoverageNames(schema.Tools)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestUniversalLockFrozenSelectedCandidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	schema.Tools["foreign"].Methods[0].When = nil
-	if _, err := resolveUniversalLockDocument(context.Background(), universalLockInput{schema: schema, clan: "debian", facts: facts, schemaPath: filepath.Join(root, "schema.toml"), logger: slog.New(slog.NewTextHandler(io.Discard, nil)), previous: nil, previousDocument: plan.LockDocument{}, expectedTools: universalLockCoverageNames(schema.Tools), methodsHash: methods}); err == nil {
+	if _, err := resolveUniversalLockDocument(context.Background(), universalLockInput{schema: schema, clan: "debian", facts: facts, schemaPath: filepath.Join(root, "schema.toml"), logger: slog.New(slog.NewTextHandler(io.Discard, nil)), previous: nil, previousDocument: plan.LockDocument{}, expectedTools: universalLockCoverageNames(schema.Tools)}); err == nil {
 		t.Fatal("lock resolution accepted an unavailable required adapter")
 	}
 }

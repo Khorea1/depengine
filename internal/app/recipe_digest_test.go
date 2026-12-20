@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -9,7 +10,6 @@ import (
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/lock"
-	"github.com/Khorea1/depengine/internal/plan"
 )
 
 func writeCatalogRecipe(t *testing.T, root, name, body string) {
@@ -27,11 +27,9 @@ func catalogRecipeBody(url, checksum string) string {
 	return "[packages.%s]\nmethod_only = [\"http\"]\n[packages.%s.http]\nurl = \"" + url + "\"\nchecksum = \"" + checksum + "\"\n"
 }
 
-// TestRunUpdateProfileRefreshesRetainedEntryOnRecipeChange is the regression
-// test for a retained --profile entry whose catalog recipe changed. Method and
-// source hashes stay identical (only the URL/checksum changed), so recipe
-// content digest is the only signal that the retained entry is stale.
-func TestRunUpdateProfileRefreshesRetainedEntryOnRecipeChange(t *testing.T) {
+// A changed catalog recipe requires a full refresh even if its method
+// slot and package-source list have not changed.
+func TestRunUpdateProfileRejectsRetainedRecipeDrift(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
 	dir := t.TempDir()
@@ -49,14 +47,6 @@ func TestRunUpdateProfileRefreshesRetainedEntryOnRecipeChange(t *testing.T) {
 	schemaPath := writeUpdateTestSchema(t, dir, "schema_version = 1\n\n[tools.profiled]\ntags = [\"dev\"]\n\n[tools.outside]\ntags = [\"other\"]\n")
 
 	catalog := config.NewCatalog([]string{catalogRoot})
-	schema, err := config.ParseProjectSchema(schemaPath, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolved, err := config.ResolveLayers(schema, nil, catalog, nil, false)
-	if err != nil {
-		t.Fatal(err)
-	}
 	oldRecipe, err := catalog.Lookup("outside")
 	if err != nil {
 		t.Fatal(err)
@@ -65,51 +55,30 @@ func TestRunUpdateProfileRefreshesRetainedEntryOnRecipeChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	methodsHash, sourceHash, err := lock.SnapshotIntentMetadata(resolved.Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	seeded := func(name, url, checksum string) plan.ResolvedInstallPlan {
-		p := plan.New(name, "http", true)
-		p.Identity.Version = "9.9.9"
-		p.Artifacts = []plan.Artifact{{Kind: plan.ArtifactArchive, URL: url, Checksum: checksum}}
-		return p
-	}
-	document, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{
-		seeded("profiled", "https://example.com/profiled", profiledChecksum),
-		seeded("outside", "https://example.com/outside-v1", oldChecksum),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	previous := &lock.Lock{Version: 1, Tools: map[string]lock.ToolPin{}}
-	if err := previous.SetProjection(document); err != nil {
-		t.Fatal(err)
-	}
-	previous.MethodsHash = methodsHash
-	previous.SourceHash = sourceHash
-	if err := previous.SetRecipeDigests(map[string]string{
-		"profiled": profiledRecipe.Digest,
-		"outside":  oldRecipe.Digest,
-	}); err != nil {
-		t.Fatal(err)
+	profile, manifest, lockFlag := "", "", ""
+	noManifest, frozen, dryRun, verbose, quiet := true, false, false, false, false
+	opts := updateOptions{schema: &schemaPath, manifest: &manifest, noManifest: &noManifest, lock: &lockFlag, profile: &profile, frozen: &frozen, dryRun: &dryRun, verbose: &verbose, quiet: &quiet, json: new(bool), prune: new(bool), catalog: catalog}
+	refresh := func() error { return runUpdate(context.Background(), opts) }
+	if err := refresh(); err != nil {
+		t.Fatalf("initial update: %v", err)
 	}
 	lockPath := lock.DefaultPath(schemaPath)
-	if err := lock.Save(lockPath, previous); err != nil {
+	before, err := os.ReadFile(lockPath) // #nosec G304 -- lock of a test fixture.
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	// Change only the retained tool's recipe content: same method kind, same
-	// source identity, new URL and checksum.
 	writeCatalogRecipe(t, catalogRoot, "outside", strings.ReplaceAll(catalogRecipeBody("https://example.com/outside-v2", newChecksum), "%s", "outside"))
-
-	profile := "dev"
-	noManifest, frozen, dryRun, verbose := true, false, false, false
-	quiet := false
-	manifest, lockFlag := "", ""
-	if err := runUpdate(context.Background(), updateOptions{schema: &schemaPath, manifest: &manifest, noManifest: &noManifest, lock: &lockFlag, profile: &profile, frozen: &frozen, dryRun: &dryRun, verbose: &verbose, quiet: &quiet, json: new(bool), prune: new(bool), catalog: catalog}); err != nil {
-		t.Fatalf("runUpdate: %v", err)
+	profile = "dev"
+	if err := refresh(); err == nil {
+		t.Fatal("profile accepted stale recipe")
+	}
+	after, err := os.ReadFile(lockPath) // #nosec G304 -- lock of a test fixture.
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("profile changed lock on recipe drift: %v", err)
+	}
+	profile = ""
+	if err := refresh(); err != nil {
+		t.Fatalf("full update after recipe change: %v", err)
 	}
 
 	got, err := lock.Load(lockPath)

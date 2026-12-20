@@ -406,7 +406,7 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 			candidate, candidateKnown := declaredCandidateOrdinal(tool, method)
 			reasonCode, explanation := ReasonMethodOnly, "excluded by method_only"
 			if tool.HasClosedCandidateOrder() {
-				reasonCode, explanation = "candidate_order", "excluded by candidate_order"
+				reasonCode, explanation = ReasonCandidateOrder, "excluded by candidate_order"
 			}
 			attempt := MethodAttempt{
 				Kind:           method.Kind,

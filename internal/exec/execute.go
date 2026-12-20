@@ -235,6 +235,11 @@ func (ex *Executor) executeToolWithResolution(ctx context.Context, rc *runContex
 	}
 	methods := rc.selectedMethods(tool)
 	if len(methods) == 0 {
+		if len(tool.Methods) != 0 {
+			result.Status, result.Error = StatusFailed, emptyCandidateOrderError().Error()
+			result.Methods = []MethodAttempt{{Status: "failed", ReasonCode: ReasonCandidateOrder}}
+			return result
+		}
 		result.Status = StatusVirtual
 		ex.logDebug(ctx, "tool", "tool", tool.Name, "status", "virtual")
 		result.Duration = time.Since(toolStart).String()

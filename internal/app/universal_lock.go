@@ -42,7 +42,6 @@ type universalLockInput struct {
 	previousDocument plan.LockDocument
 	expectedTools    []string
 	coverageTools    map[string]*config.Tool // full install closure before profile filtering
-	methodsHash      map[string]string
 }
 
 func resolveUniversalLockDocument(ctx context.Context, opts universalLockInput) (plan.LockDocument, error) {
@@ -57,6 +56,29 @@ func resolveUniversalLockDocument(ctx context.Context, opts universalLockInput) 
 	sort.Strings(names)
 	resolvedPlans := make([]plan.ResolvedInstallPlan, 0, len(names))
 	coveredNames := make(map[string]struct{}, len(names))
+	var retained []plan.LockProjection
+	decisions := make(map[string]exec.TargetDecision, len(opts.expectedTools))
+	for _, name := range opts.expectedTools {
+		tool := opts.coverageTools[name]
+		if tool == nil {
+			continue
+		}
+		d := resolver.TargetDecision(tool, opts.clan)
+		decisions[name] = d
+		reportTargetReasons(opts.logger, name, d)
+	}
+	for _, name := range sortedToolNames(opts.coverageTools) {
+		tool := opts.coverageTools[name]
+		if d, ok := decisions[name]; ok && (!d.Applies || d.Err != nil) {
+			continue
+		}
+		for _, dep := range tool.EffectiveRequires(opts.facts) {
+			d, checked := decisions[dep]
+			if checked && !d.Applies && d.Err == nil {
+				return plan.LockDocument{}, fmt.Errorf("required tool %q of %q is excluded: %v", dep, name, d.Reasons)
+			}
+		}
+	}
 	// inapplicable tools are excluded from the projection: install skips them
 	// by the same target rules, so no entry can ever be consumed.
 	inapplicable := make(map[string]struct{})
@@ -103,25 +125,10 @@ func resolveUniversalLockDocument(ctx context.Context, opts universalLockInput) 
 				return plan.LockDocument{}, fmt.Errorf("universal lock: retained tool %q: %w", entry.Tool.Name, err)
 			}
 			coveredNames[entry.Tool.Name] = struct{}{}
-			resolvedPlans = append(resolvedPlans, plan.ResolvedInstallPlan{
-				Version:       plan.CurrentVersion,
-				Tool:          entry.Tool,
-				Candidate:     entry.Candidate,
-				LockDelegated: entry.Stability == plan.LockDelegated,
-				Identity: plan.ResolvedIdentity{
-					Package: entry.Identity.Package, RequestedVersion: entry.RequestedIntent,
-					Version: entry.Identity.Version, Revision: entry.Identity.Revision,
-					Digest: entry.Identity.Digest, Source: entry.Identity.Source,
-					Registry: entry.Identity.Registry, Scope: entry.Identity.Scope,
-					Architecture: entry.Identity.Architecture, Platform: entry.Identity.Platform,
-					Environment: entry.Identity.Environment,
-				},
-				Artifacts: lockedArtifacts(entry.Identity.Artifacts),
-				Sources:   lockedSources(entry.Identity.Sources),
-			})
+			retained = append(retained, entry.Clone())
 		}
 	}
-	// Outside a partial refresh, keep existing pins. For an uncovered
+	// Outside a partial refresh, validation has already checked retained pins. For an uncovered
 	// name, only a static target exclusion can excuse a missing pin.
 	// Never resolve a source or probe an adapter to decide coverage.
 	for _, name := range opts.expectedTools {
@@ -132,11 +139,11 @@ func resolveUniversalLockDocument(ctx context.Context, opts universalLockInput) 
 		if _, covered := coveredNames[name]; covered {
 			continue
 		}
-		applies, err := resolver.LockToolApplies(tool, opts.clan)
-		if err != nil {
-			return plan.LockDocument{}, fmt.Errorf("universal lock: check applicability of %q: %w", name, err)
+		d := decisions[name]
+		if d.Err != nil {
+			return plan.LockDocument{}, fmt.Errorf("universal lock: check applicability of %q: %w", name, d.Err)
 		}
-		if !applies {
+		if !d.Applies {
 			inapplicable[name] = struct{}{}
 		}
 	}
@@ -144,6 +151,10 @@ func resolveUniversalLockDocument(ctx context.Context, opts universalLockInput) 
 	if err != nil {
 		return plan.LockDocument{}, fmt.Errorf("universal lock: %w", err)
 	}
+	document.Entries = append(document.Entries, retained...)
+	sort.Slice(document.Entries, func(i, j int) bool {
+		return document.Entries[i].Tool.Name < document.Entries[j].Tool.Name
+	})
 	coverage := opts.expectedTools
 	if len(inapplicable) > 0 {
 		coverage = make([]string, 0, len(opts.expectedTools)-len(inapplicable))
@@ -240,20 +251,4 @@ func universalLockCoverageNames(tools map[string]*config.Tool) []string {
 	}
 	sort.Strings(names)
 	return names
-}
-
-func lockedArtifacts(entries []plan.LockedArtifact) []plan.Artifact {
-	artifacts := make([]plan.Artifact, len(entries))
-	for i, entry := range entries {
-		artifacts[i] = plan.Artifact(entry)
-	}
-	return artifacts
-}
-
-func lockedSources(entries []plan.LockedSource) []plan.SourceReference {
-	sources := make([]plan.SourceReference, len(entries))
-	for i, entry := range entries {
-		sources[i] = plan.SourceReference{Role: entry.Role, Kind: entry.Kind, Name: entry.Name, URL: entry.URL, Revision: entry.Revision, Owned: entry.Owned, Trust: entry.Trust}
-	}
-	return sources
 }

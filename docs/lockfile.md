@@ -24,8 +24,10 @@ Locking details:
   immutable identity nor a delegated entry. Delegated entries replay the
   declared method but do not pin a version.
 - `update --profile` needs a readable v2 lock and exits 2 without one. It
-  carries omitted entries forward only while the result still covers every
-  non-virtual tool in the install closure; otherwise run a whole-schema update.
+  carries omitted pins forward only when their recorded retention proof
+  matches the current effective declaration, target and lock identity. If the
+  proof is absent or stale, run a whole-schema update. Use separate lock paths
+  for targets that need different projections.
 - v1 locks stay readable and applicable. A whole-schema `update` rewrites them
   as v2; an existing v2 lock is never downgraded.
 - Catalog recipes are pinned by content digest.

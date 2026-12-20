@@ -130,6 +130,20 @@ func statusRows(ctx context.Context, project *loadedProject, lk *lock.Lock, inst
 			exec.WithLockDocument(*lockDocument)(ex)
 		}
 		tools = reconcileStatusTools(ctx, tools, installed, s, lk, ex, project.Clan)
+		for i := range tools {
+			row := &tools[i]
+			tool := s.Tools[row.Name]
+			if tool == nil || len(tool.Methods) == 0 {
+				continue
+			}
+			decision := ex.TargetDecision(tool, project.Clan)
+			row.TargetReasons = decision.Reasons
+			if decision.Err != nil {
+				row.Status = "unknown"
+			} else if !decision.Applies && row.Status == "missing" {
+				row.Status = "excluded"
+			}
+		}
 	}
 	return tools, nil
 }
@@ -209,14 +223,15 @@ func loadStatusSchema(ctx context.Context, schemaPath string, statusManifest *st
 
 // toolStatus is one row of the status report.
 type toolStatus struct {
-	Name         string                   `json:"name"`
-	Status       string                   `json:"status"`
-	ObservedOnly bool                     `json:"observed_only,omitempty"`
-	Method       string                   `json:"method,omitempty"`
-	Version      string                   `json:"version,omitempty"`
-	Updated      string                   `json:"updated,omitempty"`
-	Verification *plan.VerificationResult `json:"verification,omitempty"`
-	provenance   string
+	TargetReasons []string                 `json:"target_reasons,omitempty"`
+	Name          string                   `json:"name"`
+	Status        string                   `json:"status"`
+	ObservedOnly  bool                     `json:"observed_only,omitempty"`
+	Method        string                   `json:"method,omitempty"`
+	Version       string                   `json:"version,omitempty"`
+	Updated       string                   `json:"updated,omitempty"`
+	Verification  *plan.VerificationResult `json:"verification,omitempty"`
+	provenance    string
 }
 
 // statusToolOutdated reports whether an installed tool drifted from desired
@@ -435,11 +450,14 @@ func renderStatusTable(tools []toolStatus, orphansOnly bool) error {
 		_, _ = fmt.Fprintf(c.w, "  %s  %s  %-11s  %s  %s  %s\n",
 			padRight(t.Name, nameW), statusStyled(c, padRight(t.Status, stW), t.Status), provenance,
 			padRight(method, methW), c.dim(padRight(version, verW)), c.dim(installed))
+		if len(t.TargetReasons) != 0 {
+			_, _ = fmt.Fprintf(c.w, "    %s\n", strings.Join(t.TargetReasons, ", "))
+		}
 	}
 
 	_, _ = fmt.Fprintln(c.w)
 	var parts []string
-	for _, st := range []string{"broken", "outdated", "missing", "unknown", "orphaned", "observed", "installed"} {
+	for _, st := range []string{"broken", "outdated", "missing", "unknown", "excluded", "orphaned", "observed", "installed"} {
 		if n := counts[st]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", n, st))
 		}

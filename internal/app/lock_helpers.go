@@ -38,7 +38,7 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platf
 		}
 	}
 	if frozen {
-		if err := lock.ValidateFrozenForHost(s, lk, facts, lockCoverageSelector(s, facts)); err != nil {
+		if err := lock.ValidateFrozenForHost(s, lk, facts, lockCoverageSelector(s, facts, lg)); err != nil {
 			lg.Error("--frozen-lockfile requires an up-to-date supported lock", "error", err)
 			return nil, exitWithCode(2)
 		}
@@ -58,14 +58,34 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platf
 // lockCoverageSelector adapts the executor's host-aware method selection to
 // lock coverage checks. It returns nil when no host facts are available, which
 // keeps whole-schema validation strict.
-func lockCoverageSelector(s *config.Schema, facts *platform.Facts) lock.ToolCoverageSelector {
+func lockCoverageSelector(s *config.Schema, facts *platform.Facts, loggers ...*slog.Logger) lock.ToolCoverageSelector {
 	if s == nil || facts == nil {
 		return nil
 	}
 	e := exec.New()
 	exec.WithFacts(facts)(e)
 	exec.WithDefaultMethodOrder(s.Defaults.MethodOrder)(e)
+	if len(loggers) != 0 {
+		return frozenTargetReport{e, loggers[0]}
+	}
 	return e
+}
+
+type frozenTargetReport struct {
+	ex  *exec.Executor
+	log *slog.Logger
+}
+
+func (r frozenTargetReport) LockToolApplies(tool *config.Tool, clan string) (bool, error) {
+	decision := r.ex.TargetDecision(tool, clan)
+	reportTargetReasons(r.log, tool.Name, decision)
+	return decision.Applies, decision.Err
+}
+
+func reportTargetReasons(log *slog.Logger, name string, decision exec.TargetDecision) {
+	for _, reason := range decision.Reasons {
+		log.Info("target applicability", "tool", name, "reason_code", reason)
+	}
 }
 
 // validateInstallPackageLockIdentity rejects stale mutable package identity before any remote
