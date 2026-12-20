@@ -23,8 +23,8 @@ import (
 // keeps ownership of version selection.
 //
 // A tool whose every declared method is excluded by its own target conditions
-// (when/capability) is omitted from the projection and from coverage: install
-// skips it by the same rules, so no consumer can look up an entry for it. That
+// (when, capability, or distribution) is omitted from both projection and
+// coverage. Install skips it by the same rules, so it needs no entry. That
 // is the only omission this function performs; a host that merely lacks an
 // adapter or an applicable package remains a hard failure.
 //
@@ -41,6 +41,7 @@ type universalLockInput struct {
 	previous         *lock.Lock
 	previousDocument plan.LockDocument
 	expectedTools    []string
+	coverageTools    map[string]*config.Tool // full install closure before profile filtering
 	methodsHash      map[string]string
 }
 
@@ -55,9 +56,9 @@ func resolveUniversalLockDocument(ctx context.Context, opts universalLockInput) 
 	}
 	sort.Strings(names)
 	resolvedPlans := make([]plan.ResolvedInstallPlan, 0, len(names))
-	resolvedNames := make(map[string]struct{}, len(names))
+	coveredNames := make(map[string]struct{}, len(names))
 	// inapplicable tools are excluded from the projection: install skips them
-	// by the same when/capability rules, so no entry can ever be consumed.
+	// by the same target rules, so no entry can ever be consumed.
 	inapplicable := make(map[string]struct{})
 	expectedNames := make(map[string]struct{}, len(opts.expectedTools))
 	for _, name := range opts.expectedTools {
@@ -85,14 +86,14 @@ func resolveUniversalLockDocument(ctx context.Context, opts universalLockInput) 
 			return plan.LockDocument{}, fmt.Errorf("universal lock: materialize artifact integrity for tool %q: %w", name, err)
 		}
 		resolvedPlans = append(resolvedPlans, resolved)
-		resolvedNames[name] = struct{}{}
+		coveredNames[name] = struct{}{}
 	}
 	if opts.previous != nil && opts.previous.Version == lock.CurrentVersion {
 		for _, entry := range opts.previousDocument.Entries {
 			if _, expected := expectedNames[entry.Tool.Name]; !expected {
 				continue
 			}
-			if _, replaced := resolvedNames[entry.Tool.Name]; replaced {
+			if _, replaced := coveredNames[entry.Tool.Name]; replaced {
 				continue
 			}
 			if _, skip := inapplicable[entry.Tool.Name]; skip {
@@ -101,6 +102,7 @@ func resolveUniversalLockDocument(ctx context.Context, opts universalLockInput) 
 			if err := entry.RequirePersistable(); err != nil {
 				return plan.LockDocument{}, fmt.Errorf("universal lock: retained tool %q: %w", entry.Tool.Name, err)
 			}
+			coveredNames[entry.Tool.Name] = struct{}{}
 			resolvedPlans = append(resolvedPlans, plan.ResolvedInstallPlan{
 				Version:       plan.CurrentVersion,
 				Tool:          entry.Tool,
@@ -117,6 +119,25 @@ func resolveUniversalLockDocument(ctx context.Context, opts universalLockInput) 
 				Artifacts: lockedArtifacts(entry.Identity.Artifacts),
 				Sources:   lockedSources(entry.Identity.Sources),
 			})
+		}
+	}
+	// Outside a partial refresh, keep existing pins. For an uncovered
+	// name, only a static target exclusion can excuse a missing pin.
+	// Never resolve a source or probe an adapter to decide coverage.
+	for _, name := range opts.expectedTools {
+		tool := opts.coverageTools[name]
+		if tool == nil || opts.schema.Tools[name] != nil {
+			continue
+		}
+		if _, covered := coveredNames[name]; covered {
+			continue
+		}
+		applies, err := resolver.LockToolApplies(tool, opts.clan)
+		if err != nil {
+			return plan.LockDocument{}, fmt.Errorf("universal lock: check applicability of %q: %w", name, err)
+		}
+		if !applies {
+			inapplicable[name] = struct{}{}
 		}
 	}
 	document, err := plan.BuildLockDocument(resolvedPlans)

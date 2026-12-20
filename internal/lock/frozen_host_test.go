@@ -35,6 +35,25 @@ func TestValidateFrozenForHostIgnoresInapplicableTools(t *testing.T) {
 	}
 }
 
+func TestFrozenDistributionCoverageDependsOnHost(t *testing.T) {
+	schema := &config.Schema{Tools: map[string]*config.Tool{
+		"portable": {Name: "portable", Methods: []*config.MethodCandidate{{Kind: "http", Config: map[string]any{"url": "https://example.test/portable"}}}},
+		"foreign": {Name: "foreign", Methods: []*config.MethodCandidate{{
+			Kind: "http", Config: map[string]any{"url": "https://example.test/tool"},
+			Distributions: []config.Distribution{{When: &config.Condition{OS: []string{"windows"}}}},
+		}}},
+	}}
+	frozen := frozenV2TestLock(t, schema, "portable")
+	linux := &platform.Facts{DistroID: "linuxmint", OS: "linux", TargetArch: "x86_64"}
+	if err := ValidateFrozenForHost(schema, frozen, linux, newHostSelector(schema, linux)); err != nil {
+		t.Fatalf("missing pin for an excluded distribution: %v", err)
+	}
+	windows := &platform.Facts{DistroID: "windows", OS: "windows", TargetArch: "x86_64"}
+	if err := ValidateFrozenForHost(schema, frozen, windows, newHostSelector(schema, windows)); err == nil {
+		t.Fatal("accepted a missing pin on a matching host")
+	}
+}
+
 func TestValidateFrozenForHostRejectsUncoveredCandidates(t *testing.T) {
 	facts := &platform.Facts{DistroID: "linuxmint", OS: "linux", TargetArch: "x86_64"}
 	for _, tc := range []struct {
@@ -50,10 +69,10 @@ func TestValidateFrozenForHostRejectsUncoveredCandidates(t *testing.T) {
 				{When: &config.Condition{Arch: []string{"x86_64"}}},
 			},
 		}}}},
-		{"no matching distribution", &config.Tool{Name: "foreign", Methods: []*config.MethodCandidate{{
+		{"no matching distribution but applicable fallback", &config.Tool{Name: "foreign", Methods: []*config.MethodCandidate{{
 			Kind: "http", Config: map[string]any{"url": "https://example.test/tool"},
 			Distributions: []config.Distribution{{When: &config.Condition{OS: []string{"windows"}}}},
-		}}}},
+		}, {Kind: "cargo", Config: map[string]any{"pkg": "foreign"}}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			schema := &config.Schema{Tools: map[string]*config.Tool{
