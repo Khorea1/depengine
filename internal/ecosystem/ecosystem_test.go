@@ -5,6 +5,7 @@ import (
 	"debug/buildinfo"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 
@@ -981,6 +982,42 @@ func TestNPMExactVersionInstallAndCheck(t *testing.T) {
 	checkRunner.Stdout = `{"dependencies":{"typescript":{"version":"5.8.0"}}}`
 	if adapter.Check(context.Background(), checkRunner, tool, mc) {
 		t.Fatal("Check should reject version drift")
+	}
+}
+
+func TestNPMVersionOnlyChangesPackageArgument(t *testing.T) {
+	const registry = "https://registry.example.org"
+	for _, tc := range []struct{ pkg, requested, locked, spec string }{
+		{"npm", "11.0.0", "", "npm@11.0.0"},
+		{"install", "1.0.0", "", "install@1.0.0"},
+		{"npm", "", "11.0.0", "npm@11.0.0"},
+		{"install", "", "1.0.0", "install@1.0.0"},
+	} {
+		t.Run(tc.spec+"/locked="+tc.locked, func(t *testing.T) {
+			adapter := NewBaseAdapter(Configs["npm"])
+			runner := &run.FakeRunner{LookPaths: map[string]bool{"npm": true}}
+			cfg := map[string]any{"pkg": tc.pkg, "registry": registry}
+			if tc.requested != "" {
+				cfg["version"] = tc.requested
+			}
+			mc := &config.MethodCandidate{Kind: "npm", Config: cfg, LockedVersion: tc.locked}
+			tool := &config.Tool{Name: "demo"}
+			if err := installWithResolvedPlan(adapter, runner, tool, mc); err != nil {
+				t.Fatal(err)
+			}
+			install := runner.Calls[len(runner.Calls)-1]
+			want := []string{"install", "-g", tc.spec, "--registry", registry, "--allow-scripts=" + tc.pkg}
+			if install.Name != "npm" || !slices.Equal(install.Args, want) {
+				t.Errorf("install = %+v, want npm %q", install, want)
+			}
+			if err := adapter.Remove(t.Context(), runner, tool, mc); err != nil {
+				t.Fatal(err)
+			}
+			remove := runner.Calls[len(runner.Calls)-1]
+			if remove.Name != "npm" || !slices.Equal(remove.Args, []string{"uninstall", "-g", tc.pkg}) {
+				t.Errorf("unexpected remove command: %+v", remove)
+			}
+		})
 	}
 }
 
