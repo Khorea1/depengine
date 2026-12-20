@@ -17,6 +17,9 @@ is safe to do so. If an install may have changed the host, depengine stops
 rather than guessing. Methods include native package managers, language package
 managers, GitHub releases, direct downloads, Git builds and Flatpak.
 
+Recipes combine methods built into the binary. Adding a method kind requires
+a new build. See [adapter support](docs/support-boundary.md#adapter-support).
+
 It ships as one Go executable for Linux, macOS and Windows. What was tested
 where: [platform matrix](docs/platform-matrix.md).
 

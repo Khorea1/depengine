@@ -3,6 +3,11 @@
 depengine separates configuration parsing, graph ordering, and execution into
 distinct packages. For user-facing setup, start with the [README](../README.md).
 
+The Go registry and adapters define the supported methods. Adding a kind
+requires rebuilding the binary and reviewing planning, authorization, lock
+identity, observation and recovery together. See the [decision on external
+adapters](support-boundary.md#adapter-support).
+
 The main path is:
 
 ```text

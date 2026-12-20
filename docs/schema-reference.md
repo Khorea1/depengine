@@ -8,6 +8,9 @@ pre-freeze, so version 1 is not yet a permanent backward-compatibility promise.
 See [file format compatibility](compatibility.md).
 
 A schema declares **tools** and one or more **install methods** for each tool.
+
+Use registered kinds only. A label distinguishes candidates of a kind. It
+cannot register a new kind. See [adapter support](support-boundary.md#adapter-support).
 depengine tries candidates in configured priority order until one succeeds.
 TOML declaration order does not choose that priority.
 
