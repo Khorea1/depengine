@@ -48,6 +48,10 @@ func gatherFactsGo(r run.Runner) *Facts {
 		Confidence:      "low",
 	}
 
+	// A Linux binary alone cannot distinguish Termux from a Linux guest.
+	if runtime.GOOS != "linux" {
+		facts.IsAndroid = new(runtime.GOOS == "android")
+	}
 	switch runtime.GOOS {
 	case "windows":
 		facts.DistroID = "windows"

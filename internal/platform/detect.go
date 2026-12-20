@@ -76,6 +76,7 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 	}
 
 	facts := &Facts{
+		IsAndroid:    new(false),
 		TargetArch:   arch,
 		TargetFamily: "unknown",
 		Confidence:   "low",
@@ -106,7 +107,7 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 		facts.DistroVersion = d.getenv("TERMUX_VERSION")
 		facts.TargetFamily = "unix"
 		facts.DetectionMethod = "termux"
-		facts.IsAndroid = true
+		facts.IsAndroid = new(true)
 		facts.Confidence = "high"
 	case d.isAndroid(ctx) && !realGuest:
 		facts.DistroID = "android"
@@ -117,7 +118,7 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 		}
 		facts.TargetFamily = "unix"
 		facts.DetectionMethod = "android-generic"
-		facts.IsAndroid = true
+		facts.IsAndroid = new(true)
 		facts.Confidence = "medium"
 	case hasRelease && (release.ID != "" || release.Name != ""):
 		d.applyOSRelease(facts, release)

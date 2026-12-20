@@ -93,7 +93,7 @@ func TestDetectorTermuxAndProotPrecedence(t *testing.T) {
 	t.Run("bare termux", func(t *testing.T) {
 		d := fixtureDetector(nil, map[string]string{"TERMUX_VERSION": "0.119"}, baseCommands(), nil)
 		facts := d.detect(context.Background())
-		if facts.DistroID != "termux" || !facts.IsAndroid || facts.DetectionMethod != "termux" {
+		if facts.DistroID != "termux" || (facts.IsAndroid == nil || !*facts.IsAndroid) || facts.DetectionMethod != "termux" {
 			t.Fatalf("facts = %#v", facts)
 		}
 	})
@@ -105,7 +105,7 @@ func TestDetectorTermuxAndProotPrecedence(t *testing.T) {
 			baseCommands(), nil,
 		)
 		facts := d.detect(context.Background())
-		if facts.DistroID != "debian" || facts.IsAndroid || facts.DetectionMethod != "os-release" {
+		if facts.DistroID != "debian" || facts.IsAndroid == nil || *facts.IsAndroid || facts.DetectionMethod != "os-release" {
 			t.Fatalf("facts = %#v", facts)
 		}
 	})
@@ -117,7 +117,7 @@ func TestDetectorAndroidAndProotPrecedence(t *testing.T) {
 		commands["getprop ro.build.version.release"] = "16\n"
 		d := fixtureDetector(map[string]string{"/system/build.prop": "present"}, nil, commands, map[string]bool{"getprop": true})
 		facts := d.detect(context.Background())
-		if facts.DistroID != "android" || facts.DistroVersion != "16" || !facts.IsAndroid {
+		if facts.DistroID != "android" || facts.DistroVersion != "16" || (facts.IsAndroid == nil || !*facts.IsAndroid) {
 			t.Fatalf("facts = %#v", facts)
 		}
 	})
@@ -128,7 +128,7 @@ func TestDetectorAndroidAndProotPrecedence(t *testing.T) {
 			nil, baseCommands(), map[string]bool{"getprop": true},
 		)
 		facts := d.detect(context.Background())
-		if facts.DistroID != "arch" || facts.IsAndroid {
+		if facts.DistroID != "arch" || facts.IsAndroid == nil || *facts.IsAndroid {
 			t.Fatalf("facts = %#v", facts)
 		}
 	})
@@ -267,7 +267,7 @@ func TestKnownFamiliesCoverResolveFamilyOutputs(t *testing.T) {
 			t.Fatalf("ID_LIKE %q produced family %q missing from KnownFamilies", rule.Token, got)
 		}
 	}
-	for _, facts := range []*Facts{nil, &Facts{IsAndroid: true}} {
+	for _, facts := range []*Facts{nil, &Facts{IsAndroid: new(true)}} {
 		got := ResolveFamily(facts)
 		if !known[got] {
 			t.Fatalf("ResolveFamily(%#v) produced family %q missing from KnownFamilies", facts, got)

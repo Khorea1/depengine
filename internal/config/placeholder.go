@@ -67,7 +67,7 @@ func BuildMap(f *platform.Facts, clan string) map[string]string {
 	// Booleans render as their string form for URL/template ergonomics.
 	m["is_wsl"] = traitStr(f.IsWSL, f.IsWSLUnknown)
 	m["is_container"] = traitStr(f.IsContainer, f.IsContainerUnknown)
-	m["is_android"] = boolStr(f.IsAndroid)
+	m["is_android"] = traitStr(f.IsAndroid != nil && *f.IsAndroid, f.IsAndroid == nil)
 	return m
 }
 

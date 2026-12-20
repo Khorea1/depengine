@@ -30,7 +30,7 @@ func TestDebHostCompatibilityAllowsDebianFamilies(t *testing.T) {
 }
 
 func TestDebHostCompatibilityRejectsUnscopedTermuxPackage(t *testing.T) {
-	err := checkDebHostCompatibility(debCandidate(nil), &platform.Facts{DistroID: "termux", IsAndroid: true}, "termux")
+	err := checkDebHostCompatibility(debCandidate(nil), &platform.Facts{DistroID: "termux", IsAndroid: new(true)}, "termux")
 	if err == nil {
 		t.Fatal("checkDebHostCompatibility() accepted unscoped .deb on native Termux")
 	}
@@ -40,7 +40,7 @@ func TestDebHostCompatibilityRejectsUnscopedTermuxPackage(t *testing.T) {
 }
 
 func TestDebHostCompatibilityAllowsExplicitTermuxPackage(t *testing.T) {
-	facts := &platform.Facts{DistroID: "termux", IsAndroid: true}
+	facts := &platform.Facts{DistroID: "termux", IsAndroid: new(true)}
 	for name, when := range map[string]*config.Condition{
 		"family": {DistroFamily: []string{"termux"}},
 		"id":     {DistroID: []string{"termux"}},

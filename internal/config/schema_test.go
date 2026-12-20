@@ -1084,7 +1084,7 @@ func TestConditionMatches(t *testing.T) {
 		InitSystem:    "systemd",
 		IsWSL:         false,
 		IsContainer:   false,
-		IsAndroid:     false,
+		IsAndroid:     new(false),
 	}
 
 	// nil condition always matches

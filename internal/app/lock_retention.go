@@ -7,6 +7,7 @@ import (
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
+	"github.com/Khorea1/depengine/internal/lock"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/run"
@@ -20,6 +21,10 @@ func retentionHash(in updateLockInput, ex *exec.Executor, tool *config.Tool, ent
 		return "", fmt.Errorf("snapshot retention for tool %q requires target facts", tool.Name)
 	}
 	facts := *in.facts
+	// Preserve the legacy JSON proof for declarations independent of this fact.
+	if facts.IsAndroid == nil && !lock.UsesAndroidGuard(tool) {
+		facts.IsAndroid = new(false)
+	}
 	facts.DetectionMethod, facts.Confidence, facts.DistroName = "", "", ""
 	data, err := json.Marshal(struct {
 		Tool         *config.Tool

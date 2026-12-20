@@ -35,7 +35,7 @@ func TestBrCatalogCandidateClosedOrderBaseline(t *testing.T) {
 		}
 		return out
 	}
-	facts := &platform.Facts{OS: "linux", TargetFamily: "unix", TargetArch: "x86_64", Libc: "musl"}
+	facts := &platform.Facts{IsAndroid: new(false), OS: "linux", TargetFamily: "unix", TargetArch: "x86_64", Libc: "musl"}
 	defaultOrder := []string{"github", "brew"}
 	isolated := SelectMethods(project.Tools["br"], defaultOrder, "")
 	if got := kinds(isolated); !slices.Equal(got, []string{"github"}) {

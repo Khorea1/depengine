@@ -333,3 +333,14 @@ func TestGatherFactsExecutionPolicyFalseMakesZeroRunnerCalls(t *testing.T) {
 		t.Fatalf("blocked GatherFacts invoked runner %d times", runner.calls)
 	}
 }
+
+func TestAndroidRuntimeOnly(t *testing.T) {
+	f := gatherFactsGo(nil)
+	if runtime.GOOS == "linux" {
+		if f.IsAndroid != nil {
+			t.Fatal("Linux alone cannot rule out Termux")
+		}
+	} else if f.IsAndroid == nil || *f.IsAndroid != (runtime.GOOS == "android") {
+		t.Fatalf("wrong runtime evidence for %s", runtime.GOOS)
+	}
+}

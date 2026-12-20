@@ -136,7 +136,7 @@ func ResolveFamily(f *Facts) string {
 		}
 	}
 
-	if f.IsAndroid {
+	if f.IsAndroid != nil && *f.IsAndroid {
 		return "android"
 	}
 

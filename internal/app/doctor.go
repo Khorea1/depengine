@@ -214,7 +214,7 @@ func doctorHostFromFacts(facts *platform.Facts, clan string) doctorHost {
 		InitSystem:      facts.InitSystem,
 		WSL:             triState(facts.IsWSL, facts.IsWSLUnknown),
 		Container:       triState(facts.IsContainer, facts.IsContainerUnknown),
-		Android:         triState(facts.IsAndroid, false),
+		Android:         triState(facts.IsAndroid != nil && *facts.IsAndroid, facts.IsAndroid == nil),
 	}
 }
 

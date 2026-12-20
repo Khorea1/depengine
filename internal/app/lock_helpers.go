@@ -32,6 +32,9 @@ func loadLockfile(schemaPath string, s *config.Schema, frozen bool, facts *platf
 		}
 	}
 	if lk != nil && lk.Version == lock.CurrentVersion && !frozen {
+		if err := lk.ValidateAndroid(s, facts); err != nil {
+			return nil, err
+		}
 		if err := lock.ValidateRecipeDigests(s, lk); err != nil {
 			lg.Error("lockfile cannot pin catalog recipes", "error", err)
 			return nil, exitWithCode(2)

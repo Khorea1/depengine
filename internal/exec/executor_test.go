@@ -671,7 +671,7 @@ func TestExecutorSkipsElevationForGatedNativeMethod(t *testing.T) {
 	runner := &elevationTrackingRunner{}
 	ex := New()
 	WithRunner(runner)(ex)
-	WithFacts(&platform.Facts{IsAndroid: false})(ex)
+	WithFacts(&platform.Facts{IsAndroid: new(false)})(ex)
 
 	s := mockSchema("tool")
 	s.Tools["tool"].Methods[0].When = &config.Condition{IsAndroid: &required}

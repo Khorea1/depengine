@@ -191,6 +191,15 @@ func runUpdate(ctx context.Context, opts updateOptions) error {
 		lg.Error("profiled update requires a readable v2 lock", "hint", "run 'depengine update' without --profile")
 		return exitWithCode(2)
 	}
+	if oldLock != nil {
+		if drift := oldLock.ValidateAndroid(&fullSchema, facts); drift != nil {
+			if *opts.profile != "" || *opts.frozen {
+				lg.Error("lock target changed", "error", drift)
+				return exitWithCode(2)
+			}
+			lg.Warn("refreshing lock target", "detail", drift)
+		}
+	}
 	done := func(string) {}
 	if !quiet {
 		done = spinner(ctx, "Resolving lockable selectors")
@@ -334,6 +343,7 @@ func resolveUpdateDocument(in updateLockInput) (plan.LockDocument, *lock.Lock, e
 	}
 	newLock, err := lock.NewUniversal(document, in.methodsHash, in.sourceHash)
 	if err == nil {
+		newLock.AndroidFacts = lock.SnapshotAndroid(&in.fullSchema, in.facts)
 		err = newLock.SetRecipeDigests(in.digests)
 	}
 	if err == nil {

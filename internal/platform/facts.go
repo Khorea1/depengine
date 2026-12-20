@@ -21,7 +21,8 @@ type Facts struct {
 	Confidence      string `json:"confidence"`
 	IsWSL           bool   `json:"is_wsl"`
 	IsContainer     bool   `json:"is_container"`
-	IsAndroid       bool   `json:"is_android"`
+	// IsAndroid is nil when the detector supplied no evidence (missing or null).
+	IsAndroid *bool `json:"is_android"`
 	// IsWSLUnknown and IsContainerUnknown distinguish an inconclusive probe
 	// from a conclusive negative. They are false when detection is known, so
 	// manually constructed facts keep the historical two-state behavior.

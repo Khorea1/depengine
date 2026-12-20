@@ -81,7 +81,7 @@ func TestBuildMapCoversAllFactsPlusClan(t *testing.T) {
 		Confidence:      "high",
 		IsWSL:           false,
 		IsContainer:     true,
-		IsAndroid:       false,
+		IsAndroid:       new(false),
 		Kernel:          "6.7.0",
 		Libc:            "glibc",
 		InitSystem:      "systemd",

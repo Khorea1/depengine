@@ -13,7 +13,7 @@ candidate selection.
   `platform.Facts`.
 - **Condition**: one `when` table. It is a conjunction of dimensions.
 - **Known / unknown trait**: a boolean fact whose probe either produced a
-  conclusive answer or failed to produce one. `is_wsl` and `is_container`
+  conclusive answer or failed to produce one. `is_wsl`, `is_container` and `is_android`
   are three-state: true, false, or unknown.
 
 ## Matching model
@@ -47,7 +47,7 @@ candidate selection.
 | `init_system` | string[] | Exact, case-insensitive. |
 | `is_wsl` | bool | Three-state. `true` requires a positive detection. `false` requires a conclusive negative. An inconclusive probe matches neither. |
 | `is_container` | bool | Three-state, same rule as `is_wsl`. |
-| `is_android` | bool | Boolean fact detected from Termux environment markers or Android build properties. `os` reports `linux` on Termux, so use this field instead of `os = ["android"]`. |
+| `is_android` | bool | Three-state fact detected from Termux environment markers or Android build properties. `os` reports `linux` on Termux, so use this field instead of `os = ["android"]`. |
 
 ### Kernel equality versus range
 
@@ -74,6 +74,7 @@ Detection separates a conclusive negative from an inconclusive probe:
 |---|---|---|---|
 | `is_wsl` | `microsoft` in `uname -r` or `/proc/version`, or `WSL_DISTRO_NAME`/`WSL_INTEROP` set | Non-Linux host, or `/proc/version` readable and no positive signal | Linux host, `/proc/version` unreadable, and no positive signal |
 | `is_container` | `/.dockerenv`, `/run/.containerenv`, `container` env var, or a cgroup entry naming docker/containerd/lxc | Non-Linux host, or `/proc/1/cgroup` or `/proc/self/cgroup` readable and no positive signal | Linux host, both cgroup files unreadable, and no positive signal |
+| `is_android` | Termux or Android markers outside a Linux guest | Completed negative native detection or a non-Android, non-Linux runtime | Missing or null legacy field, or Linux runtime alone |
 
 Matching rules:
 
@@ -82,9 +83,23 @@ Matching rules:
   negative. Unknown does not match.
 - Omitting the field imposes no requirement.
 
-The `{is_wsl}` and `{is_container}` placeholders expand to `true`, `false`, or
+The `{is_wsl}`, `{is_container}` and `{is_android}` placeholders expand to `true`, `false`, or
 `unknown`. A template that cannot tolerate `unknown` must guard the candidate
 with an explicit `when` condition.
+
+An explicit Android guard requires a known matching boolean. A missing
+fact never enables a dependency edge. If the other dimensions match and
+the missing fact would decide a method or distribution, selection stops
+with a diagnostic naming `is_android`. A known exclusion such as a Windows
+host facing a Unix-only method still permits fallback.
+
+Lock v2 records `android_facts` by tool for method, distribution and
+dependency guards. It distinguishes `unknown`, `true` and `false` independently
+of candidate order and the portable definition hash. A change in evidence
+requires a full `depengine update` even if the projected package is identical.
+A profiled refresh cannot relabel retained pins. Older locks remain readable.
+For a guarded tool, refresh a v2 lock that predates this evidence before
+using it. Unguarded tools need no new metadata.
 
 ## Diagnostics
 

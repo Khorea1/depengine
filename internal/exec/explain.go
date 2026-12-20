@@ -443,7 +443,7 @@ func (ex *Executor) CheckDesiredState(ctx context.Context, tool *config.Tool, cl
 	var first CheckResult
 	haveFirst := false
 	for _, method := range ex.SelectedMethods(tool, clan) {
-		if method.When != nil && !method.When.Match(ex.facts) {
+		if method.When != nil && !method.When.Match(ex.facts) && !method.When.NeedsAndroid(ex.facts) {
 			continue
 		}
 		specialized, skipStatus, specErr := ex.specializeMethodForHost(method)

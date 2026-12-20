@@ -45,6 +45,9 @@ func SpecializeDistribution(method *MethodCandidate, facts *platform.Facts) (*Me
 	if method == nil {
 		return nil, fmt.Errorf("specialize: method candidate is required")
 	}
+	if method.When.NeedsAndroid(facts) {
+		return nil, fmt.Errorf("method %q: missing host fact is_android", method.Kind)
+	}
 	if len(method.Distributions) == 0 {
 		return method, nil
 	}
@@ -53,6 +56,9 @@ func SpecializeDistribution(method *MethodCandidate, facts *platform.Facts) (*Me
 	}
 	var matched []int
 	for i := range method.Distributions {
+		if method.Distributions[i].When.NeedsAndroid(facts) {
+			return nil, fmt.Errorf("method %q distribution %d: missing host fact is_android", method.Kind, i+1)
+		}
 		if method.Distributions[i].When.Match(facts) {
 			matched = append(matched, i)
 		}
