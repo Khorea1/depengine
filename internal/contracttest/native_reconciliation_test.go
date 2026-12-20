@@ -33,7 +33,7 @@ func (r *nativeLifecycleRunner) Run(_ context.Context, name string, args ...stri
 	case matches(native.BuildDpkgSentinelCmd()):
 		return run.Result{Stdout: []byte("dpkg\tinstall ok installed\n")}
 	case name == "apt-get" && len(args) > 0 && args[0] == "install" ||
-		name == "sudo" && len(args) > 1 && args[0] == "apt-get" && args[1] == "install":
+		run.IsElevationPrefix(name) && len(args) > 1 && args[0] == "apt-get" && args[1] == "install":
 		r.installs++
 		r.installed = true
 	}

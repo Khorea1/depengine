@@ -241,7 +241,7 @@ func TestInstallResolvedInstallsMatchingArtifactAndPersistsIdentity(t *testing.T
 // effectiveArgv returns the command actually executed, dropping the elevation
 // prefix that RunElevated adds only where the platform needs it.
 func effectiveArgv(call run.FakeCall) []string {
-	if call.Name == "sudo" {
+	if run.IsElevationPrefix(call.Name) {
 		return call.Args
 	}
 	return append([]string{call.Name}, call.Args...)
