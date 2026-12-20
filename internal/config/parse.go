@@ -812,6 +812,10 @@ func buildMethods(name string, valMap map[string]any) []*MethodCandidate {
 
 	for _, k := range sortedKeys(valMap, "description", "version", "requires", "optional_requires", "requires_when", "dependency_only", "pre_install", "post_install", "tags", "method_prefer", "method_only", "candidate_order", "when", "kind") {
 		if k == "native" {
+			if enabled, ok := valMap[k].(bool); ok && enabled {
+				nativeBlockConfig = map[string]any{"pkg": name}
+				continue
+			}
 			if m, ok := valMap[k].(map[string]any); ok {
 				nativeBlockConfig = m
 				continue
