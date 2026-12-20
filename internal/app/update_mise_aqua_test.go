@@ -11,6 +11,7 @@ import (
 
 	"github.com/Khorea1/depengine/internal/lock"
 	"github.com/Khorea1/depengine/internal/plan"
+	"github.com/Khorea1/depengine/internal/run"
 	"github.com/Khorea1/depengine/internal/state"
 )
 
@@ -157,6 +158,9 @@ func TestMiseAquaUnavailableFallsBackToNative(t *testing.T) {
 	calls := filepath.Join(home, "calls")
 	t.Setenv("TEST_INSTALLED", installed)
 	t.Setenv("TEST_CALLS", calls)
+	// Use the fixture's sudo, independent of any cached host elevator.
+	run.OverrideElevation("sudo")
+	t.Cleanup(func() { run.OverrideElevation("") })
 	writeExecutableFixture(t, filepath.Join(bin, "asdf"), `#!/bin/sh
 printf 'asdf %s\n' "$*" >> "$TEST_CALLS"
 exit 97
