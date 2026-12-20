@@ -41,6 +41,7 @@ func TestNPMExactVersionObserve(t *testing.T) {
 		stdout    string
 		exitCode  int
 		err       error
+		waitErr   error
 		want      plan.PresenceState
 		wantVer   string
 		wantError bool
@@ -65,13 +66,14 @@ func TestNPMExactVersionObserve(t *testing.T) {
 		{name: "null document is broken schema", pkg: "demo", stdout: `null`, want: plan.PresenceBroken, wantError: true},
 		{name: "null package entry is broken schema", pkg: "demo", stdout: `{"dependencies":{"demo":null}}`, want: plan.PresenceBroken, wantError: true},
 		{name: "truncated JSON is broken", pkg: "demo", stdout: `{"dependencies":`, want: plan.PresenceBroken, wantError: true},
+		{name: "incomplete capture", pkg: "demo", stdout: `{"dependencies":{}}`, waitErr: errors.New("truncated"), want: plan.PresenceBroken, wantError: true},
 		{name: "runner error is broken", pkg: "demo", stdout: `{"dependencies":{}}`, err: errors.New("spawn failed"), want: plan.PresenceBroken, wantError: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			adapter := NewBaseAdapter(Configs["npm"])
-			runner := &run.FakeRunner{Stdout: tt.stdout, ExitCode: tt.exitCode, Err: tt.err}
+			runner := &run.FakeRunner{Stdout: tt.stdout, ExitCode: tt.exitCode, Err: tt.err, WaitErr: tt.waitErr}
 			tool := &config.Tool{Name: tt.pkg}
 			method := &config.MethodCandidate{Kind: "npm", Config: map[string]any{"pkg": tt.pkg, "version": "1.2.3"}}
 

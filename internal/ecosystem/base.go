@@ -694,11 +694,13 @@ func (a *BaseAdapter) buildCmd(tmpl []string, tool *config.Tool, mc *config.Meth
 		cmd = buildYarnCmd(cmd, tool, mc)
 	}
 	if a.config.KindName == "npm" && len(tmpl) > 1 {
+		// Only the template slot identifies the package. Its value may
+		// also match the executable ("npm") or subcommand ("install").
 		switch tmpl[1] {
 		case "install":
 			if version, _ := mc.Config["version"].(string); version != "" {
-				for i := range cmd {
-					if cmd[i] == pkg {
+				for i, slot := range tmpl {
+					if slot == "{pkg}" {
 						cmd[i] = pkg + "@" + version
 					}
 				}
@@ -713,8 +715,8 @@ func (a *BaseAdapter) buildCmd(tmpl []string, tool *config.Tool, mc *config.Meth
 			// --ignore-scripts and strict user policy still take precedence.
 			cmd = append(cmd, "--allow-scripts="+registryInventoryName(pkg))
 		case "uninstall":
-			for i := range cmd {
-				if cmd[i] == pkg {
+			for i, slot := range tmpl {
+				if slot == "{pkg}" {
 					cmd[i] = registryInventoryName(pkg)
 				}
 			}
