@@ -495,3 +495,30 @@ shared hosts. Proper isolation requires a host-local claim ledger keyed by
 schema identity and verified physical resources, plus transaction-level
 serialization across writers. Until that exists, prefer scoped removal with
 explicit verification and review of the observed target.
+
+## Adapter support
+
+On 2026-12-19 the maintainer [closed the external kind proposal as a
+product goal](https://github.com/Khorea1/depengine/pull/189#issuecomment-7876932913).
+A new kind requires a new build. TOML remains supported. The decision leaves
+the revision 2 design and lock format unchanged.
+
+The external npm adapter in [the experiment](https://github.com/Khorea1/depengine/tree/66c16fba0d02bbd869173573daa0b1a64cf00de9)
+is a regression sentinel for an existing kind. It compares normal operation,
+interruption and replacement against Go npm. The released path uses Go.
+The experiment grants no permission to load third-party Lua. That would
+require an isolated worker and a trusted root.
+
+The design required zero new ecosystem-specific Go knowledge. Even the
+single npm example needs a dedicated 153-line Go adapter in
+`internal/ecosystem/lua_npm.go`, including inventory checks and authorization
+of install and remove operations. Two isolated opam switches can report
+different versions of the same package. A package name alone cannot tell
+the engine which installation to observe or remove.
+
+Repeating the bridge would require maintaining per-kind policy and recovery
+tests with each build. Moving those decisions to scripts would require a
+separate trust boundary and a way to verify target identity and mutation
+authority. Keeping the experiment separate leaves its maintainers responsible
+for rerunning npm parity when the Go contract changes. It adds no runtime
+dependency to the supported binary.
