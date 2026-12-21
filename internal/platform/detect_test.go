@@ -293,3 +293,87 @@ func TestDetectorAndroidRuntimeWithoutMarkers(t *testing.T) {
 		t.Fatalf("identified guest on android runtime: %#v", facts)
 	}
 }
+
+// Ratified 2026-12-21: native detection that identifies nothing records
+// is_android as unknown (nil), not an explicit false. False requires
+// conclusive evidence: an identified guest/branch or a non-Linux kernel.
+func TestDetectorUnidentifiedLinuxRecordsAndroidUnknown(t *testing.T) {
+	t.Run("linux uname fallback without os-release or markers", func(t *testing.T) {
+		d := fixtureDetector(nil, nil, baseCommands(), nil)
+		facts := d.detect(context.Background())
+		if facts.DetectionMethod != "uname-fallback" {
+			t.Fatalf("detection method = %q, want uname-fallback (%#v)", facts.DetectionMethod, facts)
+		}
+		if facts.IsAndroid != nil {
+			t.Fatalf("unidentified Linux host: is_android = %v, want unknown (nil)", *facts.IsAndroid)
+		}
+	})
+
+	t.Run("linux with unidentifying os-release", func(t *testing.T) {
+		d := fixtureDetector(
+			map[string]string{"/etc/os-release": "VERSION_ID=1\n"},
+			nil, baseCommands(), nil,
+		)
+		facts := d.detect(context.Background())
+		if facts.IsAndroid != nil {
+			t.Fatalf("unidentifying os-release: is_android = %v, want unknown (nil)", *facts.IsAndroid)
+		}
+	})
+
+	t.Run("identified guest is conclusive false", func(t *testing.T) {
+		d := fixtureDetector(
+			map[string]string{"/etc/os-release": "ID=debian\nNAME=Debian\n"},
+			nil, baseCommands(), nil,
+		)
+		facts := d.detect(context.Background())
+		if facts.IsAndroid == nil || *facts.IsAndroid {
+			t.Fatalf("identified guest: %#v, want is_android=false", facts)
+		}
+	})
+
+	t.Run("os-release identifying android is conclusive true", func(t *testing.T) {
+		d := fixtureDetector(
+			map[string]string{"/etc/os-release": "ID=android\nNAME=Android\n"},
+			nil, baseCommands(), nil,
+		)
+		facts := d.detect(context.Background())
+		if facts.IsAndroid == nil || !*facts.IsAndroid {
+			t.Fatalf("os-release ID=android: %#v, want is_android=true", facts)
+		}
+	})
+
+	t.Run("non-linux kernel fallback is conclusive false", func(t *testing.T) {
+		commands := map[string]string{"uname -s": "SunOS\n", "uname -r": "5.11\n", "uname -m": "sun4v\n"}
+		d := fixtureDetector(nil, nil, commands, nil)
+		facts := d.detect(context.Background())
+		if facts.IsAndroid == nil || *facts.IsAndroid {
+			t.Fatalf("non-Linux kernel: %#v, want is_android=false", facts)
+		}
+	})
+
+	t.Run("identified non-android branches are conclusive false", func(t *testing.T) {
+		darwin := fixtureDetector(nil, nil, map[string]string{
+			"uname -s": "Darwin", "uname -r": "25.0.0", "uname -m": "arm64",
+		}, nil)
+		darwin.goos, darwin.goarch = "darwin", "arm64"
+		if facts := darwin.detect(context.Background()); facts.IsAndroid == nil || *facts.IsAndroid {
+			t.Fatalf("darwin: %#v, want is_android=false", facts)
+		}
+
+		posixWindows := fixtureDetector(nil, nil, map[string]string{
+			"uname -s": "MINGW64_NT-10.0", "uname -r": "3.4", "uname -m": "x86_64",
+		}, nil)
+		posixWindows.goos = "windows"
+		if facts := posixWindows.detect(context.Background()); facts.IsAndroid == nil || *facts.IsAndroid {
+			t.Fatalf("posix windows: %#v, want is_android=false", facts)
+		}
+
+		nativeWindows := fixtureDetector(nil, nil, map[string]string{
+			"cmd.exe /d /c ver": "Microsoft Windows [Version 10.0.26100.4652]",
+		}, nil)
+		nativeWindows.goos, nativeWindows.goarch = "windows", "amd64"
+		if facts := nativeWindows.detect(context.Background()); facts.IsAndroid == nil || *facts.IsAndroid {
+			t.Fatalf("native windows: %#v, want is_android=false", facts)
+		}
+	})
+}

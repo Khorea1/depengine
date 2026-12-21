@@ -74,7 +74,7 @@ Detection separates a conclusive negative from an inconclusive probe:
 |---|---|---|---|
 | `is_wsl` | `microsoft` in `uname -r` or `/proc/version`, or `WSL_DISTRO_NAME`/`WSL_INTEROP` set | Non-Linux host, or `/proc/version` readable and no positive signal | Linux host, `/proc/version` unreadable, and no positive signal |
 | `is_container` | `/.dockerenv`, `/run/.containerenv`, `container` env var, or a cgroup entry naming docker/containerd/lxc | Non-Linux host, or `/proc/1/cgroup` or `/proc/self/cgroup` readable and no positive signal | Linux host, both cgroup files unreadable, and no positive signal |
-| `is_android` | Termux or Android markers outside a Linux guest | Completed negative native detection or a non-Android, non-Linux runtime | Missing or null legacy field, or Linux runtime alone |
+| `is_android` | Termux or Android markers outside a Linux guest, or os-release identifying Android/Termux | An identified guest or branch (os-release guest, Darwin, BSD, Windows), a non-Linux kernel, or a non-Android, non-Linux runtime | Missing or null legacy field, Linux runtime alone, or native detection that identified nothing (for example a Linux `uname-fallback` with no readable os-release and no markers) |
 
 Matching rules:
 
@@ -85,7 +85,10 @@ Matching rules:
 
 The `{is_wsl}`, `{is_container}` and `{is_android}` placeholders expand to `true`, `false`, or
 `unknown`. A template that cannot tolerate `unknown` must guard the candidate
-with an explicit `when` condition.
+with an explicit `when` condition. Ratified 2026-12-21: an unguarded
+`{is_android}` placeholder is accepted spec contract — its expansion is not
+separately recorded in `android_facts`; guarding with `when` is how an author
+gets the evidence recorded.
 
 An explicit Android guard requires a known matching boolean. A missing
 fact never enables a dependency edge. If the other dimensions match and

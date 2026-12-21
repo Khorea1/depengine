@@ -75,6 +75,11 @@ The same recipe in E form (one candidate, four distributions) kept one
   (ADR-001). A recipe whose content changes while its sequence stays the same
   does not move it, so catalog and import layers need their own pinned identity
   (ADR-008).
+- Ratified 2026-12-21: no declaration identity is added on top of the
+  projection. Inverting a method guard (for example `is_android`) while the
+  projected candidate sequence and package stay identical does not move
+  `MethodsHash`/`DesiredStateHash` and does not invalidate the pin; the
+  projection is authoritative.
 
 ## Non-goals
 
