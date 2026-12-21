@@ -84,3 +84,20 @@ func TestWhyReportDoesNotSelectFallbackAfterTerminalCandidate(t *testing.T) {
 		t.Fatalf("reason = %q, want the missing fact named, not only specialization_failed", reason)
 	}
 }
+
+func TestWhyAllSummaryPrefersTerminalFailureDetail(t *testing.T) {
+	report := &whyReport{
+		Tool: "demo",
+		Candidates: []whyCandidate{
+			{Kind: "github", Candidate: 0, Status: "failed", ReasonCode: "plan_resolution_failed", Detail: "connection reset by peer"},
+			{Kind: "native", Candidate: 1, Status: "failed", ReasonCode: "specialization_failed", Detail: `method "native": missing host fact is_android`},
+		},
+	}
+	selected, reason := whyAllSummary(report)
+	if selected != "none" {
+		t.Fatalf("selected = %q, want none", selected)
+	}
+	if !strings.Contains(reason, "is_android") {
+		t.Fatalf("reason = %q, want the terminal cause named, not the earlier recoverable failure", reason)
+	}
+}

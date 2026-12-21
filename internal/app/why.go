@@ -429,8 +429,16 @@ func whyAllSummary(report *whyReport) (selected, reason string) {
 		}
 		return selected, reason
 	}
-	for _, candidate := range report.Candidates {
-		if candidate.Status == "failed" && candidate.Detail != "" {
+	// Name the terminal cause when there is one (e.g. missing host fact
+	// is_android), not an earlier recoverable failure install fell past.
+	for _, terminalOnly := range []bool{true, false} {
+		for _, candidate := range report.Candidates {
+			if candidate.Status != "failed" || candidate.Detail == "" {
+				continue
+			}
+			if terminalOnly && !exec.IsTerminalReasonCode(candidate.ReasonCode) {
+				continue
+			}
 			reason = "no candidate can install (" + candidate.Detail + ")"
 			if candidate.ReasonCode != "" {
 				reason = "no candidate can install (" + candidate.ReasonCode + ": " + candidate.Detail + ")"

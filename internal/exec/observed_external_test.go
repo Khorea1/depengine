@@ -2,6 +2,7 @@ package exec
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -148,5 +149,42 @@ func TestNativeBatchSkipsPreexistingObservation(t *testing.T) {
 	candidates, remaining, _ := ex.identifyBatchCandidates(context.Background(), rc, []string{"demo"})
 	if len(candidates) != 0 || len(remaining) != 1 || remaining[0] != "demo" {
 		t.Fatalf("batch could mutate observed-only package: candidates=%v remaining=%v", candidates, remaining)
+	}
+}
+
+// Install treats a verification error on an externally observed tool as
+// terminal (gateAlreadyInstalled), so why must not select a later fallback
+// after it either.
+func TestWhyBlocksFallbackAfterObservedVerificationError(t *testing.T) {
+	tool := &config.Tool{Name: "demo", Methods: []*config.MethodCandidate{
+		{Kind: "npm", Config: map[string]any{"pkg": "demo"}},
+		{Kind: "cargo", Config: map[string]any{"pkg": "demo"}},
+	}}
+	npm := &executorAdapterV2Double{
+		testMockAdapter: testMockAdapter{kindValue: "npm"},
+		observeErr:      errors.New("probe unavailable"),
+	}
+	cargo := &executorAdapterV2Double{
+		testMockAdapter: testMockAdapter{kindValue: "cargo"},
+		presence:        plan.PresencePresent,
+		observed:        plan.ObservedIdentity{Package: "demo"},
+		knownFields:     []plan.IdentityField{plan.FieldPackage},
+	}
+	ex := New()
+	WithAdapters(npm, cargo)(ex)
+	WithDefaultMethodOrder([]string{"npm", "cargo"})(ex)
+	tracked := &depstate.ToolState{Method: "npm", MethodKind: "npm", ObservedOnly: true}
+	attempts := ex.ExplainToolWithTrackedState(context.Background(), tool, "linux", tracked)
+	if len(attempts) != 2 {
+		t.Fatalf("attempts = %+v, want both candidates diagnosed", attempts)
+	}
+	if attempts[0].Status != "failed" || attempts[0].ReasonCode != ReasonExternallyObserved {
+		t.Fatalf("attempts[0] = %+v, want externally_observed terminal failure", attempts[0])
+	}
+	if attempts[1].Status != "failed" || attempts[1].ReasonCode != ReasonBlockedByTerminal {
+		t.Fatalf("attempts[1] = %+v, want blocked fallback, never already_installed", attempts[1])
+	}
+	if _, ok := FirstSelectableAttempt(attempts); ok {
+		t.Fatalf("FirstSelectableAttempt selected a fallback after externally observed terminal failure: %+v", attempts)
 	}
 }

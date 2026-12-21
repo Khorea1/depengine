@@ -115,15 +115,21 @@ func (ex *Executor) ExplainToolWithSourceRevisions(ctx context.Context, tool *co
 // no later candidate is reachable. Classification is by ReasonCode, the
 // stable contract, never by Error text.
 func (a MethodAttempt) terminal() bool {
-	if a.Status != "failed" {
-		return false
-	}
-	switch a.ReasonCode {
+	return a.Status == "failed" && IsTerminalReasonCode(a.ReasonCode)
+}
+
+// IsTerminalReasonCode reports whether a failed attempt with this reason
+// code aborts the tool, so no later candidate is reachable. Codes that
+// cover both terminal and recoverable failures (plan_resolution_failed)
+// are excluded: ExplainTool marks the fallbacks after a terminal instance
+// blocked_by_terminal, which is the authoritative signal there.
+func IsTerminalReasonCode(code string) bool {
+	switch code {
 	case ReasonSpecializationFailed, ReasonInvalidDeclaration,
 		ReasonBlockedByTerminal, ReasonTrackedMethodConflict,
 		ReasonSharedDeclaredTarget, ReasonCrossStateConflict,
-		ReasonArtifactProvenance, ReasonCandidateOrder,
-		"invalid_candidate_order":
+		ReasonArtifactProvenance, ReasonExternallyObserved,
+		ReasonCandidateOrder, "invalid_candidate_order":
 		return true
 	}
 	return false
@@ -250,6 +256,14 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 			attempt.Status = "failed"
 			attempt.ReasonCode = ReasonVerifyFailed
 			attempt.Error = fmt.Sprintf("%s: verify desired state: %s", displayKind, run.RedactSensitiveText(verifyErr.Error()))
+			if tracked != nil && tracked.ObservedOnly {
+				// Mirror install: an externally observed tool whose desired
+				// state cannot be verified is terminal, never a fallback.
+				attempt.ReasonCode = ReasonExternallyObserved
+				attempt.Error = "external observation is not owned; desired state could not be verified: " + attempt.Error
+				blockedByTerminal = attempt.Error
+				blockedByTrackedMethod = true
+			}
 			appendAttempt(attempt, method)
 			continue
 		}
