@@ -93,8 +93,8 @@ the missing fact would decide a method or distribution, selection stops
 with a diagnostic naming `is_android`. A known exclusion such as a Windows
 host facing a Unix-only method still permits fallback.
 
-Lock v2 records `android_facts` by tool for method, distribution and
-dependency guards. It distinguishes `unknown`, `true` and `false` independently
+Lock v2 records `android_facts` by tool for method, distribution,
+dependency and lifecycle-hook guards. It distinguishes `unknown`, `true` and `false` independently
 of candidate order and the portable definition hash. A change in evidence
 requires a full `depengine update` even if the projected package is identical.
 A profiled refresh cannot relabel retained pins. Older locks remain readable.

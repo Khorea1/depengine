@@ -13,16 +13,27 @@ import (
 // Include alternatives even if the current host selected a different one.
 func UsesAndroidGuard(t *config.Tool) bool {
 	guarded := func(c *config.Condition) bool { return c != nil && c.IsAndroid != nil }
+	guardedHooks := func(hooks []config.Hook) bool {
+		for _, h := range hooks {
+			if guarded(h.When) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, c := range t.RequiresWhen {
 		if guarded(c) {
 			return true
 		}
 	}
+	if guardedHooks(t.PreInstall) || guardedHooks(t.PostInstall) {
+		return true
+	}
 	for _, m := range t.Methods {
 		if m == nil {
 			continue
 		}
-		if guarded(m.When) {
+		if guarded(m.When) || guardedHooks(m.PreInstall) || guardedHooks(m.PostInstall) {
 			return true
 		}
 		for _, d := range m.Distributions {

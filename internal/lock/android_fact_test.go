@@ -46,3 +46,51 @@ func TestAndroidLegacyEvidence(t *testing.T) {
 		t.Fatal("accepted changed evidence")
 	}
 }
+
+func TestAndroidHookGuardsRecorded(t *testing.T) {
+	guard := &config.Condition{IsAndroid: new(false)}
+	hook := []config.Hook{{Run: []string{"true"}, When: guard}}
+	for name, tool := range map[string]*config.Tool{
+		"tool pre":    {Name: "tool", PreInstall: hook},
+		"tool post":   {Name: "tool", PostInstall: hook},
+		"method pre":  {Name: "tool", Methods: []*config.MethodCandidate{{Kind: "http", PreInstall: hook}}},
+		"method post": {Name: "tool", Methods: []*config.MethodCandidate{{Kind: "http", PostInstall: hook}}},
+		"unguarded":   {Name: "tool", PreInstall: []config.Hook{{Run: []string{"true"}}}},
+		"other guard": {Name: "tool", PostInstall: []config.Hook{{Run: []string{"true"}, When: &config.Condition{OS: []string{"linux"}}}}},
+	} {
+		s := &config.Schema{Tools: map[string]*config.Tool{"tool": tool}}
+		got := SnapshotAndroid(s, &platform.Facts{})["tool"]
+		want := "unknown"
+		if name == "unguarded" || name == "other guard" {
+			want = ""
+		}
+		if got != want {
+			t.Fatalf("%s: snapshot %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestAndroidEvidenceTransitions(t *testing.T) {
+	tool := &config.Tool{Name: "tool", RequiresWhen: map[string]*config.Condition{"dep": {IsAndroid: new(false)}}}
+	s := &config.Schema{Tools: map[string]*config.Tool{"tool": tool}}
+	facts := map[string]*platform.Facts{
+		"unknown": {},
+		"false":   {IsAndroid: new(false)},
+		"true":    {IsAndroid: new(true)},
+	}
+	for _, locked := range []string{"", "unknown", "false", "true"} {
+		for current, f := range facts {
+			l := &Lock{Version: CurrentVersion}
+			if locked != "" {
+				l.AndroidFacts = map[string]string{"tool": locked}
+			}
+			err := l.ValidateAndroid(s, f)
+			if locked == current && err != nil {
+				t.Fatalf("locked %q current %q: %v", locked, current, err)
+			}
+			if locked != current && err == nil {
+				t.Fatalf("locked %q current %q accepted", locked, current)
+			}
+		}
+	}
+}
