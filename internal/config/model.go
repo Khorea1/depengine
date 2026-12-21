@@ -146,6 +146,44 @@ func (t *Tool) EffectiveRequires(facts *platform.Facts) []string {
 	return matchingRequires(requires, t.RequiresWhen, facts)
 }
 
+// ExecutableTools returns the tools that can execute on this host: every
+// non-dependency-only root plus everything reachable from a root through an
+// effective (facts-matching) requires edge or a declared method prerequisite.
+// A dependency_only tool reachable only through an edge the facts disable
+// never executes, so lock coverage must not demand a candidate for it; the
+// execution closure already excludes it by the same effective-edge rule.
+// Method prerequisites are followed for every declared method, matching the
+// declared closure filterTools builds, because which method runs is a
+// selection outcome rather than a target fact.
+func ExecutableTools(tools map[string]*Tool, facts *platform.Facts) map[string]*Tool {
+	out := make(map[string]*Tool, len(tools))
+	queue := make([]string, 0, len(tools))
+	for name, tool := range tools {
+		if tool != nil && !tool.DependencyOnly {
+			queue = append(queue, name)
+		}
+	}
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		if _, exists := out[name]; exists {
+			continue
+		}
+		tool, exists := tools[name]
+		if !exists || tool == nil {
+			continue
+		}
+		out[name] = tool
+		queue = append(queue, tool.EffectiveRequires(facts)...)
+		for _, method := range tool.Methods {
+			if method != nil {
+				queue = append(queue, method.Requires...)
+			}
+		}
+	}
+	return out
+}
+
 func matchingRequires(requires []string, guards map[string]*Condition, facts *platform.Facts) []string {
 	out := make([]string, 0, len(requires))
 	for _, dependency := range requires {

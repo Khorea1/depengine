@@ -481,16 +481,27 @@ func ValidateFrozenForHost(s *config.Schema, l *Lock, facts *platform.Facts, sel
 	if l.Version != 1 && l.Version != CurrentVersion {
 		return fmt.Errorf("lock: unsupported version %d (supported: 1, %d)", l.Version, CurrentVersion)
 	}
+	// Coverage is demanded only of the executable target: a dependency_only
+	// tool reachable solely through an edge these facts disable never runs,
+	// so its candidates cannot block frozen validation. Android evidence is
+	// still validated against the full schema below, so evidence that would
+	// activate such an edge refuses instead of silently widening coverage.
+	scoped := s
+	if facts != nil {
+		executable := *s
+		executable.Tools = config.ExecutableTools(s.Tools, facts)
+		scoped = &executable
+	}
 	if l.Version == 1 {
-		if err := ValidateCatalogLockVersion(s, l); err != nil {
+		if err := ValidateCatalogLockVersion(scoped, l); err != nil {
 			return err
 		}
-		return validateFrozenV1(s, l)
+		return validateFrozenV1(scoped, l)
 	}
 	if err := l.ValidateAndroid(s, facts); err != nil {
 		return err
 	}
-	return validateFrozenV2(s, l, facts, selector)
+	return validateFrozenV2(scoped, l, facts, selector)
 }
 
 func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts, selector ToolCoverageSelector) error {

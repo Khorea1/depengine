@@ -95,3 +95,48 @@ func TestAndroidDoctorEvidence(t *testing.T) {
 		}
 	}
 }
+
+// A dependency_only tool reachable only through an edge disabled by the
+// unknown Android fact never executes, so lock coverage must not demand a
+// resolvable candidate for it: its exclusive guarded method would otherwise
+// fail update and frozen validation for a tool that cannot run. The same
+// tool behind an active edge still blocks, proving coverage follows the
+// executable target rather than skipping dependency_only tools wholesale.
+func TestInactiveEdgeDependencyOnlyDoesNotBlockUpdateOrFrozen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell detector fixture")
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := t.TempDir()
+	detector := filepath.Join(dir, "detector")
+	t.Setenv("DEPENGINE_DETECT_SCRIPT", detector)
+	writeExecutableFixture(t, detector, "#!/bin/sh\nprintf '%s\\n' '{\"os\":\"linux\",\"distro_id\":\"debian\"}'\n")
+	root := `http={url="https://example.org/root",checksum="sha256:` + strings.Repeat("a", 64) + `"}`
+	helper := `http={url="https://example.org/helper",checksum="sha256:` + strings.Repeat("b", 64) + `",when={is_android=true}}`
+	schema := func(edge string) string {
+		return "schema_version=1\n[tools.root]\nrequires=[\"helper\"]\n" + edge + root + "\n[tools.helper]\ndependency_only=true\n" + helper + "\n"
+	}
+
+	path := writeUpdateTestSchema(t, dir, schema("requires_when={helper={is_android=true}}\n"))
+	runTestUpdate(t, path, "")
+	lk, err := lock.Load(lock.DefaultPath(path))
+	if err != nil || lk == nil {
+		t.Fatalf("load lock: %v", err)
+	}
+	document, err := lk.ProjectionDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := document.VerifyCoverage([]string{"root"}); err != nil {
+		t.Fatalf("projection coverage = %+v, want only root: %v", document.Entries, err)
+	}
+	if err := runFrozenInstallDryRun(t, path, ""); err != nil {
+		t.Fatalf("frozen install blocked by inactive-edge dependency: %v", err)
+	}
+
+	activeDir := t.TempDir()
+	activePath := writeUpdateTestSchema(t, activeDir, schema(""))
+	if err := runTestUpdateResult(t, activePath, ""); err == nil {
+		t.Fatal("update accepted an actively required dependency with an undecidable exclusive method")
+	}
+}

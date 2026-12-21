@@ -128,7 +128,10 @@ func runUpdate(ctx context.Context, opts updateOptions) error {
 
 	// Keep requested metadata for the complete effective schema before filtering.
 	fullSchema := *s
-	fullInstallTools := filterTools(s.Tools, "", "", "")
+	// Coverage follows the executable target, not the declared closure: a
+	// dependency_only tool behind an edge these facts disable never runs
+	// and must not block the update (see config.ExecutableTools).
+	fullInstallTools := config.ExecutableTools(filterTools(s.Tools, "", "", ""), facts)
 	projectionCoverage := universalLockCoverageNames(fullInstallTools)
 	methodsHash, sourceHash, err := lock.SnapshotIntentMetadata(&fullSchema)
 	if err != nil {
