@@ -75,8 +75,13 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 		arch = normalizeRuntimeArch(d.goarch)
 	}
 
+	// IsAndroid stays nil (unknown) until a branch identifies the host:
+	// ratified 2026-12-21, detection that identifies nothing must not
+	// record an explicit false. False requires conclusive evidence (an
+	// identified guest/branch, a non-Linux kernel, or a non-Linux,
+	// non-Android runtime); the marker probes cannot distinguish an
+	// unreadable path (EACCES) from absence.
 	facts := &Facts{
-		IsAndroid:    new(false),
 		TargetArch:   arch,
 		TargetFamily: "unknown",
 		Confidence:   "low",
@@ -135,6 +140,7 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 		facts.TargetFamily = "windows"
 		facts.DetectionMethod = "windows-posix-layer"
 		facts.Confidence = "high"
+		facts.IsAndroid = new(false)
 	case kernelName != "":
 		facts.DistroID = "unknown"
 		facts.DistroName = kernelName
@@ -144,6 +150,9 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 		facts.TargetFamily = "unix"
 		facts.DetectionMethod = "uname-fallback"
 		facts.Confidence = "low"
+		if !strings.EqualFold(kernelName, "Linux") {
+			facts.IsAndroid = new(false)
+		}
 	default:
 		facts.DistroID = "unknown"
 		facts.DistroName = "unknown"
@@ -155,6 +164,9 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 	// the runtime-only fallback; an identified guest (proot) still wins.
 	if d.goos == "android" && !realGuest {
 		facts.IsAndroid = new(true)
+	}
+	if facts.IsAndroid == nil && d.goos != "" && d.goos != "linux" && d.goos != "android" {
+		facts.IsAndroid = new(false)
 	}
 
 	d.detectRuntimeTraits(ctx, facts)
@@ -271,6 +283,7 @@ func (d hostDetector) applyOSRelease(facts *Facts, release osRelease) {
 	facts.TargetFamily = "unix"
 	facts.DetectionMethod = "os-release"
 	facts.Confidence = "high"
+	facts.IsAndroid = new(facts.DistroID == "android" || facts.DistroID == "termux")
 }
 
 func (d hostDetector) detectDarwin(ctx context.Context, facts *Facts) {
@@ -288,6 +301,7 @@ func (d hostDetector) detectDarwin(ctx context.Context, facts *Facts) {
 	facts.TargetFamily = "unix"
 	facts.DetectionMethod = "macos"
 	facts.Confidence = "high"
+	facts.IsAndroid = new(false)
 }
 
 func (d hostDetector) detectBSD(facts *Facts, kernelName, kernelVersion string) {
@@ -300,6 +314,7 @@ func (d hostDetector) detectBSD(facts *Facts, kernelName, kernelVersion string) 
 	facts.TargetFamily = "unix"
 	facts.DetectionMethod = "bsd"
 	facts.Confidence = "high"
+	facts.IsAndroid = new(false)
 }
 
 func (d hostDetector) detectNativeWindows(ctx context.Context, facts *Facts) {
@@ -309,6 +324,7 @@ func (d hostDetector) detectNativeWindows(ctx context.Context, facts *Facts) {
 	facts.TargetFamily = "windows"
 	facts.DetectionMethod = "go-builtin"
 	facts.Confidence = "low"
+	facts.IsAndroid = new(false)
 	if version := parseWindowsVersion(d.commandText(ctx, "cmd.exe", "/d", "/c", "ver")); version != "" {
 		facts.DistroVersion = version
 		facts.DistroName += " " + version
