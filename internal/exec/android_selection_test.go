@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
+	"github.com/Khorea1/depengine/internal/run"
 )
 
 func TestAndroidExclusiveSelection(t *testing.T) {
@@ -43,5 +45,44 @@ func TestAndroidExclusiveSelection(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A candidate already excluded by capability must not block check on an
+// undecidable is_android guard: install and why apply the capability gate
+// before the guard (staticCandidateSelection), so check must fall through
+// to the next candidate instead of reporting the guard as broken.
+func TestCheckDesiredStateCapabilityExclusionBeatsAndroidGuard(t *testing.T) {
+	wantAndroid := true
+	tool := &config.Tool{
+		Name:    "demo",
+		Version: "1.2.3",
+		Methods: []*config.MethodCandidate{
+			{
+				Kind:   "http",
+				When:   &config.Condition{IsAndroid: &wantAndroid},
+				Config: map[string]any{"url": "https://example.invalid/demo.tar.gz"},
+			},
+			{Kind: "cargo", Config: map[string]any{"pkg": "demo"}},
+		},
+	}
+	cargo := &executorAdapterV2Double{
+		testMockAdapter: testMockAdapter{kindValue: "cargo"},
+		presence:        plan.PresencePresent,
+		observed:        plan.ObservedIdentity{Package: "demo", Version: "1.2.3"},
+		knownFields:     []plan.IdentityField{plan.FieldPackage, plan.FieldVersion},
+	}
+	ex := New()
+	WithRunner(&run.FakeRunner{})(ex)
+	WithAdapters(&testMockAdapter{kindValue: "http"}, cargo)(ex)
+	WithDefaultMethodOrder([]string{"http", "cargo"})(ex)
+	WithFacts(&platform.Facts{OS: "linux", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
+
+	checked, err := ex.CheckDesiredState(t.Context(), tool, "", true)
+	if err != nil {
+		t.Fatalf("CheckDesiredState error = %v", err)
+	}
+	if checked.Method != "cargo" || checked.Verification.State != plan.StateSatisfied {
+		t.Fatalf("checked = %+v, want satisfied cargo fallback; the http candidate is capability-excluded (exact version without version_source) and its undecidable is_android guard must not block check", checked)
 	}
 }
