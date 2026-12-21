@@ -100,7 +100,7 @@ func (ex *Executor) gateStaticIntent(ac *candidateAttempt, result *ToolResult) a
 	}
 	detail := selection.err.Error()
 	ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", selection.status, "reason_code", selection.reason, "reason", detail)
-	if selection.excludedByTarget() {
+	if !selection.terminal() {
 		ex.skipCandidate(ac, result, selection.status, detail)
 		return nextMethod
 	}

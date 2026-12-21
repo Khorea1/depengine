@@ -105,6 +105,15 @@ func (s candidateSelection) excludedByTarget() bool {
 	return false
 }
 
+// terminal reports whether this selection failure aborts the tool: install
+// stops here and no later candidate is reachable in the same invocation.
+// Every consumer that walks candidates in install order (install, check,
+// why/graph selection, housekeeping) must stop at the first terminal
+// selection instead of announcing or preparing an unreachable fallback.
+func (s candidateSelection) terminal() bool {
+	return s.err != nil && !s.excludedByTarget()
+}
+
 func emptyCandidateOrderError() error {
 	return fmt.Errorf("%s: no applicable method candidate", ReasonCandidateOrder)
 }
@@ -140,7 +149,7 @@ func (ex *Executor) TargetDecision(tool *config.Tool, clan string) TargetDecisio
 		if selection.excludedByTarget() {
 			continue
 		}
-		if selection.err != nil {
+		if selection.terminal() {
 			d.Err = selection.diagnostic()
 			return d
 		}

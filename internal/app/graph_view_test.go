@@ -237,3 +237,13 @@ func TestSliceDeclaredGraphRootEligibility(t *testing.T) {
 		t.Fatal("--skip removed a traversed dependent; it must only gate the root")
 	}
 }
+
+func TestSelectedGraphCandidateStopsAtTerminalCandidate(t *testing.T) {
+	candidate, ok := selectedGraphCandidate([]exec.MethodAttempt{
+		{Status: "failed", ReasonCode: exec.ReasonSpecializationFailed, Candidate: 0, CandidateKnown: true},
+		{Status: "already_installed", Candidate: 1, CandidateKnown: true},
+	})
+	if ok {
+		t.Fatalf("selected fallback candidate %d after terminal candidate; resolved graph would activate its prerequisites", candidate)
+	}
+}

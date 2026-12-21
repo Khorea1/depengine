@@ -111,6 +111,43 @@ func (ex *Executor) ExplainToolWithSourceRevisions(ctx context.Context, tool *co
 	return attempts, manager.SourceRevisions()
 }
 
+// terminal reports whether this attempt is a failure install aborts on, so
+// no later candidate is reachable. Classification is by ReasonCode, the
+// stable contract, never by Error text.
+func (a MethodAttempt) terminal() bool {
+	if a.Status != "failed" {
+		return false
+	}
+	switch a.ReasonCode {
+	case ReasonSpecializationFailed, ReasonInvalidDeclaration,
+		ReasonBlockedByTerminal, ReasonTrackedMethodConflict,
+		ReasonSharedDeclaredTarget, ReasonCrossStateConflict,
+		ReasonArtifactProvenance, ReasonCandidateOrder,
+		"invalid_candidate_order":
+		return true
+	}
+	return false
+}
+
+// FirstSelectableAttempt returns the first attempt install could select
+// (already satisfied or ready to install), stopping at the first terminal
+// failure: a fallback after it is unreachable and must never be announced
+// as selected, however runnable or satisfied it looks. This is the single
+// selection rule shared by why and the resolved graph; ExplainTool already
+// marks such fallbacks blocked, and this keeps consumers honest even for
+// attempt lists built elsewhere.
+func FirstSelectableAttempt(attempts []MethodAttempt) (MethodAttempt, bool) {
+	for _, attempt := range attempts {
+		if attempt.Status == "would_install" || attempt.Status == "already_installed" {
+			return attempt, true
+		}
+		if attempt.terminal() {
+			break
+		}
+	}
+	return MethodAttempt{}, false
+}
+
 // blockedByRecovery preserves candidate identity without predicting whether
 // the recovery itself will succeed or which candidate will be selected later.
 func blockedByRecovery(tool *config.Tool, methods []*config.MethodCandidate, finding RecoveryFinding) []MethodAttempt {
@@ -161,9 +198,9 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 
 	// blockedByTerminal records the first terminal method failure in install
 	// order. Later candidates can never execute once an earlier one aborts
-	// the tool, so a fallback that looks runnable must instead be reported
-	// as blocked. Factual states (already installed, skips, failures) are
-	// still reported as observed.
+	// the tool, so a fallback that looks runnable or already satisfied must
+	// instead be reported as blocked, never as selectable. Non-selectable
+	// factual states (skips, failures) are still reported as observed.
 	var blockedByTerminal string
 	var blockedByTrackedMethod bool
 
@@ -249,6 +286,16 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 		}
 		switch verification.State {
 		case plan.StateSatisfied:
+			if blockedByTerminal != "" {
+				// Install aborts at the earlier terminal failure before
+				// reaching this candidate, so its satisfied state must not
+				// be reported as the selection why/graph would announce.
+				attempt.Status = "failed"
+				attempt.ReasonCode = ReasonBlockedByTerminal
+				attempt.Error = fmt.Sprintf("blocked by terminal error in earlier method: %s; candidate desired state is already satisfied", blockedByTerminal)
+				appendAttempt(attempt, method)
+				continue
+			}
 			attempt.Status = "already_installed"
 			if tracked != nil && tracked.ObservedOnly {
 				attempt.ReasonCode = ReasonExternallyObserved
@@ -449,7 +496,7 @@ func (ex *Executor) CheckDesiredState(ctx context.Context, tool *config.Tool, cl
 		// on an undecidable is_android fact it would never reach.
 		selection := ex.staticCandidateSelection(tool, declared, clan)
 		if selection.err != nil {
-			if selection.excludedByTarget() {
+			if !selection.terminal() {
 				continue
 			}
 			// Terminal: a later satisfied method must not hide an earlier

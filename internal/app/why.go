@@ -429,6 +429,15 @@ func whyAllSummary(report *whyReport) (selected, reason string) {
 		}
 		return selected, reason
 	}
+	for _, candidate := range report.Candidates {
+		if candidate.Status == "failed" && candidate.Detail != "" {
+			reason = "no candidate can install (" + candidate.Detail + ")"
+			if candidate.ReasonCode != "" {
+				reason = "no candidate can install (" + candidate.ReasonCode + ": " + candidate.Detail + ")"
+			}
+			return selected, reason
+		}
+	}
 	if len(report.Candidates) > 0 && report.Candidates[0].ReasonCode != "" {
 		reason = "no candidate can install (" + report.Candidates[0].ReasonCode + ")"
 	}

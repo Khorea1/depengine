@@ -86,3 +86,48 @@ func TestCheckDesiredStateCapabilityExclusionBeatsAndroidGuard(t *testing.T) {
 		t.Fatalf("checked = %+v, want satisfied cargo fallback; the http candidate is capability-excluded (exact version without version_source) and its undecidable is_android guard must not block check", checked)
 	}
 }
+
+// Install stops at the first candidate whose is_android guard is undecidable,
+// so why must not select a later fallback — not even one whose desired state
+// is already satisfied. Selecting it would also make the resolved graph
+// activate that fallback's prerequisites for a tool install will abort.
+func TestExplainToolBlocksFallbackAfterUndecidableAndroidGuard(t *testing.T) {
+	for _, presence := range []plan.PresenceState{plan.PresencePresent, plan.PresenceAbsent} {
+		t.Run(string(presence), func(t *testing.T) {
+			wantAndroid := true
+			tool := &config.Tool{
+				Name: "demo",
+				Methods: []*config.MethodCandidate{
+					{
+						Kind:   "github",
+						When:   &config.Condition{IsAndroid: &wantAndroid},
+						Config: map[string]any{"repo": "owner/repo", "asset": "demo.tar.gz"},
+					},
+					{Kind: "cargo", Config: map[string]any{"pkg": "demo"}},
+				},
+			}
+			cargo := &executorAdapterV2Double{
+				testMockAdapter: testMockAdapter{kindValue: "cargo"},
+				presence:        presence,
+				observed:        plan.ObservedIdentity{Package: "demo"},
+				knownFields:     []plan.IdentityField{plan.FieldPackage},
+			}
+			ex := New()
+			WithRunner(&run.FakeRunner{})(ex)
+			WithAdapters(&testMockAdapter{kindValue: "github"}, cargo)(ex)
+			WithDefaultMethodOrder([]string{"github", "cargo"})(ex)
+			WithFacts(&platform.Facts{OS: "linux", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
+
+			attempts := ex.ExplainTool(t.Context(), tool, "")
+			if len(attempts) != 2 {
+				t.Fatalf("attempts = %+v, want both candidates diagnosed", attempts)
+			}
+			if attempts[0].Status != "failed" || attempts[0].ReasonCode != ReasonSpecializationFailed || !strings.Contains(attempts[0].Error, "is_android") {
+				t.Fatalf("attempts[0] = %+v, want undecidable is_android terminal failure", attempts[0])
+			}
+			if attempts[1].Status != "failed" || attempts[1].ReasonCode != ReasonBlockedByTerminal || !strings.Contains(attempts[1].Error, "is_android") {
+				t.Fatalf("attempts[1] = %+v, want blocked fallback, never already_installed/would_install", attempts[1])
+			}
+		})
+	}
+}

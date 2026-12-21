@@ -3,6 +3,8 @@ package app
 import (
 	"strings"
 	"testing"
+
+	"github.com/Khorea1/depengine/internal/exec"
 )
 
 func TestWhyAllSummaryReportsRejectedCandidates(t *testing.T) {
@@ -63,5 +65,22 @@ func TestWhyAllArgumentContract(t *testing.T) {
 	}
 	if err := cmd.Args(cmd, []string{"nvim"}); err != nil {
 		t.Fatalf("single tool argument: %v", err)
+	}
+}
+
+func TestWhyReportDoesNotSelectFallbackAfterTerminalCandidate(t *testing.T) {
+	report := buildWhyReport("demo", nil, nil, []exec.MethodAttempt{
+		{Kind: "github", Candidate: 0, CandidateKnown: true, Status: "failed", ReasonCode: exec.ReasonSpecializationFailed, Error: `method "github": missing host fact is_android`},
+		{Kind: "cargo", Candidate: 1, CandidateKnown: true, Status: "already_installed"},
+	})
+	if report.Selected != nil {
+		t.Fatalf("selected = %+v, want none: install stops at the undecidable first candidate", report.Selected)
+	}
+	selected, reason := whyAllSummary(report)
+	if selected != "none" {
+		t.Fatalf("selected = %q, want none", selected)
+	}
+	if !strings.Contains(reason, "is_android") {
+		t.Fatalf("reason = %q, want the missing fact named, not only specialization_failed", reason)
 	}
 }
