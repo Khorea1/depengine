@@ -151,6 +151,12 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 		facts.Confidence = "none"
 	}
 
+	// A binary built for Android is conclusive evidence on its own, matching
+	// the runtime-only fallback; an identified guest (proot) still wins.
+	if d.goos == "android" && !realGuest {
+		facts.IsAndroid = new(true)
+	}
+
 	d.detectRuntimeTraits(ctx, facts)
 	return facts
 }

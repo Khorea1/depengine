@@ -274,3 +274,22 @@ func TestKnownFamiliesCoverResolveFamilyOutputs(t *testing.T) {
 		}
 	}
 }
+
+func TestDetectorAndroidRuntimeWithoutMarkers(t *testing.T) {
+	d := fixtureDetector(nil, nil, baseCommands(), nil)
+	d.goos = "android"
+	facts := d.detect(context.Background())
+	if facts.IsAndroid == nil || !*facts.IsAndroid {
+		t.Fatalf("android runtime without markers: %#v", facts)
+	}
+
+	guest := fixtureDetector(
+		map[string]string{"/etc/os-release": "ID=debian\nNAME=Debian\n"},
+		nil, baseCommands(), nil,
+	)
+	guest.goos = "android"
+	facts = guest.detect(context.Background())
+	if facts.DistroID != "debian" || facts.IsAndroid == nil || *facts.IsAndroid {
+		t.Fatalf("identified guest on android runtime: %#v", facts)
+	}
+}
