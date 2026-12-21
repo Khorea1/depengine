@@ -114,10 +114,12 @@ func statusRows(ctx context.Context, project *loadedProject, lk *lock.Lock, inst
 	if project != nil {
 		s = project.Schema
 	}
+	// Evidence drift refuses only the affected pin: its row is marked
+	// unknown with the drift named and is not reconciled against a stale
+	// target, while every other tool still reports.
+	var drift map[string]string
 	if lk != nil && s != nil && !orphansOnly {
-		if err := lk.ValidateAndroid(s, project.Facts); err != nil {
-			return nil, err
-		}
+		drift = lk.AndroidDrift(s, project.Facts)
 	}
 	var lockDocument *plan.LockDocument
 	if lk != nil && lk.Version == lock.CurrentVersion {
@@ -134,9 +136,14 @@ func statusRows(ctx context.Context, project *loadedProject, lk *lock.Lock, inst
 		if lockDocument != nil {
 			exec.WithLockDocument(*lockDocument)(ex)
 		}
-		tools = reconcileStatusTools(ctx, tools, installed, s, lk, ex, project.Clan)
+		tools = reconcileStatusTools(ctx, tools, installed, s, lk, ex, project.Clan, drift)
 		for i := range tools {
 			row := &tools[i]
+			if detail := drift[row.Name]; detail != "" {
+				row.Status = "unknown"
+				row.Verification = &plan.VerificationResult{State: plan.StateDrifted, Detail: detail}
+				continue
+			}
 			tool := s.Tools[row.Name]
 			if tool == nil || len(tool.Methods) == 0 {
 				continue
@@ -256,9 +263,13 @@ func statusToolOutdated(ts state.ToolState, stTool *config.Tool, lk *lock.Lock, 
 	return false
 }
 
-func reconcileStatusTools(ctx context.Context, rows []toolStatus, installed map[string]state.ToolState, schema *config.Schema, lk *lock.Lock, ex *exec.Executor, clan string) []toolStatus {
+func reconcileStatusTools(ctx context.Context, rows []toolStatus, installed map[string]state.ToolState, schema *config.Schema, lk *lock.Lock, ex *exec.Executor, clan string, drift ...map[string]string) []toolStatus {
 	for i := range rows {
 		row := &rows[i]
+		if len(drift) != 0 && drift[0][row.Name] != "" {
+			// Refused pin: never reconciled against its stale target.
+			continue
+		}
 		if row.Status == "orphaned" || row.Status == "missing" {
 			continue
 		}
@@ -457,6 +468,9 @@ func renderStatusTable(tools []toolStatus, orphansOnly bool) error {
 			padRight(method, methW), c.dim(padRight(version, verW)), c.dim(installed))
 		if len(t.TargetReasons) != 0 {
 			_, _ = fmt.Fprintf(c.w, "    %s\n", strings.Join(t.TargetReasons, ", "))
+		}
+		if t.Verification != nil && t.Verification.Detail != "" {
+			_, _ = fmt.Fprintf(c.w, "    %s\n", t.Verification.Detail)
 		}
 	}
 

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -139,4 +140,102 @@ func TestInactiveEdgeDependencyOnlyDoesNotBlockUpdateOrFrozen(t *testing.T) {
 	if err := runTestUpdateResult(t, activePath, ""); err == nil {
 		t.Fatal("update accepted an actively required dependency with an undecidable exclusive method")
 	}
+}
+
+// Android evidence drift on one pin must refuse only that pin: status and
+// audit keep reporting every other tool with the drift named, upgrade
+// --only an unrelated tool proceeds, and a profile update that recalculates
+// the drifted tool refreshes its snapshot instead of demanding a full
+// update. A profile that would retain the drifted pin still refuses (see
+// TestAndroidEvidenceLockRoundTrip).
+func TestAndroidDriftRefusesOnlyAffectedPin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell detector fixture")
+	}
+	fixture := func(t *testing.T) (string, func(string)) {
+		t.Helper()
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		dir := t.TempDir()
+		detector := filepath.Join(dir, "detector")
+		t.Setenv("DEPENGINE_DETECT_SCRIPT", detector)
+		detect := func(raw string) {
+			writeExecutableFixture(t, detector, "#!/bin/sh\nprintf '%s\\n' '"+raw+"'\n")
+		}
+		detect(`{"os":"linux","distro_id":"debian"}`)
+		artifact := `http={url="https://example.org/demo",checksum="sha256:` + strings.Repeat("a", 64) + `"}`
+		path := writeUpdateTestSchema(t, dir, `schema_version=1
+ [tools.dev]
+ tags=["dev"]
+ `+artifact+`
+ [tools.demo]
+ tags=["guarded"]
+ candidate_order=[{kind="github"},{kind="http"}]
+ github={repo="owner/project",asset="demo.zip",when={os=["darwin"],is_android=false}}
+ `+artifact)
+		runTestUpdate(t, path, "")
+		detect(`{"os":"linux","distro_id":"debian","is_android":false}`)
+		return path, detect
+	}
+
+	t.Run("status reports other tools with drift named", func(t *testing.T) {
+		path, _ := fixture(t)
+		manifest, format := "", "json"
+		noManifest, orphans, quiet := true, false, true
+		var err error
+		out := captureStdout(t, func() {
+			err = runStatus(context.Background(), &path, &manifest, &noManifest, &format, &orphans, &quiet, nil)
+		})
+		if err != nil {
+			t.Fatalf("status aborted on one drifted pin: %v", err)
+		}
+		for _, want := range []string{`"name": "dev"`, `"name": "demo"`, "is_android"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("status report %s does not contain %s", out, want)
+			}
+		}
+	})
+
+	t.Run("audit reports other tools with drift named", func(t *testing.T) {
+		path, _ := fixture(t)
+		report, _ := runAuditForTest(t, path, "json", false)
+		if findAuditFinding(report, "E_STATE_PROBE_FAILED") != nil {
+			t.Fatalf("audit state section aborted on one drifted pin: %+v", report.Findings)
+		}
+		var demoDrift, devRow bool
+		for _, finding := range report.Findings {
+			if finding.Tool == "demo" && strings.Contains(finding.Message, "is_android") {
+				demoDrift = true
+			}
+			if finding.Tool == "dev" {
+				devRow = true
+			}
+		}
+		if !demoDrift || !devRow {
+			t.Fatalf("audit findings demoDrift=%v devRow=%v: %+v", demoDrift, devRow, report.Findings)
+		}
+	})
+
+	t.Run("upgrade only unrelated tool proceeds", func(t *testing.T) {
+		path, _ := fixture(t)
+		err := runUpgrade(context.Background(), upgradeOptions{
+			schema: path, only: "dev", noManifest: true, dryRun: true, force: true, quiet: true,
+		})
+		if err != nil {
+			t.Fatalf("upgrade --only dev blocked by demo drift: %v", err)
+		}
+	})
+
+	t.Run("profile recalculating drifted tool proceeds", func(t *testing.T) {
+		path, _ := fixture(t)
+		if err := runTestUpdateResult(t, path, "guarded"); err != nil {
+			t.Fatalf("profile update recalculating demo blocked by its own drift: %v", err)
+		}
+		lk, err := lock.Load(lock.DefaultPath(path))
+		if err != nil || lk == nil {
+			t.Fatalf("load lock: %v", err)
+		}
+		if lk.AndroidFacts["demo"] != "false" {
+			t.Fatalf("snapshot not refreshed: %v", lk.AndroidFacts)
+		}
+	})
 }
