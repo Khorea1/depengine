@@ -35,8 +35,8 @@ func TestLegacyAndroidFactsPrerequisiteClaims(t *testing.T) {
 		want        []string
 	}{
 		{"explicit false", `{"target_family":"unix","distro_id":"debian","is_android":false}`, []string{"lf", "other"}},
-		{"omitted", `{"target_family":"unix","distro_id":"debian"}`, []string{"lf", "other"}},
-		{"null", `{"target_family":"unix","distro_id":"debian","is_android":null}`, []string{"lf", "other"}},
+		{"omitted", `{"target_family":"unix","distro_id":"debian"}`, []string{"other"}},
+		{"null", `{"target_family":"unix","distro_id":"debian","is_android":null}`, []string{"other"}},
 		{"true", `{"target_family":"unix","distro_id":"debian","is_android":true}`, []string{"other"}},
 		{"unknown clan", `{"target_family":"unix"}`, []string{"other"}},
 	} {

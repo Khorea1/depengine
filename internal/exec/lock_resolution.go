@@ -75,7 +75,7 @@ func (ex *Executor) staticCandidateSelection(tool *config.Tool, method *config.M
 	if mismatch != "" {
 		return candidateSelection{intent: intent, method: method, status: "skip_capability", reason: ReasonCapabilityMismatch, err: fmt.Errorf("%s", mismatch)}
 	}
-	if method.When != nil && !method.When.Match(ex.facts) {
+	if method.When != nil && !method.When.Match(ex.facts) && !method.When.NeedsAndroid(ex.facts) {
 		return candidateSelection{intent: intent, method: method, status: "skip_when", reason: ReasonWhenNotMatched, err: fmt.Errorf("when condition not met: %s", method.When.Mismatch(ex.facts))}
 	}
 	specialized, skipStatus, specErr := ex.specializeMethodForHost(method)

@@ -81,7 +81,7 @@ func TestCandidateConditionsAcrossRepresentativeHosts(t *testing.T) {
 		{
 			// Termux reports os = linux without a distro family or libc.
 			name:     "termux android",
-			facts:    &platform.Facts{OS: "linux", TargetFamily: "unix", TargetArch: "aarch64", Kernel: "6.6.30", IsAndroid: true},
+			facts:    &platform.Facts{OS: "linux", TargetFamily: "unix", TargetArch: "aarch64", Kernel: "6.6.30", IsAndroid: new(true)},
 			wantSkip: []bool{true, true, false},
 		},
 	}

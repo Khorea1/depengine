@@ -442,30 +442,29 @@ func (ex *Executor) CheckDesiredState(ctx context.Context, tool *config.Tool, cl
 	ctx = omitToolSecretEnvironment(ctx, tool)
 	var first CheckResult
 	haveFirst := false
-	for _, method := range ex.SelectedMethods(tool, clan) {
-		if method.When != nil && !method.When.Match(ex.facts) {
-			continue
-		}
-		specialized, skipStatus, specErr := ex.specializeMethodForHost(method)
-		if specErr != nil {
+	for _, declared := range ex.SelectedMethods(tool, clan) {
+		// Share the static selection gate with install, why, and lock:
+		// capability exclusion is decided before the when guard, so a
+		// candidate that cannot honor the declaration never blocks check
+		// on an undecidable is_android fact it would never reach.
+		selection := ex.staticCandidateSelection(tool, declared, clan)
+		if selection.err != nil {
+			if selection.excludedByTarget() {
+				continue
+			}
 			// Terminal: a later satisfied method must not hide an earlier
 			// ambiguity or invalid configuration. The serial executor
 			// aborts the tool here, so check reports the breakage
 			// immediately instead of probing further candidates.
 			return CheckResult{
-				Method: method.Kind,
+				Method: declared.Kind,
 				Verification: plan.VerificationResult{
 					State:  plan.StateBroken,
-					Detail: specErr.Error(),
+					Detail: selection.err.Error(),
 				},
 			}, nil
 		}
-		if skipStatus != "" {
-			continue
-		}
-		if specialized != method {
-			method = specialized
-		}
+		method := selection.method
 		adapter := ex.LookupAdapter(method.Kind)
 		if adapter == nil {
 			continue
@@ -474,11 +473,7 @@ func (ex *Executor) CheckDesiredState(ctx context.Context, tool *config.Tool, cl
 		if !live && !adapter.Available(ctx, probe) {
 			continue
 		}
-		intent, mismatch := candidatePlanIntent(tool, method)
-		if mismatch != "" {
-			continue
-		}
-		intent = ex.hostResolvedPlanIntent(method, intent, clan)
+		intent := selection.intent
 		resolved, err := ex.resolveCandidatePlan(ctx, tool, method, adapter, intent, method.Kind)
 		if err != nil {
 			// Terminal resolution failures (asset mismatch, invalid

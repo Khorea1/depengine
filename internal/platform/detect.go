@@ -76,6 +76,7 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 	}
 
 	facts := &Facts{
+		IsAndroid:    new(false),
 		TargetArch:   arch,
 		TargetFamily: "unknown",
 		Confidence:   "low",
@@ -106,7 +107,7 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 		facts.DistroVersion = d.getenv("TERMUX_VERSION")
 		facts.TargetFamily = "unix"
 		facts.DetectionMethod = "termux"
-		facts.IsAndroid = true
+		facts.IsAndroid = new(true)
 		facts.Confidence = "high"
 	case d.isAndroid(ctx) && !realGuest:
 		facts.DistroID = "android"
@@ -117,7 +118,7 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 		}
 		facts.TargetFamily = "unix"
 		facts.DetectionMethod = "android-generic"
-		facts.IsAndroid = true
+		facts.IsAndroid = new(true)
 		facts.Confidence = "medium"
 	case hasRelease && (release.ID != "" || release.Name != ""):
 		d.applyOSRelease(facts, release)
@@ -148,6 +149,12 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 		facts.DistroName = "unknown"
 		facts.DetectionMethod = "failed-noninteractive"
 		facts.Confidence = "none"
+	}
+
+	// A binary built for Android is conclusive evidence on its own, matching
+	// the runtime-only fallback; an identified guest (proot) still wins.
+	if d.goos == "android" && !realGuest {
+		facts.IsAndroid = new(true)
 	}
 
 	d.detectRuntimeTraits(ctx, facts)

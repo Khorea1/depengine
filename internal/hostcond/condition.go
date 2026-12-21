@@ -211,7 +211,7 @@ func (c *Condition) Match(facts *platform.Facts) bool {
 	if c.IsContainer != nil && !matchTrait(*c.IsContainer, facts.IsContainer, facts.IsContainerUnknown) {
 		return false
 	}
-	if c.IsAndroid != nil && *c.IsAndroid != facts.IsAndroid {
+	if c.IsAndroid != nil && (facts.IsAndroid == nil || *c.IsAndroid != *facts.IsAndroid) {
 		return false
 	}
 	return true
@@ -225,6 +225,9 @@ func (c *Condition) Mismatch(facts *platform.Facts) string {
 		return ""
 	}
 	if facts == nil {
+		if c.IsAndroid != nil {
+			return "missing host fact is_android"
+		}
 		return "no host facts were detected"
 	}
 	if len(c.DistroFamily) > 0 {
@@ -284,10 +287,24 @@ func (c *Condition) Mismatch(facts *platform.Facts) string {
 	if c.IsContainer != nil && !matchTrait(*c.IsContainer, facts.IsContainer, facts.IsContainerUnknown) {
 		return traitMismatch("is_container", *c.IsContainer, facts.IsContainer, facts.IsContainerUnknown)
 	}
-	if c.IsAndroid != nil && *c.IsAndroid != facts.IsAndroid {
-		return fmt.Sprintf("is_android is %v, want %v", facts.IsAndroid, *c.IsAndroid)
+	if c.IsAndroid != nil && (facts.IsAndroid == nil || *c.IsAndroid != *facts.IsAndroid) {
+		if facts.IsAndroid == nil {
+			return "missing host fact is_android"
+		}
+		return fmt.Sprintf("is_android is %v, want %v", *facts.IsAndroid, *c.IsAndroid)
 	}
 	return "condition did not match the host"
+}
+
+// NeedsAndroid distinguishes an undecidable guard from a definite exclusion.
+// Removing the Android clause keeps family resolution on the original facts.
+func (c *Condition) NeedsAndroid(f *platform.Facts) bool {
+	if c == nil || c.IsAndroid == nil || (f != nil && f.IsAndroid != nil) {
+		return false
+	}
+	rest := *c
+	rest.IsAndroid = nil
+	return rest.Match(f)
 }
 
 func traitMismatch(name string, want, actual, unknown bool) string {

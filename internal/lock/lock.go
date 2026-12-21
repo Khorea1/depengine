@@ -71,6 +71,7 @@ type Lock struct {
 	// RecipeDigest pins the canonical content digest of the catalog recipe that
 	// supplied each tool. Keys are tool names. Both lock versions can carry it.
 	RecipeDigest map[string]string `toml:"recipe_digest,omitempty" json:"recipe_digest,omitempty"`
+	AndroidFacts map[string]string `toml:"android_facts,omitempty" json:"android_facts,omitempty"`
 	// RetentionHash binds a projected entry to its static intent and target.
 	// Older v2 readers ignore this optional metadata.
 	RetentionHash map[string]string `toml:"retention_hash,omitempty" json:"retention_hash,omitempty"`
@@ -485,6 +486,9 @@ func ValidateFrozenForHost(s *config.Schema, l *Lock, facts *platform.Facts, sel
 			return err
 		}
 		return validateFrozenV1(s, l)
+	}
+	if err := l.ValidateAndroid(s, facts); err != nil {
+		return err
 	}
 	return validateFrozenV2(s, l, facts, selector)
 }

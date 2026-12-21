@@ -34,11 +34,11 @@ func e2eHosts() []e2eHost {
 		return out
 	}
 	return []e2eHost{
-		{"linux-glibc", &platform.Facts{OS: "linux", TargetArch: "x86_64", Libc: "glibc 2.35", TargetFamily: "unix"}, with(map[string]string{"arch": "x86_64", "os": "linux"}), "v1.2.3"},
-		{"linux-musl", &platform.Facts{OS: "linux", TargetArch: "x86_64", Libc: "musl 1.2.4", TargetFamily: "unix"}, with(map[string]string{"arch": "x86_64", "os": "linux"}), "v1.2.3"},
+		{"linux-glibc", &platform.Facts{IsAndroid: new(false), OS: "linux", TargetArch: "x86_64", Libc: "glibc 2.35", TargetFamily: "unix"}, with(map[string]string{"arch": "x86_64", "os": "linux"}), "v1.2.3"},
+		{"linux-musl", &platform.Facts{IsAndroid: new(false), OS: "linux", TargetArch: "x86_64", Libc: "musl 1.2.4", TargetFamily: "unix"}, with(map[string]string{"arch": "x86_64", "os": "linux"}), "v1.2.3"},
 		{"mac-arm64", &platform.Facts{OS: "darwin", TargetArch: "arm64", TargetFamily: "unix"}, with(map[string]string{"arch": "arm64", "os": "darwin"}), "v1.2.3"},
 		{"windows", &platform.Facts{OS: "windows", TargetArch: "x86_64", TargetFamily: "windows"}, with(map[string]string{"arch": "x86_64", "os": "windows"}), "v1.2.3"},
-		{"android", &platform.Facts{OS: "linux", TargetArch: "aarch64", Libc: "bionic", IsAndroid: true, TargetFamily: "unix"}, with(map[string]string{"arch": "aarch64", "os": "linux"}), "v1.2.3"},
+		{"android", &platform.Facts{OS: "linux", TargetArch: "aarch64", Libc: "bionic", IsAndroid: new(true), TargetFamily: "unix"}, with(map[string]string{"arch": "aarch64", "os": "linux"}), "v1.2.3"},
 	}
 }
 
@@ -188,7 +188,7 @@ when = { os = ["windows"] }
 	if _, err := Validate(s, methodkind.KnownKinds()); err != nil {
 		t.Fatalf("synthetic tool must validate: %v", err)
 	}
-	linux := &platform.Facts{OS: "linux", TargetArch: "x86_64", Libc: "glibc 2.35", TargetFamily: "unix", DistroID: "debian"}
+	linux := &platform.Facts{IsAndroid: new(false), OS: "linux", TargetArch: "x86_64", Libc: "glibc 2.35", TargetFamily: "unix", DistroID: "debian"}
 	var github *MethodCandidate
 	for _, mc := range methods {
 		if mc.Kind == "github" {

@@ -31,7 +31,7 @@ func TestResolveFamilyTable(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &Facts{DistroID: tc.distroID, DistroIDLike: tc.distroLike, IsAndroid: tc.isAndroid}
+			f := &Facts{DistroID: tc.distroID, DistroIDLike: tc.distroLike, IsAndroid: new(tc.isAndroid)}
 			if got := ResolveFamily(f); got != tc.want {
 				t.Fatalf("ResolveFamily = %q, want %q", got, tc.want)
 			}

@@ -1366,7 +1366,7 @@ engine evaluates all non-empty fields against the detected system facts:
 | `init_system` | `string[]` | Exact (case-insensitive) | `systemd`, `openrc`, `runit`, `sysvinit` |
 | `is_wsl` | `bool` | Three-state | `true` needs a positive detection; `false` needs a conclusive negative; an inconclusive probe matches neither |
 | `is_container` | `bool` | Three-state | Same rule as `is_wsl` |
-| `is_android` | `bool` | Three-state | Detected via Termux env vars. Needed because `os` reports `linux` on Termux: `os = ["android"]` never matches there |
+| `is_android` | `bool` | Three-state | Missing or null evidence matches neither boolean and blocks an undecidable method or distribution. Needed because `os` reports `linux` on Termux: `os = ["android"]` never matches there |
 
 OpenWrt 25.12 and later resolve to the `openwrt` clan, whose native manager is
 `apk`; 24.10 and older resolve to the legacy `opkg` clan. A `distro_family`
@@ -1633,7 +1633,7 @@ GitHub's `{arch_any}` and `{os_any}` tokens remain intact for asset matching.
 | `{detection}` | Native host facts | any method | `os-release` |
 | `{confidence}` | Native host facts | any method | `high`, `medium` |
 | `{is_wsl}` / `{is_container}` | Native host facts | any method | `true`, `false`, `unknown` |
-| `{is_android}` | Native host facts | any method | `true`, `false` |
+| `{is_android}` | Native host facts | any method | `true`, `false`, `unknown` |
 | `{pkg}` | Adapter-owned: substituted at install time | **`native` only** (or a manager name used directly as `kind`, e.g. `kind = "apt"`) | package name |
 | `{latest}` | Adapter-owned: resolved via GitHub API | Literal `url` in `git`, `http`, `appimage`, `android`, or `msi` | `v1.2.3` |
 | `{version}` | Adapter-owned: matched against a resolved GitHub release tag | `asset` in `github`, `http`, `appimage`, `android`, or `msi` when using `repo` + `asset` | matches `v1.2.3` or `1.2.3` |

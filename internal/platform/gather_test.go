@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	deplog "github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/run"
 )
 
@@ -331,5 +333,32 @@ func TestGatherFactsExecutionPolicyFalseMakesZeroRunnerCalls(t *testing.T) {
 	}
 	if runner.calls != 0 {
 		t.Fatalf("blocked GatherFacts invoked runner %d times", runner.calls)
+	}
+}
+
+func TestAndroidRuntimeOnly(t *testing.T) {
+	f := gatherFactsGo(nil)
+	if runtime.GOOS == "linux" {
+		if f.IsAndroid != nil {
+			t.Fatal("Linux alone cannot rule out Termux")
+		}
+	} else if f.IsAndroid == nil || *f.IsAndroid != (runtime.GOOS == "android") {
+		t.Fatalf("wrong runtime evidence for %s", runtime.GOOS)
+	}
+}
+
+func TestLogFactsAndroidTriState(t *testing.T) {
+	for _, tc := range []struct {
+		fact *bool
+		want string
+	}{{nil, "is_android=unknown"}, {new(false), "is_android=false"}, {new(true), "is_android=true"}} {
+		var buf bytes.Buffer
+		saved := deplog.Default
+		deplog.Default = deplog.New(&buf, deplog.LevelDebug)
+		logFacts(&Facts{IsAndroid: tc.fact})
+		deplog.Default = saved
+		if !strings.Contains(buf.String(), tc.want) || strings.Contains(buf.String(), "0x") {
+			t.Fatalf("log %q, want %s", buf.String(), tc.want)
+		}
 	}
 }

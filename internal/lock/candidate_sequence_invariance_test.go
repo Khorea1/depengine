@@ -182,11 +182,11 @@ type invarianceHost struct {
 
 func invarianceHosts() []invarianceHost {
 	return []invarianceHost{
-		{"linux-glibc", &platform.Facts{OS: "linux", DistroID: "arch", TargetArch: "x86_64", Libc: "glibc 2.35", TargetFamily: "unix"}},
-		{"linux-musl", &platform.Facts{OS: "linux", DistroID: "debian", TargetArch: "x86_64", Libc: "musl 1.2.4", TargetFamily: "unix"}},
+		{"linux-glibc", &platform.Facts{IsAndroid: new(false), OS: "linux", DistroID: "arch", TargetArch: "x86_64", Libc: "glibc 2.35", TargetFamily: "unix"}},
+		{"linux-musl", &platform.Facts{IsAndroid: new(false), OS: "linux", DistroID: "debian", TargetArch: "x86_64", Libc: "musl 1.2.4", TargetFamily: "unix"}},
 		{"darwin-arm64", &platform.Facts{OS: "darwin", TargetArch: "arm64", TargetFamily: "unix"}},
 		{"windows", &platform.Facts{OS: "windows", TargetArch: "x86_64", TargetFamily: "windows"}},
-		{"android", &platform.Facts{OS: "linux", DistroID: "fedora", TargetArch: "aarch64", Libc: "bionic", IsAndroid: true, TargetFamily: "unix"}},
+		{"android", &platform.Facts{OS: "linux", DistroID: "fedora", TargetArch: "aarch64", Libc: "bionic", IsAndroid: new(true), TargetFamily: "unix"}},
 		// Detection failed or partial: nothing known about the host.
 		{"unknown", &platform.Facts{}},
 		{"nil-facts", nil},

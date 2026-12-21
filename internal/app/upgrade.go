@@ -555,6 +555,9 @@ func runUpgrade(ctx context.Context, opts upgradeOptions, lockOverride ...string
 	if err != nil {
 		return err
 	}
+	if err := lk.ValidateAndroid(s, facts); err != nil {
+		return err
+	}
 	if err := lock.ValidateCatalogLockVersion(project.Schema, lk); err != nil {
 		lg.Error("lockfile cannot pin catalog recipes", "error", err)
 		return exitWithCode(2)

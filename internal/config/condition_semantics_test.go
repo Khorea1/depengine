@@ -131,7 +131,7 @@ func TestConditionAndroidMismatch(t *testing.T) {
 	// Termux reports os = linux, so is_android is the only dimension that can
 	// reject an Android host; the diagnostic must name it.
 	cond := &Condition{IsAndroid: boolPtr(true)}
-	facts := &platform.Facts{OS: "linux"}
+	facts := &platform.Facts{OS: "linux", IsAndroid: new(false)}
 	if cond.Match(facts) {
 		t.Fatal("is_android = true matched a non-Android host")
 	}

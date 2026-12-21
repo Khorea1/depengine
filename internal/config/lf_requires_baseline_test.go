@@ -27,8 +27,9 @@ func TestEffectiveRequiresNsxivBaseline(t *testing.T) {
 		facts *platform.Facts
 		want  []string
 	}{
-		{"Debian", &platform.Facts{OS: "linux", TargetFamily: "unix", DistroID: "debian", DistroVersion: "13"}, []string{"nsxiv"}},
-		{"Termux", &platform.Facts{OS: "linux", TargetFamily: "unix", IsAndroid: true, DistroID: "termux"}, nil},
+		{"Debian without Android evidence", &platform.Facts{OS: "linux", TargetFamily: "unix", DistroID: "debian", DistroVersion: "13"}, nil},
+		{"Debian", &platform.Facts{IsAndroid: new(false), OS: "linux", TargetFamily: "unix", DistroID: "debian", DistroVersion: "13"}, []string{"nsxiv"}},
+		{"Termux", &platform.Facts{OS: "linux", TargetFamily: "unix", IsAndroid: new(true), DistroID: "termux"}, nil},
 		{"Windows", &platform.Facts{OS: "windows", TargetFamily: "windows", DistroID: "windows"}, nil},
 		{"OpenWrt 24.10", &platform.Facts{OS: "linux", TargetFamily: "unix", DistroID: "openwrt", DistroVersion: "24.10"}, nil},
 		{"OpenWrt 25.12", &platform.Facts{OS: "linux", TargetFamily: "unix", DistroID: "openwrt", DistroVersion: "25.12"}, nil},

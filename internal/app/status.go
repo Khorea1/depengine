@@ -114,6 +114,11 @@ func statusRows(ctx context.Context, project *loadedProject, lk *lock.Lock, inst
 	if project != nil {
 		s = project.Schema
 	}
+	if lk != nil && s != nil && !orphansOnly {
+		if err := lk.ValidateAndroid(s, project.Facts); err != nil {
+			return nil, err
+		}
+	}
 	var lockDocument *plan.LockDocument
 	if lk != nil && lk.Version == lock.CurrentVersion {
 		document, err := lk.ProjectionDocument()
