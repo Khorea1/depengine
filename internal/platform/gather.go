@@ -177,8 +177,20 @@ func logFacts(facts *Facts) {
 		"os", facts.OS,
 		"is_wsl", facts.IsWSL,
 		"is_container", facts.IsContainer,
-		"is_android", facts.IsAndroid,
+		"is_android", androidFactValue(facts.IsAndroid),
 		"family", facts.TargetFamily,
 		"confidence", facts.Confidence,
 	)
+}
+
+// androidFactValue renders the tri-state fact for structured logs. Passing
+// the *bool itself prints a pointer address in the human handler.
+func androidFactValue(v *bool) string {
+	if v == nil {
+		return "unknown"
+	}
+	if *v {
+		return "true"
+	}
+	return "false"
 }
