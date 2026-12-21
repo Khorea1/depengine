@@ -1,6 +1,7 @@
 package lock
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -64,23 +65,39 @@ func SnapshotAndroid(s *config.Schema, f *platform.Facts) map[string]string {
 	return out
 }
 
-// ValidateAndroid checks the selected scope before a target exclusion can
-// bypass frozen coverage. Older locks remain readable without this metadata.
-func (l *Lock) ValidateAndroid(s *config.Schema, f *platform.Facts) error {
-	if l.Version != CurrentVersion {
+// AndroidDrift returns the per-tool evidence drift between the lock snapshot
+// and the current facts, keyed by tool name with a named detail per pin.
+// Report paths (status, audit) refuse only the affected pins and keep
+// reporting the rest; execution paths use ValidateAndroid to refuse the run.
+// Older locks remain readable without this metadata.
+func (l *Lock) AndroidDrift(s *config.Schema, f *platform.Facts) map[string]string {
+	if l == nil || l.Version != CurrentVersion || s == nil {
 		return nil
 	}
 	current := SnapshotAndroid(s, f)
-	var changed []string
+	var drift map[string]string
 	for name := range s.Tools {
 		if l.AndroidFacts[name] != current[name] {
-			changed = append(changed, name)
+			if drift == nil {
+				drift = make(map[string]string)
+			}
+			drift[name] = fmt.Sprintf("lock: tool %q is_android evidence changed (locked %q, current %q, empty means unrecorded); run a full depengine update", name, l.AndroidFacts[name], current[name])
 		}
 	}
-	if len(changed) == 0 {
+	return drift
+}
+
+// ValidateAndroid checks the selected scope before a target exclusion can
+// bypass frozen coverage. Older locks remain readable without this metadata.
+func (l *Lock) ValidateAndroid(s *config.Schema, f *platform.Facts) error {
+	drift := l.AndroidDrift(s, f)
+	if len(drift) == 0 {
 		return nil
 	}
-	sort.Strings(changed)
-	name := changed[0]
-	return fmt.Errorf("lock: tool %q is_android evidence changed (locked %q, current %q, empty means unrecorded); run a full depengine update", name, l.AndroidFacts[name], current[name])
+	names := make([]string, 0, len(drift))
+	for name := range drift {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return errors.New(drift[names[0]])
 }

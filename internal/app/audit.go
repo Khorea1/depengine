@@ -320,11 +320,17 @@ func auditState(ctx context.Context, report *auditReport, project *loadedProject
 				auditTransitionRemediation("run 'depengine install --only "+row.Name+"'", recovery))
 		case "unknown":
 			detail := "host identity could not be verified"
+			remediation := "run 'depengine check " + row.Name + " --live'"
 			if row.Verification != nil && row.Verification.Detail != "" {
 				detail = "host identity could not be verified: " + row.Verification.Detail
+				if row.Verification.State == plan.StateDrifted {
+					// Refused pin: the detail already names the drift and
+					// the full update that refreshes it.
+					detail = row.Verification.Detail
+					remediation = "run 'depengine update' and review the new pins"
+				}
 			}
-			report.add("state", "warning", "W_TOOL_UNKNOWN", row.Name, detail,
-				"run 'depengine check "+row.Name+" --live'")
+			report.add("state", "warning", "W_TOOL_UNKNOWN", row.Name, detail, remediation)
 		}
 	}
 }

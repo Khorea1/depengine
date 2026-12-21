@@ -194,13 +194,10 @@ func runUpdate(ctx context.Context, opts updateOptions) error {
 		lg.Error("profiled update requires a readable v2 lock", "hint", "run 'depengine update' without --profile")
 		return exitWithCode(2)
 	}
-	if oldLock != nil {
+	if oldLock != nil && *opts.frozen {
 		if drift := oldLock.ValidateAndroid(&fullSchema, facts); drift != nil {
-			if *opts.profile != "" || *opts.frozen {
-				lg.Error("lock target changed", "error", drift)
-				return exitWithCode(2)
-			}
-			lg.Warn("refreshing lock target", "detail", drift)
+			lg.Error("lock target changed", "error", drift)
+			return exitWithCode(2)
 		}
 	}
 	done := func(string) {}
@@ -214,6 +211,36 @@ func runUpdate(ctx context.Context, opts updateOptions) error {
 			done("FAIL")
 			lg.Error("decode previous universal lock", "error", err)
 			return exitWithCode(2)
+		}
+	}
+	if oldLock != nil && !*opts.frozen {
+		if drift := oldLock.AndroidDrift(&fullSchema, facts); len(drift) != 0 {
+			// A profile update refuses only a drifted pin it would retain.
+			// Drifted tools the profile recalculates, and drifted tools with
+			// no retained pin, refresh their snapshot with the update.
+			var retained []string
+			if *opts.profile != "" {
+				for name := range drift {
+					if _, selected := s.Tools[name]; selected {
+						continue
+					}
+					if _, ok := previousDocument.EntryForTool(name); ok {
+						retained = append(retained, name)
+					}
+				}
+			}
+			if len(retained) != 0 {
+				sort.Strings(retained)
+				done("FAIL")
+				lg.Error("lock target changed", "error", drift[retained[0]])
+				return exitWithCode(2)
+			}
+			names := make([]string, 0, len(drift))
+			for name := range drift {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			lg.Warn("refreshing lock target", "detail", drift[names[0]])
 		}
 	}
 	document, newLock, err := resolveUpdateDocument(updateLockInput{

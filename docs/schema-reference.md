@@ -1380,6 +1380,15 @@ aliasing. If the clan cannot be determined, this condition does not match.
 As with any `requires_when` condition, a non-match disables that dependency
 edge; it does not report an error.
 
+The lock records the `is_android` evidence each guarded tool was resolved
+under. When that evidence later changes, only the affected pin is refused:
+`status` and `audit` keep reporting every other tool with the drift named on
+the affected row, `upgrade` fails that pin by name while unrelated tools
+(including an `--only` target) proceed, and a profile `update` refuses only
+a drifted pin it would retain — a profile that recalculates the drifted tool
+refreshes its snapshot. Frozen validation and install still refuse a
+drifted target outright; a full `update` refreshes it.
+
 
 Version conditions compare numeric and textual runs rather than applying SemVer
 rules, because OS release identifiers are not uniformly SemVer. Numeric runs

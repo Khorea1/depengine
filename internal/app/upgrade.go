@@ -249,7 +249,7 @@ func lockedRevisionUnobservable(method *config.MethodCandidate, resolved *plan.R
 // v2 and recorded versions with legacy pins for v1. Each state entry must map
 // to its exact selected candidate; unresolved locked targets are terminal
 // discovery failures. Output is sorted for determinism.
-func collectOutdatedTools(ctx context.Context, st *state.State, s *config.Schema, lk *lock.Lock, only string, ex *exec.Executor, clan string) ([]upgradeOutdatedTool, []upgradeResult) {
+func collectOutdatedTools(ctx context.Context, st *state.State, s *config.Schema, lk *lock.Lock, only string, ex *exec.Executor, clan string, drift ...map[string]string) ([]upgradeOutdatedTool, []upgradeResult) {
 	var (
 		outdated          []upgradeOutdatedTool
 		discoveryFailures []upgradeResult
@@ -257,6 +257,13 @@ func collectOutdatedTools(ctx context.Context, st *state.State, s *config.Schema
 	for name, ts := range st.Tools {
 		// Filter by --only.
 		if only != "" && name != only {
+			continue
+		}
+		if len(drift) != 0 && drift[0][name] != "" {
+			discoveryFailures = append(discoveryFailures, upgradeResult{
+				Tool: name, Status: "failed", OldVer: ts.Version, Method: ts.Method,
+				Error: drift[0][name],
+			})
 			continue
 		}
 		if ts.ObservedOnly {
@@ -555,10 +562,18 @@ func runUpgrade(ctx context.Context, opts upgradeOptions, lockOverride ...string
 	if err != nil {
 		return err
 	}
-	if err := lk.ValidateAndroid(s, facts); err != nil {
-		return err
+	// Evidence drift refuses only the affected pin (a named discovery
+	// failure below); unrelated tools, including an --only target, proceed.
+	drift := lk.AndroidDrift(s, facts)
+	// Catalog identity is likewise validated only for the tools this run can
+	// execute: the --only/--skip closure, not the whole schema.
+	catalogSchema := project.Schema
+	if opts.only != "" || opts.skip != "" {
+		scoped := *project.Schema
+		scoped.Tools = filterTools(project.Schema.Tools, opts.only, opts.skip, "")
+		catalogSchema = &scoped
 	}
-	if err := lock.ValidateCatalogLockVersion(project.Schema, lk); err != nil {
+	if err := lock.ValidateCatalogLockVersion(catalogSchema, lk); err != nil {
 		lg.Error("lockfile cannot pin catalog recipes", "error", err)
 		return exitWithCode(2)
 	}
@@ -595,7 +610,7 @@ func runUpgrade(ctx context.Context, opts upgradeOptions, lockOverride ...string
 		lock.ApplyLegacyV1(s, lk)
 	}
 
-	outdated, discoveryFailures := collectOutdatedTools(ctx, st, s, lk, opts.only, ex, clan)
+	outdated, discoveryFailures := collectOutdatedTools(ctx, st, s, lk, opts.only, ex, clan, drift)
 	outdated, discoveryFailures = filterSkippedUpgradeTools(outdated, discoveryFailures, opts.skip)
 	if len(outdated) == 0 && len(discoveryFailures) == 0 {
 		return reportUpgradeUpToDate(opts.jsonOut)
