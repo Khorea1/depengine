@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -180,5 +182,43 @@ func TestBundleExportDeprecationNotice(t *testing.T) {
 	code, stdout, _ = executeBundleExport(t, "--help")
 	if code != 0 || !strings.Contains(stdout, "Deprecated:") {
 		t.Fatalf("help: code=%d stdout=%q", code, stdout)
+	}
+}
+
+// Ratified 2026-12-21: bundle export output names the snapshot declaration
+// in both text and JSON modes.
+func TestBundleExportDeclaresSnapshot(t *testing.T) {
+	payload := []byte("locked artifact")
+	digest := sha256.Sum256(payload)
+	checksum := "sha256:" + hex.EncodeToString(digest[:])
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(payload) }))
+	defer server.Close()
+
+	dir := t.TempDir()
+	lockPath := filepath.Join(dir, "depengine.lock")
+	writeBundleExportLock(t, lockPath, server.URL+"/demo", checksum)
+
+	code, stdout, stderr := executeBundleExport(t, "--lock", lockPath, "--output", filepath.Join(dir, "bundle-json"), "--format=json")
+	if code != 0 {
+		t.Fatalf("json export exit = %d; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	var envelope struct {
+		Data struct {
+			Snapshot string `json:"snapshot"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
+		t.Fatalf("stdout is not one JSON envelope: %v (%q)", err, stdout)
+	}
+	if !strings.Contains(envelope.Data.Snapshot, "snapshot") || !strings.Contains(envelope.Data.Snapshot, "not reconciled") {
+		t.Fatalf("json snapshot declaration = %q, want it to name snapshot and non-reconciliation", envelope.Data.Snapshot)
+	}
+
+	code, stdout, stderr = executeBundleExport(t, "--lock", lockPath, "--output", filepath.Join(dir, "bundle-text"))
+	if code != 0 {
+		t.Fatalf("text export exit = %d; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "snapshot") || !strings.Contains(stdout, "not reconciled") {
+		t.Fatalf("text output does not declare snapshot: %q", stdout)
 	}
 }

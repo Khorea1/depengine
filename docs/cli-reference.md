@@ -1017,7 +1017,7 @@ shapes by command:
 | Command | `data` |
 |---|---|
 | `audit` | `schema`, `lock_path`, `lock_version`, `findings`, `summary` |
-| `bundle export` | `lock_path`, `output`, `artifacts` |
+| `bundle export` | `lock_path`, `output`, `artifacts`, `snapshot` (declaration that the bundle is a snapshot of the lock projection, not reconciled against the current target) |
 | `check` | one `tool`, `method`, `status`, `verification` object |
 | `diff` | array of changed fields |
 | `doctor` | report object |

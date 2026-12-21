@@ -19,7 +19,18 @@ import (
 	"time"
 )
 
-const formatVersion = 1
+// formatVersion 2 adds the manifest snapshot declaration (ratified
+// 2026-12-21): a bundle is a snapshot of the lock projection, exported
+// without reconciling against the current target, and the manifest says
+// so. Version 1 bundles carry no declaration and remain readable; older
+// binaries reject version 2 by the version check, which is the point of
+// bumping instead of adding the field silently (Open also rejects
+// unknown fields).
+const formatVersion = 2
+
+// SnapshotDeclaration is the manifest/CLI metadata text naming the bundle
+// as a snapshot that is not reconciled against the current target.
+const SnapshotDeclaration = "snapshot of the lock projection; not reconciled against the current target"
 
 // Transfer limits. The header limit bounds how long a server may take to send
 // response headers; the idle limit bounds how long a transfer may go without
@@ -146,8 +157,9 @@ type Entry struct {
 }
 
 type manifest struct {
-	Version int     `json:"version"`
-	Entries []Entry `json:"entries"`
+	Version  int     `json:"version"`
+	Snapshot string  `json:"snapshot,omitempty"`
+	Entries  []Entry `json:"entries"`
 }
 
 // Open validates the entire deterministic bundle before returning any payload
@@ -197,8 +209,11 @@ func Open(root string) ([]Entry, error) {
 	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("bundle: decode manifest: %w", err)
 	}
-	if m.Version != formatVersion {
+	if m.Version != 1 && m.Version != formatVersion {
 		return nil, fmt.Errorf("bundle: unsupported format version %d", m.Version)
+	}
+	if m.Version == formatVersion && m.Snapshot == "" {
+		return nil, errors.New("bundle: version 2 manifest without snapshot declaration")
 	}
 	payloadDir := filepath.Join(root, "payloads")
 	payloadInfo, err := os.Lstat(payloadDir)
@@ -357,7 +372,7 @@ func ExportContext(ctx context.Context, root string, doc plan.LockDocument) erro
 		}
 		writtenPayloads[e.Payload] = struct{}{}
 	}
-	data, err := json.MarshalIndent(manifest{Version: formatVersion, Entries: entries}, "", "  ")
+	data, err := json.MarshalIndent(manifest{Version: formatVersion, Snapshot: SnapshotDeclaration, Entries: entries}, "", "  ")
 	if err != nil {
 		return err
 	}

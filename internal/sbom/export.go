@@ -1,6 +1,11 @@
 // Package sbom provides SBOM (Software Bill of Materials) export for depengine.
 // It supports CycloneDX 1.5 and SPDX 2.3 formats, mapping installed tools
 // from depengine's state file into standardized BOM components.
+//
+// The export is a snapshot of recorded state: versions are filled by tool
+// and method kind from state/lock without validating the current target.
+// Ratified 2026-12-21, every document declares that as metadata
+// (SnapshotDeclaration) instead of reconciling against the target.
 package sbom
 
 import (
@@ -12,6 +17,10 @@ import (
 	"github.com/Khorea1/depengine/internal/methodkind"
 	"github.com/Khorea1/depengine/internal/state"
 )
+
+// SnapshotDeclaration is the metadata text naming the export as a snapshot
+// that is not reconciled against the current target.
+const SnapshotDeclaration = "snapshot of recorded depengine state (versions from state/lock by tool and method kind); not reconciled against the current target"
 
 // ─── CycloneDX 1.5 ────────────────────────────────────────────────────────────
 
@@ -26,8 +35,16 @@ type CycloneDXBOM struct {
 
 // CycloneDXMetadata holds the BOM-level metadata section.
 type CycloneDXMetadata struct {
-	Timestamp string          `json:"timestamp"`
-	Tools     []CycloneDXTool `json:"tools"`
+	Timestamp  string              `json:"timestamp"`
+	Tools      []CycloneDXTool     `json:"tools"`
+	Properties []CycloneDXProperty `json:"properties,omitempty"`
+}
+
+// CycloneDXProperty is a name/value metadata property (CycloneDX 1.5
+// metadata.properties).
+type CycloneDXProperty struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // CycloneDXTool describes the tool that generated the BOM.
@@ -58,6 +75,9 @@ func ExportCycloneDX(s *state.State) ([]byte, error) {
 			Timestamp: time.Now().UTC().Format(time.RFC3339),
 			Tools: []CycloneDXTool{
 				{Name: "depengine"},
+			},
+			Properties: []CycloneDXProperty{
+				{Name: "depengine:snapshot", Value: SnapshotDeclaration},
 			},
 		},
 		Components: make([]CycloneDXComponent, 0, len(s.Tools)),
@@ -134,6 +154,7 @@ type SPDXDocument struct {
 	DataLicense  string        `json:"dataLicense"`
 	SPDXID       string        `json:"SPDXID"`
 	Name         string        `json:"name"`
+	Comment      string        `json:"comment,omitempty"`
 	CreationInfo SPDXCreation  `json:"creationInfo"`
 	Packages     []SPDXPackage `json:"packages"`
 }
@@ -161,6 +182,7 @@ func ExportSPDX(s *state.State) ([]byte, error) {
 		DataLicense: "CC0-1.0",
 		SPDXID:      "SPDXRef-DOCUMENT",
 		Name:        "depengine-installed-tools",
+		Comment:     SnapshotDeclaration,
 		CreationInfo: SPDXCreation{
 			Created:  time.Now().UTC().Format(time.RFC3339),
 			Creators: []string{"Tool: depengine"},
