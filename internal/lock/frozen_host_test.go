@@ -1,10 +1,14 @@
 package lock
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
+	deplog "github.com/Khorea1/depengine/internal/log"
+	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 )
 
@@ -115,5 +119,87 @@ func TestValidateFrozenForHostRequiresSelectorWhenFactsPresent(t *testing.T) {
 	facts := &platform.Facts{DistroID: "linuxmint", OS: "linux", TargetArch: "x86_64"}
 	if err := ValidateFrozenForHost(schema, frozen, facts, nil); err == nil {
 		t.Fatal("host-scoped validation accepted a nil coverage selector")
+	}
+}
+
+// A same-kind mirror that frozen checksum validation cannot decide (unknown
+// is_android) must not fail validation for the projected candidate, whether
+// the undecidable guard sits on the method or on one of its distributions.
+// The discard is recorded by name, never silent. A decidable but ambiguous
+// mirror still fails: only undecidability is discarded.
+func TestValidateFrozenChecksumDiscardsUndecidableMirrorWithRecord(t *testing.T) {
+	facts := &platform.Facts{DistroID: "debian", OS: "linux", TargetArch: "x86_64"}
+	firstSum := "sha256:" + strings.Repeat("a", 64)
+	secondSum := "sha256:" + strings.Repeat("b", 64)
+	android := true
+	for _, tc := range []struct {
+		name   string
+		second *config.MethodCandidate
+		wantOK bool
+	}{
+		{"undecidable distribution", &config.MethodCandidate{
+			Kind: "http", Label: "second",
+			Config:        map[string]any{"url": "https://example.test/second", "checksum": secondSum},
+			Distributions: []config.Distribution{{When: &config.Condition{IsAndroid: &android}}},
+		}, true},
+		{"undecidable method guard", &config.MethodCandidate{
+			Kind: "http", Label: "second",
+			Config: map[string]any{"url": "https://example.test/second", "checksum": secondSum},
+			When:   &config.Condition{IsAndroid: &android},
+		}, true},
+		{"ambiguous distributions", &config.MethodCandidate{
+			Kind: "http", Label: "second",
+			Config: map[string]any{"url": "https://example.test/second", "checksum": secondSum},
+			Distributions: []config.Distribution{
+				{When: &config.Condition{OS: []string{"linux"}}},
+				{When: &config.Condition{Arch: []string{"x86_64"}}},
+			},
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := &config.Schema{Tools: map[string]*config.Tool{
+				"demo": {Name: "demo", Methods: []*config.MethodCandidate{
+					{Kind: "http", Label: "first", Config: map[string]any{"url": "https://example.test/first", "checksum": firstSum}},
+					tc.second,
+				}},
+			}}
+			methods, sources, err := SnapshotIntentMetadata(schema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resolved := plan.New("demo", "http", true)
+			resolved.Identity.Version = "1.0.0"
+			resolved.Artifacts = []plan.Artifact{{URL: "https://example.test/first", Checksum: firstSum}}
+			doc, err := plan.BuildLockDocument([]plan.ResolvedInstallPlan{resolved})
+			if err != nil {
+				t.Fatal(err)
+			}
+			frozen, err := NewUniversal(doc, methods, sources)
+			if err != nil {
+				t.Fatal(err)
+			}
+			frozen.AndroidFacts = SnapshotAndroid(schema, facts)
+
+			var logBuf bytes.Buffer
+			saved := deplog.Default
+			deplog.Default = deplog.New(&logBuf, deplog.LevelInfo)
+			t.Cleanup(func() { deplog.Default = saved })
+
+			err = ValidateFrozenForHost(schema, frozen, facts, newHostSelector(schema, facts))
+			if tc.wantOK && err != nil {
+				t.Fatalf("ValidateFrozenForHost() = %v, want undecidable mirror discarded", err)
+			}
+			if !tc.wantOK && err == nil {
+				t.Fatal("ValidateFrozenForHost() accepted an ambiguous mirror")
+			}
+			if tc.wantOK {
+				record := logBuf.String()
+				for _, want := range []string{"demo", "second", "is_android"} {
+					if !strings.Contains(record, want) {
+						t.Fatalf("discard record %q does not name %q", record, want)
+					}
+				}
+			}
+		})
 	}
 }

@@ -53,6 +53,7 @@ import (
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/log"
 	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/platform"
 
@@ -595,6 +596,15 @@ func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts, selector
 
 // MethodsHash identifies slots, not their integrity constraints. A v2
 // projection stores the kind but no label, so do not guess between mirrors.
+//
+// An undecidable same-kind mirror (unknown is_android, whether the guard
+// sits on the method or on a distribution) is discarded symmetrically: it
+// cannot be the candidate this host executes, so it must not fail frozen
+// validation for the projected one. The discard is recorded by name through
+// the lock package's existing warning channel (the same log.Default.Warn the
+// legacy v1 drift warnings use; ValidateFrozenForHost has no diagnostic
+// return channel), never silent. Decidable ambiguity and invalid effective
+// configuration still fail.
 func validateFrozenChecksum(tool *config.Tool, entry plan.LockProjection, facts *platform.Facts) error {
 	var candidates, exact []*config.MethodCandidate
 	artifacts := entry.Identity.Artifacts
@@ -603,11 +613,19 @@ func validateFrozenChecksum(tool *config.Tool, entry plan.LockProjection, facts 
 			continue
 		}
 		if facts != nil {
+			if method.When.NeedsAndroid(facts) {
+				recordUndecidableMirror(tool, method)
+				continue
+			}
 			if method.When != nil && !method.When.Match(facts) {
 				continue
 			}
 			effective, err := config.SpecializeDistribution(method, facts)
 			if err != nil {
+				if undecidableDistribution(method, facts) {
+					recordUndecidableMirror(tool, method)
+					continue
+				}
 				return err
 			}
 			if effective == nil {
@@ -636,4 +654,30 @@ func validateFrozenChecksum(tool *config.Tool, entry plan.LockProjection, facts 
 		}
 	}
 	return nil
+}
+
+// recordUndecidableMirror names a same-kind mirror discarded from frozen
+// checksum validation because the Android fact needed to decide it is
+// unknown on this host.
+func recordUndecidableMirror(tool *config.Tool, method *config.MethodCandidate) {
+	log.Default.Warn("frozen checksum: undecidable same-kind mirror discarded",
+		"tool", tool.Name, "method", method.Kind, "label", method.Label,
+		"reason", "missing host fact is_android")
+}
+
+// undecidableDistribution reports whether specialization failed only because
+// a distribution guard needs the unknown Android fact. Two or more decidable
+// matching distributions are ambiguity, not undecidability, and keep failing.
+func undecidableDistribution(method *config.MethodCandidate, facts *platform.Facts) bool {
+	matched := 0
+	undecidable := false
+	for i := range method.Distributions {
+		when := method.Distributions[i].When
+		if when.NeedsAndroid(facts) {
+			undecidable = true
+		} else if when.Match(facts) {
+			matched++
+		}
+	}
+	return undecidable && matched < 2
 }
