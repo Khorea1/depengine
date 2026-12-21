@@ -1113,7 +1113,10 @@ requires_when = { fontconfig = { target_family = ["unix"] } }
 ```
 
 `fontconfig` participates in the install graph only on unix; on Windows the
-edge disappears (no dangling-ref error, no blocking).
+edge disappears (no dangling-ref error, no blocking). Lock coverage follows
+the same executable graph: a `dependency_only` tool reachable only through a
+disabled edge needs no lock entry and cannot block `update` or frozen
+validation, while the same tool behind an active edge is covered normally.
 
 #### Optional dependencies
 
