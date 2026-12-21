@@ -3,6 +3,7 @@ package sbom
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -376,5 +377,59 @@ func TestSPDXDeterministic(t *testing.T) {
 		if _, err := time.Parse(time.RFC3339, created); err != nil {
 			t.Errorf("invalid created timestamp %q: %v", created, err)
 		}
+	}
+}
+
+// Ratified 2026-12-21: SBOM export is a snapshot of recorded state (versions
+// filled by tool/method kind from state/lock, without validating the
+// current target), and the output must declare that as metadata.
+func TestExportDeclaresSnapshot(t *testing.T) {
+	s := &state.State{
+		Version: 1,
+		Tools: map[string]state.ToolState{
+			"bat": {MethodKind: "cargo", Version: "0.24.0"},
+		},
+	}
+
+	data, err := ExportCycloneDX(s)
+	if err != nil {
+		t.Fatalf("ExportCycloneDX: %v", err)
+	}
+	var bom struct {
+		Metadata struct {
+			Properties []struct {
+				Name  string `json:"name"`
+				Value string `json:"value"`
+			} `json:"properties"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(data, &bom); err != nil {
+		t.Fatalf("invalid CycloneDX JSON: %v", err)
+	}
+	found := false
+	for _, prop := range bom.Metadata.Properties {
+		if prop.Name == "depengine:snapshot" {
+			found = true
+			if !strings.Contains(prop.Value, "snapshot") || !strings.Contains(prop.Value, "not reconciled") {
+				t.Fatalf("cyclonedx snapshot declaration = %q, want it to name snapshot and non-reconciliation", prop.Value)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("cyclonedx metadata has no depengine:snapshot property: %s", data)
+	}
+
+	data, err = ExportSPDX(s)
+	if err != nil {
+		t.Fatalf("ExportSPDX: %v", err)
+	}
+	var doc struct {
+		Comment string `json:"comment"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("invalid SPDX JSON: %v", err)
+	}
+	if !strings.Contains(doc.Comment, "snapshot") || !strings.Contains(doc.Comment, "not reconciled") {
+		t.Fatalf("spdx comment = %q, want snapshot declaration naming non-reconciliation", doc.Comment)
 	}
 }

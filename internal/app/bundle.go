@@ -85,13 +85,13 @@ func newBundleExportCmd() *cobra.Command {
 				return fail(errRuntime, "artifact", err.Error(), 3)
 			}
 			if useJSON {
-				payload := bundleExportMachineReport{LockPath: path, Output: *output, Artifacts: len(doc.Entries)}
+				payload := bundleExportMachineReport{LockPath: path, Output: *output, Artifacts: len(doc.Entries), Snapshot: bundle.SnapshotDeclaration}
 				if err := writeMachineOutput(stdout, "bundle export", payload); err != nil {
 					return exitWithCode(3)
 				}
 				return nil
 			}
-			if _, err := fmt.Fprintf(stdout, "Bundle exported to %s\n", *output); err != nil {
+			if _, err := fmt.Fprintf(stdout, "Bundle exported to %s (%s)\n", *output, bundle.SnapshotDeclaration); err != nil {
 				return err
 			}
 			return nil
@@ -109,4 +109,7 @@ type bundleExportMachineReport struct {
 	LockPath  string `json:"lock_path"`
 	Output    string `json:"output"`
 	Artifacts int    `json:"artifacts"`
+	// Snapshot declares the export as a snapshot of the lock projection,
+	// not reconciled against the current target (ratified 2026-12-21).
+	Snapshot string `json:"snapshot"`
 }

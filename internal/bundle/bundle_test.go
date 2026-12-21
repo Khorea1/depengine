@@ -103,7 +103,7 @@ func TestOpenRejectsUnreferencedPayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := json.Marshal(manifest{Version: formatVersion, Entries: entries})
+	data, err := json.Marshal(manifest{Version: formatVersion, Snapshot: SnapshotDeclaration, Entries: entries})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,5 +222,82 @@ func TestExportRejectsOversizedPayloadAndRemovesOutput(t *testing.T) {
 	}
 	if _, err := os.Lstat(root); !os.IsNotExist(err) {
 		t.Fatalf("export destination still exists after failure: %v", err)
+	}
+}
+
+// Ratified 2026-12-21: bundle export is a snapshot of the lock projection,
+// not reconciled against the current target, and the manifest must declare
+// that. The declaration is a new manifest field, so the format bumps to
+// version 2; version 1 bundles (no declaration) remain readable, and a
+// version 2 manifest without the declaration is rejected.
+func TestExportDeclaresSnapshotInManifest(t *testing.T) {
+	payload := []byte("locked artifact")
+	digest := sha256.Sum256(payload)
+	checksum := "sha256:" + hex.EncodeToString(digest[:])
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(payload) }))
+	defer server.Close()
+	doc := plan.LockDocument{Version: plan.CurrentLockVersion, Entries: []plan.LockProjection{
+		{
+			Tool: plan.ToolIdentity{Name: "demo"}, Candidate: plan.CandidateIdentity{Method: "http"},
+			Identity: plan.LockIdentity{Artifacts: []plan.LockedArtifact{{URL: server.URL + "/demo", Checksum: checksum}}},
+		},
+	}}
+	root := filepath.Join(evalTempDir(t), "bundle")
+	if err := Export(root, doc); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "manifest.json")) // #nosec G304 -- root is the test-created bundle directory.
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("manifest is not JSON: %v", err)
+	}
+	if decoded["version"] != float64(2) {
+		t.Fatalf("manifest version = %v, want 2 (snapshot declaration bump)", decoded["version"])
+	}
+	snapshot, _ := decoded["snapshot"].(string)
+	if !strings.Contains(snapshot, "snapshot") || !strings.Contains(snapshot, "not reconciled") {
+		t.Fatalf("manifest snapshot declaration = %q, want it to name snapshot and non-reconciliation", snapshot)
+	}
+	if _, err := Open(root); err != nil {
+		t.Fatalf("Open rejected exported bundle: %v", err)
+	}
+}
+
+func TestOpenAcceptsLegacyV1AndRejectsV2WithoutSnapshotDeclaration(t *testing.T) {
+	payload := []byte("payload")
+	digest := sha256.Sum256(payload)
+	checksum := "sha256:" + hex.EncodeToString(digest[:])
+	entries := []Entry{{Tool: "demo", Method: "http", URL: "https://example.test/demo", Checksum: checksum, Payload: "payloads/" + strings.TrimPrefix(checksum, "sha256:")}}
+
+	writeBundle := func(t *testing.T, manifestJSON string) string {
+		t.Helper()
+		root := filepath.Join(evalTempDir(t), "bundle")
+		if err := os.MkdirAll(filepath.Join(root, "payloads"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "payloads", strings.TrimPrefix(checksum, "sha256:")), payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "manifest.json"), []byte(manifestJSON), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	entriesJSON, err := json.Marshal(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	legacy := writeBundle(t, `{"version":1,"entries":`+string(entriesJSON)+`}`)
+	if _, err := Open(legacy); err != nil {
+		t.Fatalf("Open rejected legacy version 1 bundle: %v", err)
+	}
+
+	undeclared := writeBundle(t, `{"version":2,"entries":`+string(entriesJSON)+`}`)
+	if _, err := Open(undeclared); err == nil {
+		t.Fatal("Open accepted version 2 bundle without snapshot declaration")
 	}
 }

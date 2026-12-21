@@ -160,7 +160,12 @@ months after the announcing release; no removal date is set. Prefer the
 responsible manager's inventory or an external SBOM tool, and
 `install --frozen-lockfile` with a readable v2 lock; for offline use, mirror or
 vendor artifacts through the responsible manager. Human deprecation warnings go
-to stderr, and `bundle export --format=json` keeps machine output clean.
+to stderr, and `bundle export --format=json` keeps machine output clean. Both
+exports are snapshots, not reconciliations against the current target, and say
+so in their output metadata: the SBOM carries the declaration (CycloneDX
+`metadata.properties` entry `depengine:snapshot`; SPDX document `comment`),
+and bundle format version 2 records it in the manifest `snapshot` field
+(version 1 bundles remain readable).
 
 ## CLI flag deprecations
 
