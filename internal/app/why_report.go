@@ -182,10 +182,7 @@ func buildWhyReport(toolName string, tool *config.Tool, provenance []config.Fiel
 			PlanIntent:     attempt.PlanIntent,
 		})
 	}
-	for _, candidate := range report.Candidates {
-		if candidate.Status != "would_install" && candidate.Status != "already_installed" {
-			continue
-		}
+	if candidate, ok := exec.FirstSelectableAttempt(attempts); ok {
 		reason := "first candidate that would install"
 		if candidate.Status == "already_installed" {
 			reason = "first candidate whose desired state is already satisfied"
@@ -197,7 +194,6 @@ func buildWhyReport(toolName string, tool *config.Tool, provenance []config.Fiel
 			Status:    candidate.Status,
 			Reason:    reason,
 		}
-		break
 	}
 	return report
 }

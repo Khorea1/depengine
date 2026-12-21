@@ -25,15 +25,13 @@ func (ex *Executor) hasApplicableNativeMethod(rc *runContext) bool {
 		return false
 	}
 	for _, tool := range rc.schema.Tools {
-		for _, mc := range rc.selectedMethods(tool) {
-			if mc.When != nil && !mc.When.Match(ex.facts) {
-				continue
-			}
-			// Version-ineligible candidates cannot justify native index sync
-			// or an elevation prompt before the executor skips them.
-			if ok, _ := config.ToolVersionCapability(tool, mc); !ok {
-				continue
-			}
+		// Only reachable candidates justify housekeeping: a native fallback
+		// after a terminal candidate (e.g. an undecidable is_android guard)
+		// can never execute, so it must not trigger an index sync or an
+		// elevation prompt before install aborts. Target-excluded and
+		// capability-ineligible candidates are skipped by the same walk.
+		for _, selection := range ex.reachableCandidateSelections(tool, rc.selectedMethods(tool), rc.clan) {
+			mc := selection.method
 			if mc.Kind == "native" || mc.Kind == rc.clan {
 				return true
 			}
@@ -57,19 +55,11 @@ func (ex *Executor) needsElevation(rc *runContext) bool {
 	}
 
 	for _, tool := range rc.schema.Tools {
-		for _, mc := range rc.selectedMethods(tool) {
-			if mc.When != nil && !mc.When.Match(ex.facts) {
-				continue
-			}
-			// Version-ineligible candidates cannot justify native index sync
-			// or an elevation prompt before the executor skips them.
-			if ok, _ := config.ToolVersionCapability(tool, mc); !ok {
-				continue
-			}
-			effective, err := config.SpecializeDistribution(mc, ex.facts)
-			if err != nil || effective == nil {
-				continue
-			}
+		// Same reachable walk as hasApplicableNativeMethod: sources and
+		// adapters of candidates after a terminal selection are unreachable
+		// and must not justify an upfront elevation prompt.
+		for _, selection := range ex.reachableCandidateSelections(tool, rc.selectedMethods(tool), rc.clan) {
+			effective := selection.method
 			for _, configuredSource := range effective.Sources {
 				if configuredSource.Kind == "apt-ppa" || configuredSource.Kind == "dnf-copr" {
 					return true

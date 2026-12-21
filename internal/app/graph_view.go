@@ -164,17 +164,15 @@ func resolvedGraphCandidates(ctx context.Context, schema *config.Schema, facts *
 }
 
 func selectedGraphCandidate(attempts []exec.MethodAttempt) (int, bool) {
-	for _, attempt := range attempts {
-		switch attempt.Status {
-		case "already_installed", "would_install":
-			// A synthesized winning candidate has no declared ordinal. It is still
-			// the selected plan, so stop here rather than incorrectly selecting a
-			// later declared candidate and retaining its activation edges.
-			if !attempt.CandidateKnown {
-				return 0, false
-			}
-			return attempt.Candidate, true
-		}
+	attempt, ok := exec.FirstSelectableAttempt(attempts)
+	if !ok {
+		return 0, false
 	}
-	return 0, false
+	// A synthesized winning candidate has no declared ordinal. It is still
+	// the selected plan, so stop here rather than incorrectly selecting a
+	// later declared candidate and retaining its activation edges.
+	if !attempt.CandidateKnown {
+		return 0, false
+	}
+	return attempt.Candidate, true
 }
