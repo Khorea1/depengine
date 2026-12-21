@@ -131,3 +131,70 @@ func TestExplainToolBlocksFallbackAfterUndecidableAndroidGuard(t *testing.T) {
 		})
 	}
 }
+
+// Housekeeping must not prompt for elevation or sync the native index for a
+// fallback install can never reach: an unguarded native candidate (or an
+// elevation-requiring source) after an undecidable is_android candidate is
+// unreachable, because install aborts at the first candidate. Reachable
+// native candidates — before the terminal one, or after a definite target
+// exclusion — still justify housekeeping.
+func TestHousekeepingIgnoresFallbackAfterUndecidableAndroidGuard(t *testing.T) {
+	wantAndroid := true
+	guarded := func() *config.MethodCandidate {
+		return &config.MethodCandidate{
+			Kind:   "github",
+			When:   &config.Condition{IsAndroid: &wantAndroid},
+			Config: map[string]any{"repo": "owner/repo", "asset": "demo.tar.gz"},
+		}
+	}
+	nativeMethod := func() *config.MethodCandidate {
+		return &config.MethodCandidate{Kind: "native", Config: map[string]any{"pkg": "demo"}}
+	}
+	cases := []struct {
+		name    string
+		order   []string
+		methods []*config.MethodCandidate
+		want    bool
+	}{
+		{"native after undecidable guard", []string{"github", "native"}, []*config.MethodCandidate{guarded(), nativeMethod()}, false},
+		{"native before undecidable guard", []string{"native", "github"}, []*config.MethodCandidate{nativeMethod(), guarded()}, true},
+		{"native after definite exclusion", []string{"github", "native"}, []*config.MethodCandidate{
+			{Kind: "github", When: &config.Condition{OS: []string{"windows"}}, Config: map[string]any{"repo": "owner/repo", "asset": "demo.tar.gz"}},
+			nativeMethod(),
+		}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := &config.Schema{
+				Defaults: config.Defaults{MethodOrder: tc.order},
+				Tools:    map[string]*config.Tool{"demo": {Name: "demo", Methods: tc.methods}},
+			}
+			ex := New()
+			WithFacts(&platform.Facts{OS: "linux", DistroID: "debian", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
+			WithDefaultMethodOrder(schema.Defaults.MethodOrder)(ex)
+			rc := ex.newRunContext(t.Context(), schema, "debian")
+			if got := ex.hasApplicableNativeMethod(rc); got != tc.want {
+				t.Fatalf("hasApplicableNativeMethod = %v, want %v (index sync justification)", got, tc.want)
+			}
+			if got := ex.needsElevation(rc); got != tc.want {
+				t.Fatalf("needsElevation = %v, want %v (elevation prompt justification)", got, tc.want)
+			}
+		})
+	}
+
+	// Same rule for the non-native elevation path: an apt-ppa source on a
+	// candidate after the terminal one must not prompt either.
+	schema := &config.Schema{
+		Defaults: config.Defaults{MethodOrder: []string{"github", "cargo"}},
+		Tools: map[string]*config.Tool{"demo": {Name: "demo", Methods: []*config.MethodCandidate{
+			guarded(),
+			{Kind: "cargo", Config: map[string]any{"pkg": "demo"}, Sources: []config.Source{{Kind: "apt-ppa", Name: "ppa:vendor/tools"}}},
+		}}},
+	}
+	ex := New()
+	WithFacts(&platform.Facts{OS: "linux", DistroID: "debian", TargetArch: "x86_64", TargetFamily: "unix"})(ex)
+	WithDefaultMethodOrder(schema.Defaults.MethodOrder)(ex)
+	if ex.needsElevation(ex.newRunContext(t.Context(), schema, "debian")) {
+		t.Fatal("needsElevation = true for apt-ppa source on unreachable fallback after undecidable is_android guard")
+	}
+}

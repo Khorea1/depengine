@@ -114,6 +114,27 @@ func (s candidateSelection) terminal() bool {
 	return s.err != nil && !s.excludedByTarget()
 }
 
+// reachableCandidateSelections returns the applicable static selections in
+// install order, stopping at the first terminal selection: candidates after
+// it are unreachable in this invocation, so housekeeping must not prepare
+// for them (native index sync, elevation prompt) and no consumer may treat
+// them as a fallback. Target exclusions are skipped and do not stop the
+// walk. Callers pass the ordered methods of their own selection context
+// (run context order for install housekeeping, executor order elsewhere).
+func (ex *Executor) reachableCandidateSelections(tool *config.Tool, methods []*config.MethodCandidate, clan string) []candidateSelection {
+	var reachable []candidateSelection
+	for _, method := range methods {
+		selection := ex.staticCandidateSelection(tool, method, clan)
+		if selection.terminal() {
+			break
+		}
+		if selection.err == nil {
+			reachable = append(reachable, selection)
+		}
+	}
+	return reachable
+}
+
 func emptyCandidateOrderError() error {
 	return fmt.Errorf("%s: no applicable method candidate", ReasonCandidateOrder)
 }
