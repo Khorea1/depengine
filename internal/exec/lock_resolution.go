@@ -190,6 +190,46 @@ func (ex *Executor) LockToolApplies(tool *config.Tool, clan string) (bool, error
 	return d.Applies, d.Err
 }
 
+// StaticLockCandidate returns the first statically applicable candidate for a
+// tool and its unresolved intent plan, in executor order. Unlike
+// ResolveLockCandidate it performs no adapter availability probe, no source
+// probe and no mutable-selector resolution: it answers only which candidate
+// the current declaration selects for this target and what that declaration
+// literally requests. Repin uses it to prove a declaration change does not
+// contradict an existing pin without re-resolving the pin itself. Because
+// availability is not probed, a pinned fallback behind a statically
+// applicable but unavailable candidate is reported as a different selection;
+// callers must fail closed rather than guess.
+func (ex *Executor) StaticLockCandidate(tool *config.Tool, clan string) (ResolvedCandidate, error) {
+	if tool == nil {
+		return ResolvedCandidate{}, fmt.Errorf("static lock candidate: nil tool")
+	}
+	if err := tool.CandidateOrderError(); err != nil {
+		return ResolvedCandidate{}, err
+	}
+	var lastErr error
+	for _, method := range ex.SelectedMethods(tool, clan) {
+		selection := ex.staticCandidateSelection(tool, method, clan)
+		if selection.err != nil {
+			if selection.excludedByTarget() {
+				if lastErr == nil {
+					lastErr = selection.diagnostic()
+				}
+				continue
+			}
+			return ResolvedCandidate{}, selection.diagnostic()
+		}
+		if selection.intent == nil {
+			return ResolvedCandidate{}, fmt.Errorf("static lock candidate for %q: method %q has no static intent plan", tool.Name, selection.method.Kind)
+		}
+		return ResolvedCandidate{Method: selection.method, Plan: selection.intent.Clone()}, nil
+	}
+	if lastErr != nil {
+		return ResolvedCandidate{}, fmt.Errorf("%w: tool %q: %w", ErrToolNotApplicable, tool.Name, lastErr)
+	}
+	return ResolvedCandidate{}, fmt.Errorf("static lock candidate for %q: %w", tool.Name, emptyCandidateOrderError())
+}
+
 func (ex *Executor) resolveCandidateForSelection(ctx context.Context, tool *config.Tool, method *config.MethodCandidate, clan string) candidateSelection {
 	selection := ex.staticCandidateSelection(tool, method, clan)
 	if selection.err != nil {

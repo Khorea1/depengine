@@ -31,6 +31,7 @@ func newUpdateCmd() *cobra.Command {
 	updateQuiet := new(bool)
 	updateJSON := new(bool)
 	updatePrune := new(bool)
+	updateRepin := new(bool)
 	updateFormat := new(string)
 	updateCatalog := new([]string)
 	updateNoCatalog := new(bool)
@@ -44,7 +45,8 @@ func newUpdateCmd() *cobra.Command {
 		Example: `  depengine update                    # resolve mutable references; write depengine.lock
   depengine update --dry-run -v       # show the pins without writing
   depengine update --profile desktop  # refresh tagged tools (requires a v2 lock)
-  depengine update --prune             # report metadata removed for deleted tools`,
+  depengine update --prune             # report metadata removed for deleted tools
+  depengine update --repin             # accept declaration drift, keep every pin (no re-resolution)`,
 		GroupID: groupManage,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -58,7 +60,7 @@ func newUpdateCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
 				return exitWithCode(2)
 			}
-			return runUpdate(cmd.Context(), updateOptions{schema: updateSchema, manifest: updateManifest, noManifest: updateNoManifest, lock: updateLock, profile: updateProfile, frozen: updateFrozen, dryRun: updateDryRun, verbose: updateVerbose, quiet: updateQuiet, json: updateJSON, prune: updatePrune, catalog: catalog})
+			return runUpdate(cmd.Context(), updateOptions{schema: updateSchema, manifest: updateManifest, noManifest: updateNoManifest, lock: updateLock, profile: updateProfile, frozen: updateFrozen, dryRun: updateDryRun, verbose: updateVerbose, quiet: updateQuiet, json: updateJSON, prune: updatePrune, repin: updateRepin, catalog: catalog})
 		},
 	}
 	f := cmd.Flags()
@@ -72,6 +74,7 @@ func newUpdateCmd() *cobra.Command {
 	f.BoolVar(updateFrozen, "frozen-lockfile", false, "abort if depengine.lock does not exist")
 	f.BoolVar(updateDryRun, "dry-run", false, "show what would be updated without writing lock")
 	f.BoolVar(updatePrune, "prune", false, "report obsolete lock metadata removed for tools absent from the full effective schema")
+	f.BoolVar(updateRepin, "repin", false, ifPT("re-vincular metadados de intenção à declaração atual mantendo todos os pins, sem re-resolver seletores mutáveis; requer lock v2", "rebind intent metadata to the current declaration keeping every pin, without re-resolving mutable selectors; requires a v2 lock"))
 	f.BoolVarP(updateVerbose, "verbose", "v", false, "include the resolved lock projection in the output")
 	f.BoolVar(updateQuiet, "quiet", false, "suppress progress and the Next hint")
 	f.BoolVar(updateJSON, "json", false, "shorthand for --format=json")
@@ -92,6 +95,7 @@ type updateOptions struct {
 	quiet      *bool
 	json       *bool
 	prune      *bool
+	repin      *bool
 	catalog    *config.Catalog
 }
 
@@ -199,6 +203,24 @@ func runUpdate(ctx context.Context, opts updateOptions) error {
 			lg.Error("lock target changed", "error", drift)
 			return exitWithCode(2)
 		}
+	}
+	if opts.repin != nil && *opts.repin {
+		var document plan.LockDocument
+		if oldLock != nil && oldLock.Version == lock.CurrentVersion {
+			var err error
+			document, err = oldLock.ProjectionDocument()
+			if err != nil {
+				lg.Error("decode previous universal lock", "error", err)
+				return exitWithCode(2)
+			}
+		}
+		return runRepin(repinInput{
+			opts: opts, lg: lg, lockPath: lockPath, fullSchema: fullSchema,
+			fullInstallTools: fullInstallTools, clan: clan, facts: facts,
+			projectionCoverage: projectionCoverage, methodsHash: methodsHash,
+			sourceHash: sourceHash, digests: recipeDigests,
+			previous: oldLock, previousDocument: document,
+		})
 	}
 	done := func(string) {}
 	if !quiet {
@@ -442,6 +464,8 @@ type updateMachineReport struct {
 	Tools          []updateMachinePin `json:"tools"`
 	NativeFallback []string           `json:"native_fallback,omitempty"`
 	PrunedTools    []string           `json:"pruned_tools,omitempty"`
+	Repin          bool               `json:"repin,omitempty"`
+	RepinnedTools  []repinChange      `json:"repinned_tools,omitempty"`
 }
 
 type updateMachinePin struct {

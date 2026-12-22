@@ -14,6 +14,7 @@ depengine install --frozen-lockfile   # replay it; fail on drift
 | Command | Lock behavior |
 |---|---|
 | `update` | The only writer. Writes a complete v2 lock, or fails and leaves the existing lock unchanged. |
+| `update --repin` | Rebinds intent metadata to the current declaration, keeping every pin byte-identical. Resolves nothing; refuses drift it cannot prove compatible. Requires a v2 lock. |
 | `install` | Never writes the lock. Without one, it runs the current policy and creates no shared pins. |
 | `install --frozen-lockfile` | Replays pinned plans. Rejects drift from schema intent or resolved identity, and never re-resolves mutable selectors to fill gaps. |
 | `upgrade` (deprecated) | Replays pinned plans for outdated tracked tools. |
@@ -31,6 +32,16 @@ Locking details:
 - v1 locks stay readable and applicable. A whole-schema `update` rewrites them
   as v2; an existing v2 lock is never downgraded.
 - Catalog recipes are pinned by content digest.
+- `update --repin` is the assisted-acceptance path for declaration changes
+  that do not change the resolved identity (a recipe edit, a fallback added
+  behind the selected candidate, a method relabel). It rebinds
+  `methods_hash`, `source_hash`, `recipe_digest` and retention proofs after
+  proving statically that the declaration still selects the pinned candidate
+  and states no literal contradicting the pin; it never re-resolves mutable
+  selectors, so pins cannot move as a side effect. Coverage changes, target
+  drift and contradicting literals refuse the whole operation and leave the
+  lock untouched — run a full `update` for those. Lock v1 is never repinned.
+  Design: [ADR-011](design/adr-011-repin.md).
 - Exact package versions do not lock transitive dependency graphs.
 
 Format versions: [compatibility](compatibility.md). Per-method coverage and

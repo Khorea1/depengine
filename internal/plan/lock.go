@@ -576,6 +576,199 @@ func VerifyResolvedPlanAgainstLock(expected LockProjection, resolved ResolvedIns
 	return nil
 }
 
+// VerifyLockIntent proves that an unresolved declaration intent does not
+// contradict an existing lock entry. It is the repin counterpart of
+// VerifyResolvedPlanAgainstLock: the intent plan comes from static candidate
+// selection, so mutable selectors (latest, branch, tag) are still unresolved
+// and fields only resolution can fill are empty. Empty intent fields do not
+// contradict a concrete pin; every literal the declaration does state —
+// selected candidate kind, requested version intent, package/source/registry,
+// exact version/revision/digest, artifact identity and literal checksum —
+// must match the pin. This proves non-contradiction, not equivalence of the
+// whole declaration: fallback candidates, hooks and other declaration detail
+// behind the selected candidate are the operator's explicit acceptance when
+// they run repin, and the retention hash records that acceptance.
+func VerifyLockIntent(expected LockProjection, intent ResolvedInstallPlan) error {
+	if err := expected.RequirePersistable(); err != nil {
+		return fmt.Errorf("expected lock: %w", err)
+	}
+	// An :auto checksum is unresolved intent, not a literal: ProjectLock
+	// rightly refuses to persist it, so clear it before projecting. The
+	// pinned concrete checksum remains the contract.
+	intent = intent.Clone()
+	for i := range intent.Artifacts {
+		if strings.HasSuffix(intent.Artifacts[i].Checksum, ":auto") {
+			intent.Artifacts[i].Checksum = ""
+		}
+	}
+	actual, err := ProjectLock(intent)
+	if err != nil {
+		return err
+	}
+	if expected.Tool != actual.Tool {
+		return fmt.Errorf("%w: tool identity changed", ErrLockMismatch)
+	}
+	// Explicit records declaration form (shorthand vs named method), not
+	// identity; changing form is exactly the drift repin may accept.
+	if expected.Candidate.Method != actual.Candidate.Method {
+		return fmt.Errorf("%w: selected candidate changed from %q to %q", ErrLockMismatch, expected.Candidate.Method, actual.Candidate.Method)
+	}
+	if expected.RequestedMode != actual.RequestedMode || !versionIntentEqual(expected.RequestedIntent, actual.RequestedIntent) {
+		return fmt.Errorf("%w: requested version intent changed", ErrLockMismatch)
+	}
+	if field := lockIntentMismatchField(expected.Identity, actual.Identity); field != "" {
+		return fmt.Errorf("%w: %s identity changed", ErrLockMismatch, field)
+	}
+	return nil
+}
+
+// lockIntentMismatchField compares literal intent identity against the pin.
+// A field the intent leaves empty was left for resolution and cannot
+// contradict the concrete value resolution previously produced.
+func lockIntentMismatchField(expected, actual LockIdentity) string {
+	literal := func(want, got string) bool { return got != "" && want != got }
+	switch {
+	case literal(expected.Package, actual.Package):
+		return "package"
+	case literal(expected.Version, actual.Version):
+		return "version"
+	case literal(expected.Revision, actual.Revision):
+		return "revision"
+	case actual.Digest != "" && canonicalDigest(expected.Digest) != canonicalDigest(actual.Digest):
+		return "digest"
+	case actual.Source != "" && sanitizeLockReference(expected.Source) != sanitizeLockReference(actual.Source):
+		return "source"
+	case actual.Registry != "" && sanitizeLockReference(expected.Registry) != sanitizeLockReference(actual.Registry):
+		return "registry"
+	case literal(expected.Scope, actual.Scope):
+		return "scope"
+	case actual.Environment != nil && !reflect.DeepEqual(expected.Environment, actual.Environment):
+		return "environment"
+	case literal(expected.Architecture, actual.Architecture):
+		return "architecture"
+	case literal(expected.Platform, actual.Platform):
+		return "platform"
+	case !lockedArtifactsMatchIntent(expected.Artifacts, actual.Artifacts):
+		return "artifact"
+	case !lockedSourcesMatchIntent(expected.Sources, actual.Sources):
+		return "source"
+	default:
+		return ""
+	}
+}
+
+// lockedArtifactsMatchIntent requires the declaration to still name the same
+// artifacts. A URL template carrying {latest} or {version} matches the
+// concrete URL resolution baked from it; a literal checksum must match
+// exactly, while an empty or :auto checksum defers to the pinned value.
+func lockedArtifactsMatchIntent(expected, actual []LockedArtifact) bool {
+	if len(expected) != len(actual) {
+		return false
+	}
+	for i := range expected {
+		want, got := expected[i], actual[i]
+		if want.Kind != got.Kind || want.LocalPath != got.LocalPath {
+			return false
+		}
+		if !artifactURLMatchesIntent(want.URL, got.URL) {
+			return false
+		}
+		if got.Checksum != "" && !strings.HasSuffix(got.Checksum, ":auto") &&
+			canonicalDigest(want.Checksum) != canonicalDigest(got.Checksum) {
+			return false
+		}
+		if got.ChecksumURL != "" && sanitizeLockReference(want.ChecksumURL) != sanitizeLockReference(got.ChecksumURL) {
+			return false
+		}
+		if got.ChecksumFileFormat != "" && want.ChecksumFileFormat != got.ChecksumFileFormat {
+			return false
+		}
+		if got.SignatureURL != "" && sanitizeLockReference(want.SignatureURL) != sanitizeLockReference(got.SignatureURL) {
+			return false
+		}
+		if got.SignaturePath != "" && want.SignaturePath != got.SignaturePath {
+			return false
+		}
+		if got.SigningKey != "" && sanitizeSigningKeyReference(want.SigningKey) != sanitizeSigningKeyReference(got.SigningKey) {
+			return false
+		}
+	}
+	return true
+}
+
+// artifactURLMatchesIntent reports whether a declared artifact URL still
+// denotes the pinned URL. Templates match when the pinned URL fills every
+// {latest}/{version} placeholder with a non-empty value and keeps the
+// literal text around them.
+func artifactURLMatchesIntent(pinned, declared string) bool {
+	pinned, declared = sanitizeLockReference(pinned), sanitizeLockReference(declared)
+	// URL canonicalization percent-escapes template braces.
+	declared = strings.NewReplacer("%7Blatest%7D", "{latest}", "%7Bversion%7D", "{version}",
+		"%7blatest%7d", "{latest}", "%7bversion%7d", "{version}").Replace(declared)
+	if pinned == declared {
+		return true
+	}
+	if declared == "" {
+		return pinned == ""
+	}
+	rest := declared
+	var literals []string
+	for {
+		open := strings.IndexByte(rest, '{')
+		if open < 0 {
+			literals = append(literals, rest)
+			break
+		}
+		close := strings.IndexByte(rest[open:], '}')
+		if close < 0 {
+			return false
+		}
+		name := rest[open+1 : open+close]
+		if name != "latest" && name != "version" {
+			return false
+		}
+		literals = append(literals, rest[:open])
+		rest = rest[open+close+1:]
+	}
+	if len(literals) < 2 {
+		return false
+	}
+	if !strings.HasPrefix(pinned, literals[0]) || !strings.HasSuffix(pinned, literals[len(literals)-1]) {
+		return false
+	}
+	middle := pinned[len(literals[0]) : len(pinned)-len(literals[len(literals)-1])]
+	for _, literal := range literals[1 : len(literals)-1] {
+		idx := strings.Index(middle, literal)
+		if idx <= 0 {
+			return false
+		}
+		middle = middle[idx+len(literal):]
+	}
+	return middle != ""
+}
+
+// lockedSourcesMatchIntent requires every declared source to still be among
+// the pinned sources. Resolution may record additional sources, so the
+// declared set is a subset check, not equality.
+func lockedSourcesMatchIntent(expected, actual []LockedSource) bool {
+	for _, got := range actual {
+		matched := false
+		for _, want := range expected {
+			if want.Role == got.Role && strings.EqualFold(want.Kind, got.Kind) &&
+				strings.EqualFold(want.Name, got.Name) &&
+				sanitizeLockReference(want.URL) == sanitizeLockReference(got.URL) &&
+				(got.Revision == "" || want.Revision == got.Revision) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
 func versionIntentEqual(expected, actual *VersionIntent) bool {
 	if expected == nil || actual == nil {
 		return expected == actual

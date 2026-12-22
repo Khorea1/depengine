@@ -672,6 +672,7 @@ Examples:
   depengine update --dry-run -v       # show the pins without writing
   depengine update --profile desktop  # refresh tagged tools (requires a v2 lock)
   depengine update --prune             # report metadata removed for deleted tools
+  depengine update --repin             # accept declaration drift, keep every pin (no re-resolution)
 ```
 
 | Flag | Scope | Default | Description |
@@ -689,6 +690,7 @@ Examples:
 | `--profile <string>` | local | `` | re-resolve tools with matching tags (comma-separated list); requires a v2 lock |
 | `--prune` | local | `false` | report obsolete lock metadata removed for tools absent from the full effective schema |
 | `--quiet` | local | `false` | suppress progress and the Next hint |
+| `--repin` | local | `false` | rebind intent metadata to the current declaration keeping every pin, without re-resolving mutable selectors; requires a v2 lock |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
 | `-v, --verbose` | local | `false` | include the resolved lock projection in the output |
 | `--with-optional <string>` | local | `` | enable all optional requirements, or only a comma-separated list (=name,name) |

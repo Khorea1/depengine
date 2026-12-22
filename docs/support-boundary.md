@@ -99,6 +99,11 @@ removal semantics.
 ## Reproducibility
 
 `depengine update` is the only lockfile writer and writes only format v2.
+Its `--repin` mode rebinds intent metadata to the current declaration
+without re-resolving mutable selectors, keeping pinned identities
+byte-identical after a static non-contradiction proof; it refuses coverage
+changes, target drift and contradicting literals, and never extends lock
+v1 ([ADR-011](design/adr-011-repin.md)).
 Non-frozen `install` without a lock executes current policy without shared
 pins; existing v1 locks remain readable and are not extended. Mutable selectors
 may resolve differently across runs. The existing local attempt journal still
