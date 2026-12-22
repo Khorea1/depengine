@@ -176,7 +176,8 @@ func runGraphView(ctx context.Context, opts graphViewOptions) error {
 		}
 		declaredGraph = graph.BuildDeclaredGraph(s.Tools)
 	}
-	visibleGraph, err := projectGraphView(ctx, declaredGraph, s, project.Facts, view, *opts.showInactive)
+	projection := newGraphProjectionState()
+	visibleGraph, err := projection.project(ctx, declaredGraph, s, project.Facts, view, *opts.showInactive, false)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: project %s graph: %v\n", view, err)
 		return exitWithCode(3)
@@ -190,7 +191,7 @@ func runGraphView(ctx context.Context, opts graphViewOptions) error {
 		display := graphWithOptionals(graph.BuildDeclaredGraph(allTools), allTools)
 		display, err = display.Slice([]string{*opts.only}, direction, *opts.depth)
 		if err == nil {
-			display, err = projectGraphView(ctx, display, s, project.Facts, view, *opts.showInactive)
+			display, err = projection.project(ctx, display, s, project.Facts, view, *opts.showInactive, true)
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: project %s graph: %v\n", view, err)

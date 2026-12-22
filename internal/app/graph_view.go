@@ -68,7 +68,46 @@ func validateGraphProjectionOptions(view graph.GraphView, includeInactive bool) 
 	return nil
 }
 
+// graphCandidateResolver probes candidate selection for the named tools.
+// It is a seam so tests can count probes instead of running real backends.
+type graphCandidateResolver func(ctx context.Context, schema *config.Schema, facts *platform.Facts, candidateTools map[string]struct{}) (map[string]int, error)
+
+// graphProjectionState carries candidate resolution across the two
+// projections of one graph command: the scheduled slice that decides levels,
+// then the display slice widened with optional relations. Probing is the
+// expensive part (ExplainTool may query backends), so a tool is probed at
+// most once per command, and the display projection never probes a tool that
+// only entered through an optional relation — its method prerequisites stay
+// unselected instead of widening the command's work to draw information.
+type graphProjectionState struct {
+	resolve   graphCandidateResolver
+	selected  map[string]int
+	resolved  map[string]struct{}
+	scheduled map[string]struct{}
+}
+
+func newGraphProjectionState() *graphProjectionState {
+	return &graphProjectionState{
+		resolve:   resolvedGraphCandidates,
+		selected:  make(map[string]int),
+		resolved:  make(map[string]struct{}),
+		scheduled: make(map[string]struct{}),
+	}
+}
+
 func projectGraphView(ctx context.Context, declared graph.Graph, schema *config.Schema, facts *platform.Facts, view graph.GraphView, includeInactive bool) (graph.Graph, error) {
+	return newGraphProjectionState().project(ctx, declared, schema, facts, view, includeInactive, false)
+}
+
+// project projects one slice. With restrictToScheduled, candidate probing is
+// limited to tools of the first (scheduled) slice; other tools keep no
+// selected candidate.
+func (st *graphProjectionState) project(ctx context.Context, declared graph.Graph, schema *config.Schema, facts *platform.Facts, view graph.GraphView, includeInactive, restrictToScheduled bool) (graph.Graph, error) {
+	if !restrictToScheduled {
+		for id := range declared.Nodes {
+			st.scheduled[id] = struct{}{}
+		}
+	}
 	if view == graph.DeclaredView {
 		return declared.Project(view, graph.ProjectionContext{IncludeInactive: includeInactive})
 	}
@@ -90,10 +129,10 @@ func projectGraphView(ctx context.Context, declared graph.Graph, schema *config.
 	}
 
 	if len(candidateTools) > 0 {
-		selected, err := resolvedGraphCandidates(ctx, schema, facts, candidateTools)
-		if err != nil {
+		if err := st.resolveCandidates(ctx, schema, facts, candidateTools, restrictToScheduled); err != nil {
 			return graph.Graph{}, fmt.Errorf("resolve graph candidates: %w", err)
 		}
+		selected := st.selected
 		projection.SelectedCandidate = func(toolID string, candidate int) bool {
 			selectedCandidate, ok := selected[toolID]
 			return ok && selectedCandidate == candidate
@@ -105,6 +144,35 @@ func projectGraphView(ctx context.Context, declared graph.Graph, schema *config.
 		return graph.Graph{}, err
 	}
 	return projected, nil
+}
+
+func (st *graphProjectionState) resolveCandidates(ctx context.Context, schema *config.Schema, facts *platform.Facts, candidateTools map[string]struct{}, restrictToScheduled bool) error {
+	pending := make(map[string]struct{})
+	for name := range candidateTools {
+		if _, done := st.resolved[name]; done {
+			continue
+		}
+		if restrictToScheduled {
+			if _, ok := st.scheduled[name]; !ok {
+				continue
+			}
+		}
+		pending[name] = struct{}{}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	selected, err := st.resolve(ctx, schema, facts, pending)
+	if err != nil {
+		return err
+	}
+	for name := range pending {
+		st.resolved[name] = struct{}{}
+	}
+	for name, candidate := range selected {
+		st.selected[name] = candidate
+	}
+	return nil
 }
 
 func graphProjectionRequirements(declared graph.Graph, view graph.GraphView) (bool, map[string]struct{}) {
