@@ -63,3 +63,26 @@ func TestAndroidDistributionUnknown(t *testing.T) {
 		t.Fatalf("excluded method: %v, %v", got, err)
 	}
 }
+
+// Issue #207, distribution guard sharing the same decision point: a
+// distribution guarded by distro_family=[android] + is_android=true is
+// undecidable without distro identity, definite on a known clan.
+func TestAndroidClanDistributionGuard(t *testing.T) {
+	method := &MethodCandidate{Kind: "github", Distributions: []Distribution{
+		{When: &Condition{DistroFamily: []string{"android"}, IsAndroid: new(true)}},
+		{When: &Condition{OS: []string{"linux"}, DistroFamilyNot: []string{"android"}}},
+	}}
+	unknown := &platform.Facts{OS: "linux", TargetFamily: "unix"}
+	if got, err := SpecializeDistribution(method, unknown); got != nil || err == nil || !strings.Contains(err.Error(), "is_android") {
+		t.Fatalf("unknown clan: got %v, err %v, want is_android diagnostic", got, err)
+	}
+	known := &platform.Facts{OS: "linux", DistroID: "debian", TargetFamily: "unix"}
+	if got, err := SpecializeDistribution(method, known); got == nil || err != nil {
+		t.Fatalf("known clan: got %v, err %v, want second distribution", got, err)
+	}
+	yes := true
+	android := &platform.Facts{OS: "linux", TargetFamily: "unix", IsAndroid: &yes}
+	if got, err := SpecializeDistribution(method, android); got == nil || err != nil {
+		t.Fatalf("android: got %v, err %v, want a distribution", got, err)
+	}
+}

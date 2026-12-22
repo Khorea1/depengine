@@ -198,3 +198,73 @@ func TestHousekeepingIgnoresFallbackAfterUndecidableAndroidGuard(t *testing.T) {
 		t.Fatal("needsElevation = true for apt-ppa source on unreachable fallback after undecidable is_android guard")
 	}
 }
+
+// Issue #207: the android clan itself depends on the missing fact. A guard
+// combining distro_family=[android] with is_android=true is undecidable on a
+// host with no distro identity, so selection must diagnose is_android instead
+// of skipping to the fallback. A known incompatible clan is a definite
+// exclusion and keeps the fallback.
+func TestAndroidClanGuardSelection(t *testing.T) {
+	wantAndroid := true
+	tool := func() *config.Tool {
+		return &config.Tool{Name: "demo", Methods: []*config.MethodCandidate{
+			{Kind: "github", When: &config.Condition{DistroFamily: []string{"android"}, IsAndroid: &wantAndroid},
+				Config: map[string]any{"repo": "owner/repo", "asset": "demo.tar.gz"}},
+			{Kind: "cargo", Config: map[string]any{"pkg": "demo"}},
+		}}
+	}
+	cases := []struct {
+		name       string
+		raw        string
+		distroID   string
+		wantFirst  string // status of the guarded candidate
+		wantErrSub string
+		wantSecond string // kind selected after a definite skip; "" when blocked/selected first
+	}{
+		{"omitted", `{}`, "", "failed", "is_android", ""},
+		{"null", `{"is_android":null}`, "", "failed", "is_android", ""},
+		{"true", `{"is_android":true}`, "", "selected", "", ""},
+		{"false", `{"is_android":false}`, "", "skip_when", "", "cargo"},
+		{"known clan excludes", `{}`, "debian", "skip_when", "", "cargo"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &platform.Facts{OS: "linux", DistroID: tc.distroID, TargetArch: "x86_64", TargetFamily: "unix"}
+			if err := json.Unmarshal([]byte(tc.raw), f); err != nil {
+				t.Fatal(err)
+			}
+			ex := New()
+			WithRunner(&run.FakeRunner{})(ex)
+			WithAdapters(&testMockAdapter{kindValue: "github"}, &testMockAdapter{kindValue: "cargo"})(ex)
+			WithDefaultMethodOrder([]string{"github", "cargo"})(ex)
+			WithFacts(f)(ex)
+			attempts := ex.ExplainTool(t.Context(), tool(), "")
+			if len(attempts) == 0 || attempts[0].Kind != "github" {
+				t.Fatalf("attempts = %+v, want guarded github first", attempts)
+			}
+			if tc.wantFirst == "selected" {
+				if attempts[0].Status == "skip_when" || attempts[0].Status == "failed" {
+					t.Fatalf("attempts[0] = %+v, want github selected", attempts[0])
+				}
+			} else if attempts[0].Status != tc.wantFirst {
+				t.Fatalf("attempts[0] = %+v, want status %q", attempts[0], tc.wantFirst)
+			}
+			if tc.wantErrSub != "" && !strings.Contains(attempts[0].Error, tc.wantErrSub) {
+				t.Fatalf("attempts[0].Error = %q, want mention of %q", attempts[0].Error, tc.wantErrSub)
+			}
+			if tc.wantSecond != "" {
+				if len(attempts) < 2 || attempts[1].Kind != tc.wantSecond || attempts[1].Status == "failed" {
+					t.Fatalf("attempts = %+v, want %s fallback selected", attempts, tc.wantSecond)
+				}
+			}
+			if tc.wantFirst == "failed" {
+				if len(attempts) < 2 || attempts[1].Status != "failed" || attempts[1].ReasonCode != ReasonBlockedByTerminal {
+					t.Fatalf("attempts = %+v, want fallback blocked, never selected", attempts)
+				}
+				if decision := ex.TargetDecision(tool(), ""); decision.Err == nil || decision.Applies {
+					t.Fatalf("fallback hid unknown: %+v", decision)
+				}
+			}
+		})
+	}
+}

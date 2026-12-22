@@ -230,6 +230,9 @@ func (c *Condition) Mismatch(facts *platform.Facts) string {
 		}
 		return "no host facts were detected"
 	}
+	if c.NeedsAndroid(facts) {
+		return "missing host fact is_android"
+	}
 	if len(c.DistroFamily) > 0 {
 		clan := platform.ResolveFamily(facts)
 		if !platform.MatchesDistroFamily(clan, c.DistroFamily) {
@@ -297,14 +300,25 @@ func (c *Condition) Mismatch(facts *platform.Facts) string {
 }
 
 // NeedsAndroid distinguishes an undecidable guard from a definite exclusion.
-// Removing the Android clause keeps family resolution on the original facts.
+// The rest of the guard is evaluated under the hypothetical fact that would
+// satisfy the Android clause, because family resolution itself depends on
+// that fact: with no distro identity, is_android=true is what makes the clan
+// "android", so distro_family=[android] must not read as a definite
+// exclusion while the fact is missing. A clause that still fails under the
+// hypothetical fact excludes the candidate either way and stays definite.
 func (c *Condition) NeedsAndroid(f *platform.Facts) bool {
 	if c == nil || c.IsAndroid == nil || (f != nil && f.IsAndroid != nil) {
 		return false
 	}
 	rest := *c
 	rest.IsAndroid = nil
-	return rest.Match(f)
+	if f == nil {
+		return rest.Match(nil)
+	}
+	hypothetical := *f
+	want := *c.IsAndroid
+	hypothetical.IsAndroid = &want
+	return rest.Match(&hypothetical)
 }
 
 func traitMismatch(name string, want, actual, unknown bool) string {
