@@ -110,7 +110,7 @@ func TestCLIDocsHighRiskFlags(t *testing.T) {
 		"depengine validate":      {"catalog", "check-env", "format", "help", "json", "manifest", "no-catalog", "no-manifest", "schema", "strict", "with-optional", "without-optional"},
 		"depengine status":        {"catalog", "format", "help", "json", "lock", "manifest", "no-catalog", "no-manifest", "orphans", "quiet", "schema", "with-optional", "without-optional"},
 		"depengine upgrade":       {"allow-arbitrary-code", "catalog", "dry-run", "force", "format", "help", "json", "lock", "manifest", "no-catalog", "no-manifest", "only", "quiet", "schema", "skip", "with-optional", "without-optional"},
-		"depengine update":        {"catalog", "dry-run", "format", "frozen-lockfile", "help", "json", "lock", "manifest", "no-catalog", "no-manifest", "profile", "prune", "quiet", "schema", "verbose", "with-optional", "without-optional"},
+		"depengine update":        {"catalog", "dry-run", "format", "frozen-lockfile", "help", "json", "lock", "manifest", "no-catalog", "no-manifest", "profile", "prune", "quiet", "repin", "schema", "verbose", "with-optional", "without-optional"},
 		"depengine undo":          {"format", "help", "json", "list", "snapshot"},
 		"depengine forget":        {"format", "help", "json"},
 		"depengine bundle export": {"format", "help", "json", "lock", "output"},

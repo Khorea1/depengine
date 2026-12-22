@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+- Add `depengine update --repin`: assisted acceptance of declaration drift
+  (recipe edits, fallback candidates, method relabels) that rebinds intent
+  metadata to the current declaration while keeping every pinned identity
+  byte-identical. It resolves nothing, probes no adapter and touches no
+  network; drift it cannot prove compatible refuses and leaves the lock
+  untouched. Requires a v2 lock; lock v1 is never repinned. See
+  [ADR-011](docs/design/adr-011-repin.md).
+
 ## v0.3.0 — 2026-12-01
 - `upgrade --json` now uses the standard machine-output envelope even when
   no tools need an upgrade. Read counters and `results` under `data`. Scripts

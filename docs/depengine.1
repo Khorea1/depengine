@@ -305,6 +305,7 @@ Examples:
   depengine update \-\-dry\-run \-v       # show the pins without writing
   depengine update \-\-profile desktop  # refresh tagged tools (requires a v2 lock)
   depengine update \-\-prune             # report metadata removed for deleted tools
+  depengine update \-\-repin             # accept declaration drift, keep every pin (no re\-resolution)
 .fi
 .TP
 .B "depengine upgrade [flags]"
@@ -1047,6 +1048,9 @@ report obsolete lock metadata removed for tools absent from the full effective s
 .TP
 .B "\-\-quiet"
 suppress progress and the Next hint Scope: local. Default: false.
+.TP
+.B "\-\-repin"
+rebind intent metadata to the current declaration keeping every pin, without re\-resolving mutable selectors; requires a v2 lock Scope: local. Default: false.
 .TP
 .B "\-\-schema <string>"
 path to schema.toml Scope: local. Default: schema.toml.
