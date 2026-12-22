@@ -8,6 +8,21 @@ services:
     environment:
       - DEPENGINE_NOSUDO=1
 
+  # Separate control for issue #200: a required native package absent from
+  # the index must refuse the dry-run, now that the tool-a/tool-b/tool-c
+  # chain in test_schema.toml no longer carries that failure.
+  debian-native-absent:
+    build:
+      context: ../..
+      dockerfile: tests/integration/Dockerfile.debian
+    volumes:
+      - ../../:/depengine
+    environment:
+      - DEPENGINE_NOSUDO=1
+    command:
+      - sh
+      - tests/integration/native-absent.sh
+
   arch:
     build:
       context: ../..

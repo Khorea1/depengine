@@ -93,6 +93,14 @@ func (d hostDetector) detect(ctx context.Context) *Facts {
 	if facts.OS == "" {
 		facts.OS = "unknown"
 	}
+	// A POSIX layer on Windows (Git Bash/MSYS2/Cygwin) reports its layer as
+	// the uname kernel name, but the host OS fact is still windows: the
+	// documented when={os=[...]} vocabulary has no mingw/msys/cygwin value,
+	// so leaking the layer name would make os=["windows"] never match on a
+	// Windows host that happens to have uname on PATH (issue #200).
+	if isPOSIXWindowsKernel(kernelName) {
+		facts.OS = "windows"
+	}
 
 	d.detectEnvironmentFlags(facts)
 

@@ -377,3 +377,21 @@ func TestDetectorUnidentifiedLinuxRecordsAndroidUnknown(t *testing.T) {
 		}
 	})
 }
+
+func TestDetectorPOSIXWindowsReportsWindowsOS(t *testing.T) {
+	for _, kernel := range []string{"MINGW64_NT-10.0-26100", "MSYS_NT-10.0-26100", "CYGWIN_NT-10.0-26100"} {
+		t.Run(kernel, func(t *testing.T) {
+			d := fixtureDetector(nil, nil, map[string]string{
+				"uname -s": kernel, "uname -r": "3.4", "uname -m": "x86_64",
+			}, nil)
+			d.goos = "windows"
+			facts := d.detect(context.Background())
+			if facts.OS != "windows" {
+				t.Fatalf("OS = %q, want windows so when={os=[windows]} matches (facts=%#v)", facts.OS, facts)
+			}
+			if facts.DistroID != "windows" || facts.TargetFamily != "windows" || facts.DetectionMethod != "windows-posix-layer" {
+				t.Fatalf("unexpected POSIX windows facts: %#v", facts)
+			}
+		})
+	}
+}
