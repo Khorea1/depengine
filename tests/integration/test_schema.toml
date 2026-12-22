@@ -50,7 +50,13 @@ method_order = ["native", "cargo", "go", "pip", "git", "http"]
   requires = ["tool-c"]
 
   [tools.tool-c]
-  native = true
+  # Folha da cadeia de requires: precisa de uma estratégia realmente
+  # disponível no dry-run em todas as distros. native = true aqui declarava
+  # um pacote sintético "tool-c" que nenhum índice tem; desde que o
+  # candidato duplicado foi removido (#196), isso recusa a folha e derruba
+  # tool-b/tool-a em cascata (issue #200). A recusa por pacote nativo
+  # ausente continua coberta, separada, em native-absent.toml.
+  http = { url = "https://example.org/tool-c", checksum = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
 
 # ─────────────────────────────────────────────
 # Tool via cargo (fallback quando nativo não tem)

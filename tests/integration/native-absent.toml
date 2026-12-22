@@ -1,0 +1,12 @@
+schema_version = 1
+
+# Controle separado da issue #200: pacote nativo ausente exigido por outra
+# ferramenta tem de recusar (e derrubar quem exige), não passar em silêncio.
+# Fica fora de test_schema.toml para a cadeia tool-a/tool-b/tool-c poder
+# completar o dry-run nas distros.
+
+[tools.absent-parent]
+requires = ["absent-leaf"]
+
+[tools.absent-leaf.native]
+pkg = "depengine-package-guaranteed-missing-7f31d2a9"
