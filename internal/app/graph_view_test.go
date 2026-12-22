@@ -247,3 +247,67 @@ func TestSelectedGraphCandidateStopsAtTerminalCandidate(t *testing.T) {
 		t.Fatalf("selected fallback candidate %d after terminal candidate; resolved graph would activate its prerequisites", candidate)
 	}
 }
+
+// Issue #186: the display projection widened with optional relations must
+// reuse candidate resolution from the scheduled slice and never probe a tool
+// that only entered through an optional relation.
+func TestGraphDisplayProjectionDoesNotReprobeOrProbeOptionals(t *testing.T) {
+	scheduled := graph.NewGraph()
+	for _, id := range []string{"app", "base", "curl"} {
+		scheduled.AddNode(graph.Node{ID: id})
+	}
+	scheduled.AddEdge(graph.Edge{From: "base", To: "app", Kind: graph.ToolRequire, Role: graph.Scheduling})
+	scheduled.AddEdge(graph.Edge{From: "curl", To: "app", Kind: graph.MethodRequire, Role: graph.Activation, Candidate: 0, CandidateKnown: true})
+
+	display := graph.NewGraph()
+	for _, id := range []string{"app", "base", "curl", "extra", "wget"} {
+		display.AddNode(graph.Node{ID: id})
+	}
+	display.AddEdge(graph.Edge{From: "base", To: "app", Kind: graph.ToolRequire, Role: graph.Scheduling})
+	display.AddEdge(graph.Edge{From: "curl", To: "app", Kind: graph.MethodRequire, Role: graph.Activation, Candidate: 0, CandidateKnown: true})
+	display.AddEdge(graph.Edge{From: "extra", To: "app", Kind: graph.ToolRequire, Role: graph.Activation, Optional: "optional not selected"})
+	display.AddEdge(graph.Edge{From: "wget", To: "extra", Kind: graph.MethodRequire, Role: graph.Activation, Candidate: 0, CandidateKnown: true})
+
+	probes := map[string]int{}
+	state := newGraphProjectionState()
+	state.resolve = func(_ context.Context, _ *config.Schema, _ *platform.Facts, tools map[string]struct{}) (map[string]int, error) {
+		selected := make(map[string]int, len(tools))
+		for name := range tools {
+			probes[name]++
+			selected[name] = 0
+		}
+		return selected, nil
+	}
+	facts := &platform.Facts{OS: "linux", TargetFamily: "unix"}
+	schema := &config.Schema{Tools: map[string]*config.Tool{"app": {}, "extra": {}}}
+	if _, err := state.project(t.Context(), scheduled, schema, facts, graph.ResolvedView, false, false); err != nil {
+		t.Fatal(err)
+	}
+	projected, err := state.project(t.Context(), display, schema, facts, graph.ResolvedView, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probes["app"] != 1 || probes["extra"] != 0 || len(probes) != 1 {
+		t.Fatalf("probes = %v, want app probed once and extra never", probes)
+	}
+	var optionalVisible, selectedPrereq, optionalPrereq bool
+	for _, edge := range projected.Edges {
+		switch {
+		case edge.From == "extra" && edge.To == "app" && edge.Optional != "":
+			optionalVisible = true
+		case edge.From == "curl" && edge.To == "app" && edge.State != graph.InactiveEdge:
+			selectedPrereq = true
+		case edge.From == "wget" && edge.To == "extra" && edge.State != graph.InactiveEdge:
+			optionalPrereq = true
+		}
+	}
+	if !optionalVisible {
+		t.Fatal("optional relation lost in display projection")
+	}
+	if !selectedPrereq {
+		t.Fatal("selected candidate prerequisite lost in display projection")
+	}
+	if optionalPrereq {
+		t.Fatal("unselected optional prerequisite activated without probing")
+	}
+}
