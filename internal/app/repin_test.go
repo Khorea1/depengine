@@ -205,17 +205,24 @@ func TestRepinKeepsMutableSelectorPinWithoutResolving(t *testing.T) {
 	if after.MethodsHash["tool"] == "stale" {
 		t.Fatal("repin did not rebind stale methods_hash")
 	}
-
-	writeUpdateTestSchema(t, dir, "schema_version = 1\n\n[tools.tool.npm]\npkg = \"other-pkg\"\n")
-	before, err := os.ReadFile(lockPath) // #nosec G304 -- lock of a test fixture.
+	stable, err := os.ReadFile(lockPath) // #nosec G304 -- lock of a test fixture.
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := runTestRepin(t, schemaPath); err != nil {
+		t.Fatalf("second npm repin: %v", err)
+	}
+	replayed, err := os.ReadFile(lockPath) // #nosec G304 -- lock of a test fixture.
+	if err != nil || !bytes.Equal(stable, replayed) {
+		t.Fatal("second npm repin changed the lock")
+	}
+
+	writeUpdateTestSchema(t, dir, "schema_version = 1\n\n[tools.tool.npm]\npkg = \"other-pkg\"\n")
 	if err := runTestRepin(t, schemaPath); err == nil {
 		t.Fatal("repin accepted a package change against the pin")
 	}
 	unchanged, err := os.ReadFile(lockPath) // #nosec G304 -- lock of a test fixture.
-	if err != nil || !bytes.Equal(before, unchanged) {
+	if err != nil || !bytes.Equal(stable, unchanged) {
 		t.Fatal("refused repin changed the lock")
 	}
 }
