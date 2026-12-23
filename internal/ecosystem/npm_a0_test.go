@@ -1,7 +1,10 @@
-// A0 slice 1 compares npm adapters offline through the same executor contract.
-// The remaining preregistered cases are not promoted by this test: differential
-// validated absence, scripts, removal, authorization, preexistence, pre-mutation
-// failure, uncertain effects, replay, and digest.
+// A0 slices 1-2 compare npm adapters offline through the same executor
+// contract. Slice 2 adds differential validated absence and removal. Removal
+// here is executor-level only (RemoveResolvedCandidate on a verified plan):
+// app-level removal authorization, ownership, and preexistence phases are not
+// promoted. The remaining preregistered cases are not promoted by this test:
+// scripts, authorization, preexistence, pre-mutation failure, uncertain
+// effects, replay, and digest.
 
 package ecosystem_test
 
@@ -106,6 +109,29 @@ func TestNPMA0Differential(t *testing.T) {
 			},
 		},
 		{
+			// Same non-empty inventory as the incomplete case below, but
+			// complete: absence is validated, not unknown, so the pinned
+			// package installs and the unrelated package is preserved.
+			name:  "validated absence in complete inventory installs",
+			input: npmA0Inventory{packages: map[string]npmA0Package{"unrelated": {Version: "9.0.0"}}},
+			want: npmA0Result{
+				target: wantTarget,
+				operations: []npmA0Operation{
+					{kind: "inventory"},
+					{kind: "install", spec: "@scope/cli@1.2.3", target: wantTarget},
+					{kind: "inventory"},
+					{kind: "inventory"},
+				},
+				inventory: map[string]npmA0Package{
+					"unrelated":  {Version: "9.0.0"},
+					"@scope/cli": {Version: "1.2.3"},
+				},
+				status:    exec.StatusInstalled,
+				committed: true,
+				ownership: "managed",
+			},
+		},
+		{
 			name:  "already present without adoption",
 			input: npmA0Inventory{packages: map[string]npmA0Package{"@scope/cli": {Version: "1.2.3"}}},
 			want: npmA0Result{
@@ -146,6 +172,83 @@ func TestNPMA0Differential(t *testing.T) {
 				t.Errorf("npm differential mismatch:\n bridge %+v\n   base %+v", modeled, real)
 			}
 		})
+	}
+}
+
+type npmA0RemovalResult struct {
+	operations  []npmA0Operation
+	inventory   map[string]npmA0Package
+	observation plan.Observation
+}
+
+// Removal differential: given the same verified resolved plan, both paths
+// remove exactly the scoped package, preserve the unrelated package, and a
+// fresh observation of the complete inventory validates absence afterwards
+// (absence is observed, not assumed from the removal exit status).
+func TestNPMA0DifferentialRemoval(t *testing.T) {
+	want := npmA0RemovalResult{
+		operations: []npmA0Operation{
+			{kind: "remove", spec: "@scope/cli", target: npmA0Target{pkg: "@scope/cli"}},
+			{kind: "inventory"},
+		},
+		inventory: map[string]npmA0Package{"unrelated": {Version: "9.0.0"}},
+		observation: plan.Observation{
+			Presence:    plan.PresenceAbsent,
+			Identity:    plan.ObservedIdentity{Package: "@scope/cli"},
+			KnownFields: []plan.IdentityField{plan.FieldPackage},
+		},
+	}
+	initial := func() npmA0Inventory {
+		return npmA0Inventory{packages: map[string]npmA0Package{
+			"unrelated":  {Version: "9.0.0"},
+			"@scope/cli": {Version: "1.2.3"},
+		}}
+	}
+	runRemoval := func(t *testing.T, adapter exec.AdapterV2, runner run.Runner) plan.Observation {
+		t.Helper()
+		if !adapter.CanRemove() {
+			t.Fatal("npm adapter must report removal support")
+		}
+		ex := exec.New()
+		exec.WithAdapters(adapter)(ex)
+		tool := &config.Tool{Name: "probe"}
+		method := &config.MethodCandidate{Kind: "npm", Config: map[string]any{
+			"pkg": "@scope/cli", "registry": "https://registry.example.test/",
+		}}
+		resolved := plan.New("probe", "npm", true)
+		resolved.Identity.Package = "@scope/cli"
+		resolved.Identity.Version = "1.2.3"
+		resolved.Identity.Registry = "https://registry.example.test/"
+		if err := ex.RemoveResolvedCandidate(t.Context(), runner, tool, method, &resolved); err != nil {
+			t.Fatalf("RemoveResolvedCandidate: %v", err)
+		}
+		observation, err := adapter.Observe(t.Context(), runner, tool, method)
+		if err != nil {
+			t.Fatalf("Observe after removal: %v", err)
+		}
+		return observation
+	}
+
+	var real, modeled npmA0RemovalResult
+	t.Run("base", func(t *testing.T) {
+		inventory := initial()
+		runner := &npmA0Runner{t: t, inventory: &inventory}
+		real.observation = runRemoval(t, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner)
+		real.operations, real.inventory = runner.operations, inventory.packages
+		if !reflect.DeepEqual(real, want) {
+			t.Fatalf("npm removal outcome:\n got %+v\nwant %+v", real, want)
+		}
+	})
+	t.Run("bridge", func(t *testing.T) {
+		bridge := &npmA0Bridge{inventory: initial()}
+		modeled.observation = runRemoval(t, bridge, &npmA0Runner{t: t})
+		modeled.operations, modeled.inventory = bridge.operations, bridge.inventory.packages
+		if !reflect.DeepEqual(modeled, want) {
+			t.Fatalf("npm removal outcome:\n got %+v\nwant %+v", modeled, want)
+		}
+	})
+	if !reflect.DeepEqual(modeled, real) {
+		t.Errorf("npm removal differential mismatch:\n bridge %+v\n   base %+v", modeled, real)
 	}
 }
 
@@ -268,9 +371,18 @@ func (r *npmA0Runner) Run(_ context.Context, name string, args ...string) run.Re
 				r.inventory.packages[target.pkg] = npmA0Package{Version: target.version}
 				return run.Result{}
 			}
+		case len(args) == 3 && args[0] == "uninstall" && args[1] == "-g":
+			if _, ok := r.inventory.packages[args[2]]; ok {
+				r.operations = append(r.operations, npmA0Operation{
+					kind: "remove", spec: args[2], target: npmA0Target{pkg: args[2]},
+				})
+				delete(r.inventory.packages, args[2])
+				return run.Result{}
+			}
 		}
 	}
-	// None of the registered cases permits uninstall.
+	// Any other process (including uninstalling a package the inventory
+	// does not hold) is outside the registered cases.
 	err := fmt.Errorf("unexpected process: %s %q", name, args)
 	r.t.Error(err)
 	return run.Result{Err: err}
@@ -285,7 +397,7 @@ var _ exec.Versioner = (*npmA0Bridge)(nil)
 
 func (*npmA0Bridge) Kind() string                               { return "npm" }
 func (*npmA0Bridge) Available(context.Context, run.Runner) bool { return true }
-func (*npmA0Bridge) CanRemove() bool                            { return false }
+func (*npmA0Bridge) CanRemove() bool                            { return true }
 
 func (*npmA0Bridge) CheckAvailable(context.Context, run.Runner, *config.Tool, *config.MethodCandidate) bool {
 	return true
@@ -325,8 +437,16 @@ func (a *npmA0Bridge) InstallResolved(_ context.Context, _ run.Runner, _ *config
 	return nil
 }
 
-func (*npmA0Bridge) Remove(context.Context, run.Runner, *config.Tool, *config.MethodCandidate) error {
-	return errors.New("A0 bridge does not support removal")
+func (a *npmA0Bridge) Remove(_ context.Context, _ run.Runner, _ *config.Tool, mc *config.MethodCandidate) error {
+	pkg, _ := mc.Config["pkg"].(string)
+	if _, ok := a.inventory.packages[pkg]; pkg == "" || !ok {
+		return errors.New("A0 bridge removal target is not in the inventory")
+	}
+	a.operations = append(a.operations, npmA0Operation{
+		kind: "remove", spec: pkg, target: npmA0Target{pkg: pkg},
+	})
+	delete(a.inventory.packages, pkg)
+	return nil
 }
 
 // AdapterV2 passes a resolved plan only for installation, not inventory probes.
