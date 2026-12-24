@@ -97,7 +97,7 @@ func (ex *Executor) ExplainToolWithRecovery(ctx context.Context, tool *config.To
 	if err := tool.CandidateOrderError(); err != nil {
 		return []MethodAttempt{{Status: "failed", ReasonCode: "invalid_candidate_order", Error: err.Error()}}
 	}
-	if len(recovery) != 0 && len(tool.Methods) != 0 {
+	if len(recovery) != 0 && len(tool.Methods) != 0 && !tool.DeclaresNoStrategy() {
 		return blockedByRecovery(tool, ex.SelectedMethods(tool, clan), recovery[0])
 	}
 	return ex.ExplainToolWithTrackedTools(ctx, tool, clan, tools)

@@ -142,3 +142,21 @@ func TestNoStrategyControlsStayDistinct(t *testing.T) {
 		t.Fatalf("method_only TargetDecision = %+v, want [%s]", decision, ReasonCandidateOrder)
 	}
 }
+
+// Recovery blocks candidates, not declarations: why under pending
+// recovery still names no_strategy for a retained definition instead of
+// returning zero attempts.
+func TestNoStrategyWhyUnderRecovery(t *testing.T) {
+	schema := noStrategySchema(t, noStrategyBodies[1].body)
+	ex := noStrategyExecutor()
+	recovery := []RecoveryFinding{{ReasonCode: ReasonInstallAttemptUnresolved, Tool: "other", Message: "pending", Remediation: "resolve"}}
+	attempts := ex.ExplainToolWithRecovery(context.Background(), schema.Tools["probe"], "debian", nil, recovery)
+	if len(attempts) == 0 {
+		t.Fatal("why under recovery reported no attempts")
+	}
+	for _, attempt := range attempts {
+		if attempt.ReasonCode != ReasonNoStrategy {
+			t.Fatalf("attempt = %+v, want %s", attempt, ReasonNoStrategy)
+		}
+	}
+}

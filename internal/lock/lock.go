@@ -493,6 +493,19 @@ func ValidateFrozenForHost(s *config.Schema, l *Lock, facts *platform.Facts, sel
 		executable.Tools = config.ExecutableTools(s.Tools, facts)
 		scoped = &executable
 	}
+	// A no_strategy tool in the executable target can never be covered by
+	// a lock of either version; name that cause before projection or
+	// legacy checks, which would otherwise mask it as virtual/drift.
+	names := make([]string, 0, len(scoped.Tools))
+	for name := range scoped.Tools {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if scoped.Tools[name].DeclaresNoStrategy() {
+			return fmt.Errorf("lock: frozen validation for tool %q: %s: no strategy declared (empty candidate_order)", name, config.ReasonNoStrategy)
+		}
+	}
 	if l.Version == 1 {
 		if err := ValidateCatalogLockVersion(scoped, l); err != nil {
 			return err
@@ -506,18 +519,6 @@ func ValidateFrozenForHost(s *config.Schema, l *Lock, facts *platform.Facts, sel
 }
 
 func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts, selector ToolCoverageSelector) error {
-	// A no_strategy tool can never be covered by a lock; name that cause
-	// before projection errors, which would otherwise mask it.
-	names := make([]string, 0, len(s.Tools))
-	for name := range s.Tools {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		if s.Tools[name].DeclaresNoStrategy() {
-			return fmt.Errorf("lock: frozen validation for tool %q: %s: no strategy declared (empty candidate_order)", name, config.ReasonNoStrategy)
-		}
-	}
 	doc, err := l.ProjectionDocument()
 	if err != nil {
 		return err
@@ -535,6 +536,11 @@ func validateFrozenV2(s *config.Schema, l *Lock, facts *platform.Facts, selector
 	for _, entry := range doc.Entries {
 		projected[entry.Tool.Name] = entry
 	}
+	names := make([]string, 0, len(s.Tools))
+	for name := range s.Tools {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	var clan string
 	if facts != nil {
 		clan = platform.ResolveFamily(facts)

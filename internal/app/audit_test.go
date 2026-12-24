@@ -8,8 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/exec"
 	"github.com/Khorea1/depengine/internal/plan"
+	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/state"
 )
 
@@ -313,4 +315,26 @@ func TestAuditReportsUnresolvedInstallAttempt(t *testing.T) {
 	if !strings.Contains(missing.Remediation, "forget demo") {
 		t.Errorf("W_TOOL_MISSING remediation does not name the release command: %+v", missing)
 	}
+}
+
+// Audit names the deliberate no_strategy declaration instead of
+// reporting an unverifiable host identity.
+func TestAuditStateNamesNoStrategy(t *testing.T) {
+	schema, err := config.ParseProjectSchemaBytes("schema.toml", []byte(
+		"schema_version=1\n[tools.probe]\ncandidates=[{kind=\"native\",config={pkg=\"probe\"}}]\ncandidate_order=[]\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := &loadedProject{
+		Schema: schema, Clan: "debian",
+		Facts: &platform.Facts{OS: "linux", TargetArch: "x86_64", TargetFamily: "unix"},
+	}
+	report := &auditReport{}
+	auditState(context.Background(), report, project, nil, map[string]state.ToolState{}, nil)
+	for _, finding := range report.Findings {
+		if finding.Tool == "probe" && strings.Contains(finding.Message, config.ReasonNoStrategy) {
+			return
+		}
+	}
+	t.Fatalf("findings = %+v, want a %s finding for probe", report.Findings, config.ReasonNoStrategy)
 }

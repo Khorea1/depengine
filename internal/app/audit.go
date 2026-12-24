@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -321,7 +322,11 @@ func auditState(ctx context.Context, report *auditReport, project *loadedProject
 		case "unknown":
 			detail := "host identity could not be verified"
 			remediation := "run 'depengine check " + row.Name + " --live'"
-			if row.Verification != nil && row.Verification.Detail != "" {
+			if slices.Contains(row.TargetReasons, config.ReasonNoStrategy) {
+				detail = config.ReasonNoStrategy + ": no strategy declared (empty candidate_order); nothing can install this tool"
+				remediation = "declare a strategy for " + row.Name + " or remove it from the schema"
+			}
+			if row.Verification != nil && row.Verification.Detail != "" && !slices.Contains(row.TargetReasons, config.ReasonNoStrategy) {
 				detail = "host identity could not be verified: " + row.Verification.Detail
 				if row.Verification.State == plan.StateDrifted {
 					// Refused pin: the detail already names the drift and
