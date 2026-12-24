@@ -17,13 +17,9 @@ import (
 // retained definitions are the observables; definitions a closed order
 // does not choose stay present to explain the rejection.
 //
-// Not promoted: substituting the lower selection policy. The merged shfmt
-// tool still carries the inherited method_only, which validation rejects
-// in combination with candidate_order (pinned in
-// shfmt_candidate_policy_baseline_test.go); the bridge must reconcile that
-// policy with provenance before composition is a product promise. Lock
-// identity, frozen reads and the shared no_strategy reason remain for
-// later slices.
+// Lower selection-policy substitution and the shared no_strategy reason
+// were promoted in later B0 slices (policy_substitution_test.go,
+// shfmt_candidate_policy_baseline_test.go, exec/no_strategy_test.go).
 
 type luaB0Merged struct {
 	Projection luaB0Projection
@@ -82,8 +78,8 @@ func TestLuaB0CompositionDifferential(t *testing.T) {
 		{
 			// shfmt: the closed IR list [go] over the catalog recipe
 			// selects only go; native and aur definitions are retained,
-			// and so is the inherited method_only policy (the named gap:
-			// policy substitution is not done by the merge today).
+			// and the inherited method_only policy is substituted by
+			// the closed order (provenance in the policy tests).
 			name:  "shfmt-closed-over-catalog",
 			lower: luaB0Recipe(t, "shfmt.toml", shfmtRecipe),
 			tool:  "shfmt",
@@ -116,8 +112,8 @@ func TestLuaB0CompositionDifferential(t *testing.T) {
 		{
 			// br: a closed empty IR list over the catalog recipe selects
 			// nothing and retains the catalog definition. Presence of the
-			// empty order survives the merge; the consumer-facing
-			// no_strategy reason is not promoted here.
+			// empty order survives the merge; consumers name it
+			// no_strategy (exec/no_strategy_test.go).
 			name:  "br-empty-over-catalog",
 			lower: luaB0Recipe(t, "br.toml", brRecipe),
 			tool:  "br",
