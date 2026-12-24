@@ -1,13 +1,17 @@
-// A0 slices 1-3 compare npm adapters offline through the same executor
+// A0 slices 1-4 compare npm adapters offline through the same executor
 // contract. Slice 2 adds differential validated absence and removal; slice 3
 // adds the effective scripts allowance (scoped to the inventory identity,
 // including the alias form) and denied authorization (a lifecycle hook
 // without --allow-arbitrary-code: the core gate refuses before any adapter
-// operation, so neither path can grant itself the capability). Removal here
-// is executor-level only (RemoveResolvedCandidate on a verified plan):
-// app-level removal authorization, ownership, and preexistence phases are not
-// promoted. The remaining preregistered cases are not promoted by this test:
-// preexistence, pre-mutation failure, uncertain effects, replay, and digest.
+// operation, so neither path can grant itself the capability); slice 4 adds
+// proven pre-mutation failure (a lock pin for a different package is refused
+// before any adapter operation) and uncertain effects (the install step
+// fails, whether or not the package landed: the outcome is unknown, the
+// install-attempt journal is retained, and no ownership is claimed).
+// Removal here is executor-level only (RemoveResolvedCandidate on a verified
+// plan): app-level removal authorization, ownership, and preexistence phases
+// are not promoted. The remaining preregistered cases are not promoted by
+// this test: preexistence, replay, and digest.
 
 package ecosystem_test
 
@@ -75,6 +79,10 @@ type npmA0Result struct {
 	status     exec.StatusEnum
 	committed  bool
 	ownership  string
+	// attempt reports a retained unresolved install-attempt journal entry
+	// for the tool: the durable marker that blocks silent retry/adoption
+	// after an uncertain install outcome.
+	attempt bool
 }
 
 func npmA0Document(t *testing.T, pkg string) plan.LockDocument {
@@ -174,13 +182,13 @@ func TestNPMA0Differential(t *testing.T) {
 			t.Run("base", func(t *testing.T) {
 				inventory := npmA0Inventory{packages: maps.Clone(tc.input.packages), incomplete: tc.input.incomplete}
 				runner := &npmA0Runner{t: t, inventory: &inventory}
-				real = runNPMA0(t, npmA0Schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, tc.wantError)
+				real = runNPMA0(t, npmA0Schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, npmA0RunOptions{wantError: tc.wantError})
 				real.operations, real.inventory = runner.operations, inventory.packages
 				assertNPMA0Result(t, real, tc.want)
 			})
 			t.Run("bridge", func(t *testing.T) {
 				bridge := &npmA0Bridge{inventory: npmA0Inventory{packages: maps.Clone(tc.input.packages), incomplete: tc.input.incomplete}}
-				modeled = runNPMA0(t, npmA0Schema, document, bridge, &npmA0Runner{t: t}, tc.wantError)
+				modeled = runNPMA0(t, npmA0Schema, document, bridge, &npmA0Runner{t: t}, npmA0RunOptions{wantError: tc.wantError})
 				modeled.operations, modeled.inventory = bridge.operations, bridge.inventory.packages
 				assertNPMA0Result(t, modeled, tc.want)
 			})
@@ -231,13 +239,13 @@ registry = "https://registry.example.test/"
 	t.Run("base", func(t *testing.T) {
 		inventory := initial()
 		runner := &npmA0Runner{t: t, inventory: &inventory}
-		real = runNPMA0(t, schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, "")
+		real = runNPMA0(t, schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, npmA0RunOptions{})
 		real.operations, real.inventory = runner.operations, inventory.packages
 		assertNPMA0Result(t, real, want)
 	})
 	t.Run("bridge", func(t *testing.T) {
 		bridge := &npmA0Bridge{inventory: initial()}
-		modeled = runNPMA0(t, schema, document, bridge, &npmA0Runner{t: t}, "")
+		modeled = runNPMA0(t, schema, document, bridge, &npmA0Runner{t: t}, npmA0RunOptions{})
 		modeled.operations, modeled.inventory = bridge.operations, bridge.inventory.packages
 		assertNPMA0Result(t, modeled, want)
 	})
@@ -275,18 +283,120 @@ post_install = "echo probe"
 	t.Run("base", func(t *testing.T) {
 		inventory := initial()
 		runner := &npmA0Runner{t: t, inventory: &inventory}
-		real = runNPMA0(t, schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, "requires --allow-arbitrary-code")
+		real = runNPMA0(t, schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, npmA0RunOptions{wantError: "requires --allow-arbitrary-code"})
 		real.operations, real.inventory = runner.operations, inventory.packages
 		assertNPMA0Result(t, real, want)
 	})
 	t.Run("bridge", func(t *testing.T) {
 		bridge := &npmA0Bridge{inventory: initial()}
-		modeled = runNPMA0(t, schema, document, bridge, &npmA0Runner{t: t}, "requires --allow-arbitrary-code")
+		modeled = runNPMA0(t, schema, document, bridge, &npmA0Runner{t: t}, npmA0RunOptions{wantError: "requires --allow-arbitrary-code"})
 		modeled.operations, modeled.inventory = bridge.operations, bridge.inventory.packages
 		assertNPMA0Result(t, modeled, want)
 	})
 	if !reflect.DeepEqual(modeled, real) {
 		t.Errorf("npm authorization differential mismatch:\n bridge %+v\n   base %+v", modeled, real)
+	}
+}
+
+// Proven pre-mutation failure: the lock pin names a different package than
+// the schema declares. Both paths refuse before any adapter operation — no
+// inventory probe, no install of either the declared or the pinned package —
+// durable state is unchanged, and the unrelated package is untouched. The
+// failure is proven pre-mutation by the empty operation list, not assumed
+// from the error.
+func TestNPMA0DifferentialPreMutationFailure(t *testing.T) {
+	document := npmA0Document(t, "@other/cli")
+	// The reported target is the declared package with no version: the
+	// mismatched pin is refused, never adopted or installed.
+	want := npmA0Result{
+		target:    npmA0Target{pkg: "@scope/cli", registry: "https://registry.example.test/"},
+		inventory: map[string]npmA0Package{"unrelated": {Version: "9.0.0"}},
+		status:    exec.StatusFailed,
+	}
+	initial := func() npmA0Inventory {
+		return npmA0Inventory{packages: map[string]npmA0Package{"unrelated": {Version: "9.0.0"}}}
+	}
+	var real, modeled npmA0Result
+	t.Run("base", func(t *testing.T) {
+		inventory := initial()
+		runner := &npmA0Runner{t: t, inventory: &inventory}
+		real = runNPMA0(t, npmA0Schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, npmA0RunOptions{wantError: "frozen lock: resolved plan does not match immutable lock: known package identity changed"})
+		real.operations, real.inventory = runner.operations, inventory.packages
+		assertNPMA0Result(t, real, want)
+	})
+	t.Run("bridge", func(t *testing.T) {
+		bridge := &npmA0Bridge{inventory: initial()}
+		modeled = runNPMA0(t, npmA0Schema, document, bridge, &npmA0Runner{t: t}, npmA0RunOptions{wantError: "frozen lock: resolved plan does not match immutable lock: known package identity changed"})
+		modeled.operations, modeled.inventory = bridge.operations, bridge.inventory.packages
+		assertNPMA0Result(t, modeled, want)
+	})
+	if !reflect.DeepEqual(modeled, real) {
+		t.Errorf("npm pre-mutation differential mismatch:\n bridge %+v\n   base %+v", modeled, real)
+	}
+}
+
+// Uncertain effects: the install step fails. Whether the package landed
+// anyway or never landed, neither path may claim success or ownership, fall
+// back, or silently retry: the outcome is reported unknown, the
+// install-attempt journal is retained for operator reconciliation, and the
+// inventory is exactly what the failed step left behind. The pair differs
+// only in the final inventory; every other observable is identical, which
+// is the point — the executor cannot distinguish them from the failure.
+func TestNPMA0DifferentialUncertainEffect(t *testing.T) {
+	document := npmA0Document(t, "@scope/cli")
+	wantTarget := npmA0Target{pkg: "@scope/cli", version: "1.2.3", registry: "https://registry.example.test/"}
+	for _, tc := range []struct {
+		name      string
+		lands     bool
+		inventory map[string]npmA0Package
+	}{
+		{
+			name:  "install fails after the package landed",
+			lands: true,
+			inventory: map[string]npmA0Package{
+				"unrelated":  {Version: "9.0.0"},
+				"@scope/cli": {Version: "1.2.3"},
+			},
+		},
+		{
+			name:      "install fails before the package landed",
+			lands:     false,
+			inventory: map[string]npmA0Package{"unrelated": {Version: "9.0.0"}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := npmA0Result{
+				target: wantTarget,
+				operations: []npmA0Operation{
+					{kind: "inventory"},
+					{kind: "install", spec: "@scope/cli@1.2.3", target: wantTarget, scripts: "@scope/cli"},
+				},
+				inventory: tc.inventory,
+				status:    exec.StatusFailed,
+				attempt:   true,
+			}
+			opts := npmA0RunOptions{wantError: "install outcome unknown", journal: true}
+			initial := func() npmA0Inventory {
+				return npmA0Inventory{packages: map[string]npmA0Package{"unrelated": {Version: "9.0.0"}}}
+			}
+			var real, modeled npmA0Result
+			t.Run("base", func(t *testing.T) {
+				inventory := initial()
+				runner := &npmA0Runner{t: t, inventory: &inventory, installFails: true, installLands: tc.lands}
+				real = runNPMA0(t, npmA0Schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, opts)
+				real.operations, real.inventory = runner.operations, inventory.packages
+				assertNPMA0Result(t, real, want)
+			})
+			t.Run("bridge", func(t *testing.T) {
+				bridge := &npmA0Bridge{inventory: initial(), installFails: true, installLands: tc.lands}
+				modeled = runNPMA0(t, npmA0Schema, document, bridge, &npmA0Runner{t: t}, opts)
+				modeled.operations, modeled.inventory = bridge.operations, bridge.inventory.packages
+				assertNPMA0Result(t, modeled, want)
+			})
+			if !reflect.DeepEqual(modeled, real) {
+				t.Errorf("npm uncertain-effect differential mismatch:\n bridge %+v\n   base %+v", modeled, real)
+			}
+		})
 	}
 }
 
@@ -374,7 +484,14 @@ func assertNPMA0Result(t *testing.T, got, want npmA0Result) {
 	}
 }
 
-func runNPMA0(t *testing.T, schemaText string, document plan.LockDocument, adapter exec.AdapterV2, runner run.Runner, wantError string) npmA0Result {
+type npmA0RunOptions struct {
+	wantError string
+	// journal permits (and the result reports) a retained install-attempt
+	// journal entry instead of requiring durable state to be unchanged.
+	journal bool
+}
+
+func runNPMA0(t *testing.T, schemaText string, document plan.LockDocument, adapter exec.AdapterV2, runner run.Runner, opts npmA0RunOptions) npmA0Result {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
@@ -416,34 +533,47 @@ func runNPMA0(t *testing.T, schemaText string, document plan.LockDocument, adapt
 	}
 	// A core authorization refusal happens before candidate resolution, so
 	// it carries no method kind or plan intent; every other outcome must.
-	denied := strings.Contains(wantError, "--allow-arbitrary-code")
-	if !denied && (result.MethodKind != "npm" || result.PlanIntent == nil) {
+	denied := strings.Contains(opts.wantError, "--allow-arbitrary-code")
+	if !denied && result.MethodKind != "npm" {
+		t.Fatalf("expected resolved npm result: %+v", result)
+	}
+	// A failed install attempt reports its plan intent on the method
+	// attempt, not on the tool result.
+	intent := result.PlanIntent
+	if intent == nil && len(result.Methods) == 1 {
+		intent = result.Methods[0].PlanIntent
+	}
+	if !denied && intent == nil {
 		t.Fatalf("expected resolved npm result: %+v", result)
 	}
 	after, err := state.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wantError != "" {
-		if !strings.Contains(result.Error, wantError) {
-			t.Fatalf("expected error containing %q: %+v", wantError, result)
+	if opts.wantError != "" {
+		if !strings.Contains(result.Error, opts.wantError) {
+			t.Fatalf("expected error containing %q: %+v", opts.wantError, result)
 		}
-		if !reflect.DeepEqual(after, before) {
+		if !opts.journal && !reflect.DeepEqual(after, before) {
 			t.Fatalf("failed outcome changed durable state:\n got %+v\nwant %+v", after, before)
 		}
 	} else if result.Error != "" {
 		t.Fatalf("unexpected npm failure: %s", result.Error)
 	}
-	if len(after.OwnedResources)+len(after.InstallAttempts)+len(after.PreparationPlans)+len(after.ReplacementTransactions) != 0 {
+	if len(after.OwnedResources)+len(after.PreparationPlans)+len(after.ReplacementTransactions) != 0 {
 		t.Fatalf("unexpected resource ownership or pending mutation: %+v", after)
+	}
+	if len(after.InstallAttempts) > 1 {
+		t.Fatalf("unexpected install attempts: %+v", after.InstallAttempts)
 	}
 
 	var target npmA0Target
-	if result.PlanIntent != nil {
-		identity := result.PlanIntent.Identity
+	if intent != nil {
+		identity := intent.Identity
 		target = npmA0Target{pkg: identity.Package, version: identity.Version, registry: identity.Registry}
 	}
-	got := npmA0Result{target: target, status: result.Status, committed: result.InstallCommitted}
+	_, attempt := after.InstallAttempts["probe"]
+	got := npmA0Result{target: target, status: result.Status, committed: result.InstallCommitted, attempt: attempt}
 	if len(after.Tools) != 0 {
 		tracked, ok := after.Tools["probe"]
 		wantConfig := map[string]any{"pkg": target.pkg, "version": target.version, "registry": target.registry}
@@ -466,6 +596,11 @@ type npmA0Runner struct {
 	t          *testing.T
 	inventory  *npmA0Inventory
 	operations []npmA0Operation
+	// installFails makes the install command exit nonzero; installLands
+	// controls whether the package nevertheless lands in the inventory
+	// (the uncertain-effect pair: failure after vs before the effect).
+	installFails bool
+	installLands bool
 }
 
 func (r *npmA0Runner) LookPath(_ context.Context, name string) bool {
@@ -493,9 +628,15 @@ func (r *npmA0Runner) Run(_ context.Context, name string, args ...string) run.Re
 				if scripts, ok := strings.CutPrefix(args[5], "--allow-scripts="); ok && scripts != "" {
 					target := npmA0Target{pkg: args[2][:at], version: args[2][at+1:], registry: args[4]}
 					r.operations = append(r.operations, npmA0Operation{kind: "install", spec: args[2], target: target, scripts: scripts})
+					if r.installFails && !r.installLands {
+						return run.Result{ExitCode: 1, Stderr: []byte("simulated install failure")}
+					}
 					// The package lands under the inventory identity the
 					// scripts allowance names (the alias, for alias specs).
 					r.inventory.packages[scripts] = npmA0Package{Version: target.version}
+					if r.installFails {
+						return run.Result{ExitCode: 1, Stderr: []byte("simulated install failure")}
+					}
 					return run.Result{}
 				}
 			}
@@ -519,6 +660,9 @@ func (r *npmA0Runner) Run(_ context.Context, name string, args ...string) run.Re
 type npmA0Bridge struct {
 	inventory  npmA0Inventory
 	operations []npmA0Operation
+	// installFails/installLands mirror the runner's uncertain-effect modes.
+	installFails bool
+	installLands bool
 }
 
 var _ exec.Versioner = (*npmA0Bridge)(nil)
@@ -561,7 +705,13 @@ func (a *npmA0Bridge) observe(mc *config.MethodCandidate) plan.Observation {
 func (a *npmA0Bridge) InstallResolved(_ context.Context, _ run.Runner, _ *config.Tool, mc *config.MethodCandidate, resolved *plan.ResolvedInstallPlan) error {
 	_, op := evaluateNPMA0(mc, resolved, a.inventory)
 	a.operations = append(a.operations, op)
+	if a.installFails && !a.installLands {
+		return errors.New("simulated install failure")
+	}
 	a.inventory.packages[op.scripts] = npmA0Package{Version: op.target.version}
+	if a.installFails {
+		return errors.New("simulated install failure")
+	}
 	return nil
 }
 
