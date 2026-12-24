@@ -13,10 +13,16 @@
 // retained journal) and preexistence at a divergent version. Removal here is
 // executor-level only (RemoveResolvedCandidate on a verified plan):
 // app-level removal authorization and ownership phases are not promoted. The
-// remaining preregistered case is not promoted by this test: digest. The npm
-// contract has no digest field; recipe/descriptor digest admission is an
-// app/lock-layer gate with no executor seam for the bridge, so proving it
-// here would compare the gate against itself.
+// remaining preregistered case, digest, is closed by construction rather
+// than promoted by this test: the npm contract has no digest field, and
+// recipe/descriptor digest admission is an app/lock-layer gate with no
+// executor seam for the bridge, so proving it here would compare the gate
+// against itself. The gate is pinned where it lives: a divergent or missing
+// catalog recipe digest fails closed in
+// TestLuaB0RecipeDigestDivergentFailsClosed
+// (internal/lock/lua_b0_lock_test.go), with frozen v1/v2 coverage in
+// internal/lock/recipe_digest_test.go. A0 is therefore 12/12 by decision,
+// 11 of them by differential promotion.
 
 package ecosystem_test
 
