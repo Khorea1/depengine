@@ -352,11 +352,13 @@ printf '%s\n' '{"target_arch":"x86_64","distro_id":"arch","distro_name":"Arch Li
 			lk, err := lock.NewUniversal(plan.LockDocument{
 				Version: plan.CurrentLockVersion,
 				Entries: []plan.LockProjection{{
-					Version:   plan.CurrentLockVersion,
-					Tool:      plan.ToolIdentity{Name: "probe"},
-					Candidate: plan.CandidateIdentity{Method: "npm", Explicit: true},
-					Stability: plan.LockImmutable,
-					Identity:  plan.LockIdentity{Package: "probe", Version: "1.2.3"},
+					Version:         plan.CurrentLockVersion,
+					Tool:            plan.ToolIdentity{Name: "probe"},
+					Candidate:       plan.CandidateIdentity{Method: "npm", Explicit: true},
+					RequestedMode:   plan.VersionExact,
+					RequestedIntent: &plan.VersionIntent{Mode: plan.VersionExact, Value: "1.2.3"},
+					Stability:       plan.LockImmutable,
+					Identity:        plan.LockIdentity{Package: "probe", Version: "1.2.3"},
 				}},
 			}, nil, nil)
 			if err != nil {
