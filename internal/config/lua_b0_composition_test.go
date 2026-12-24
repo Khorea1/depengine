@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/platform"
@@ -186,45 +187,67 @@ func TestLuaB0DoubleDistributionAmbiguous(t *testing.T) {
 	}
 }
 
-// Current baseline, not the desired v0 contract: when the base fixes a
-// literal checksum, a distribution that swaps the asset without declaring
-// its own literal checksum must be an error (nvim sentinel). Today
-// specialization silently pairs the new asset with the base digest, which
-// only fails later as a checksum mismatch. The controls show the shapes
-// v0 accepts: asset with its own literal checksum, and a when-only entry
-// inheriting both. A lowering validator must reject the first shape;
-// flipping this test is the deliberate signal.
-func TestLuaB0LiteralChecksumDistributionGap(t *testing.T) {
+// The nvim sentinel (dep-1a5 B0), promoted to production: when the base
+// fixes a literal checksum, a distribution that swaps the asset without
+// declaring its own checksum is an error -- in specialization for the
+// matched host and in ValidateEffectiveIntegrity for every distribution,
+// including ones matching no current host. The controls show the shapes
+// that stay legal: asset with its own literal checksum, asset with its own
+// ":auto" policy, the identical asset redeclared, a when-only entry
+// inheriting both, and an asset swap under a base ":auto" policy.
+func TestLuaB0LiteralChecksumDistributionRejected(t *testing.T) {
 	const baseDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const ownDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	windows := &platform.Facts{OS: "windows", TargetFamily: "windows", TargetArch: "x86_64"}
-	candidate := func(dist Distribution) *MethodCandidate {
+	candidate := func(baseChecksum string, dist Distribution) *MethodCandidate {
 		return &MethodCandidate{
 			Kind:          "github",
-			Config:        map[string]any{"repo": "o/nvim", "asset": "nvim.tar.gz", "checksum": baseDigest},
+			Config:        map[string]any{"repo": "o/nvim", "asset": "nvim.tar.gz", "checksum": baseChecksum},
 			Distributions: []Distribution{dist},
 		}
 	}
-	gap, err := SpecializeDistribution(candidate(Distribution{
+	swap := Distribution{
 		When: &Condition{OS: []string{"windows"}}, Asset: AssetSelector{Template: "nvim.zip"}, HasAsset: true,
-	}), windows)
-	if err != nil {
-		t.Fatalf("baseline changed; re-evaluate the v0 gap: %v", err)
 	}
-	if gap.Config["asset"] != "nvim.zip" || gap.Config["checksum"] != baseDigest {
-		t.Fatalf("gap shape = %v, want new asset paired with base digest", gap.Config)
+	if _, err := SpecializeDistribution(candidate(baseDigest, swap), windows); err == nil ||
+		!strings.Contains(err.Error(), "without declaring its own checksum") {
+		t.Fatalf("asset swap under literal checksum err = %v, want rejection", err)
 	}
-	paired, err := SpecializeDistribution(candidate(Distribution{
+	schema := &Schema{Version: 1, Tools: map[string]*Tool{
+		"nvim": {Name: "nvim", Methods: []*MethodCandidate{candidate(baseDigest, swap)}},
+	}}
+	if err := ValidateEffectiveIntegrity(schema); err == nil ||
+		!strings.Contains(err.Error(), "nvim.github.distributions[0].asset") {
+		t.Fatalf("effective validation err = %v, want host-independent rejection", err)
+	}
+	paired, err := SpecializeDistribution(candidate(baseDigest, Distribution{
 		When: &Condition{OS: []string{"windows"}}, Asset: AssetSelector{Template: "nvim.zip"}, HasAsset: true,
 		Checksum: ownDigest, HasChecksum: true,
 	}), windows)
 	if err != nil || paired.Config["checksum"] != ownDigest {
 		t.Fatalf("asset+own checksum = %v, %v", paired.Config, err)
 	}
-	inherited, err := SpecializeDistribution(candidate(Distribution{
+	auto, err := SpecializeDistribution(candidate(baseDigest, Distribution{
+		When: &Condition{OS: []string{"windows"}}, Asset: AssetSelector{Template: "nvim.zip"}, HasAsset: true,
+		Checksum: "sha256:auto", HasChecksum: true,
+	}), windows)
+	if err != nil || auto.Config["checksum"] != "sha256:auto" {
+		t.Fatalf("asset+own auto policy = %v, %v", auto.Config, err)
+	}
+	same, err := SpecializeDistribution(candidate(baseDigest, Distribution{
+		When: &Condition{OS: []string{"windows"}}, Asset: AssetSelector{Template: "nvim.tar.gz"}, HasAsset: true,
+	}), windows)
+	if err != nil || same.Config["checksum"] != baseDigest {
+		t.Fatalf("identical asset redeclared = %v, %v", same.Config, err)
+	}
+	inherited, err := SpecializeDistribution(candidate(baseDigest, Distribution{
 		When: &Condition{OS: []string{"windows"}},
 	}), windows)
 	if err != nil || inherited.Config["asset"] != "nvim.tar.gz" || inherited.Config["checksum"] != baseDigest {
 		t.Fatalf("when-only inheritance = %v, %v", inherited.Config, err)
+	}
+	baseAuto, err := SpecializeDistribution(candidate("sha256:auto", swap), windows)
+	if err != nil || baseAuto.Config["asset"] != "nvim.zip" || baseAuto.Config["checksum"] != "sha256:auto" {
+		t.Fatalf("swap under base auto = %v, %v", baseAuto.Config, err)
 	}
 }

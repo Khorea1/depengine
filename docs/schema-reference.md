@@ -669,6 +669,9 @@ method-level `when`, when present, constrains every distribution further.
 - More than one matching distribution → manifest error before any GitHub call.
 - An absent field inherits the base value; a declared scalar replaces it;
   `entrypoints` replaces the whole map.
+- A distribution that swaps `asset` under a literal base `checksum` must
+  declare its own `checksum`; the base digest never silently pairs with a
+  different payload.
 - `distributions` is atomic across layers: redefining it replaces the whole
   list. Only `asset`, `checksum`, `checksum_url`, `checksum_file_format`,
   `signature_url`, `binary`, `entrypoints`, `strip_components`, and

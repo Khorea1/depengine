@@ -67,6 +67,10 @@ func SpecializeDistribution(method *MethodCandidate, facts *platform.Facts) (*Me
 	case 0:
 		return nil, nil
 	case 1:
+		if literalChecksumAssetSwap(method, &method.Distributions[matched[0]]) {
+			return nil, fmt.Errorf("specialize: invalid effective configuration for method kind %q: %s",
+				method.Kind, literalChecksumAssetSwapError)
+		}
 		out := applyDistribution(method, &method.Distributions[matched[0]])
 		// Fail closed before execution: layering (schema+manifest) can pin
 		// a fixed checksum under an inherited sidecar, or add a sidecar
@@ -139,6 +143,40 @@ func applyDistribution(method *MethodCandidate, d *Distribution) *MethodCandidat
 		set("entrypoints", replaced)
 	}
 	return out
+}
+
+// literalChecksumAssetSwapError names the nvim sentinel fault (dep-1a5 B0):
+// a distribution swapping the asset under a literal base checksum without
+// declaring its own checksum silently pairs the new payload with the base
+// digest, which only fails later as a mismatch. Declaring any checksum of
+// its own (literal or ":auto") is an explicit integrity policy and stays
+// legal, as does redeclaring the identical asset or inheriting both.
+const literalChecksumAssetSwapError = "distribution swaps asset under a literal base checksum without declaring its own checksum; declare the distribution checksum for the swapped asset"
+
+func literalChecksumAssetSwap(mc *MethodCandidate, d *Distribution) bool {
+	if mc == nil || d == nil || !d.HasAsset || d.HasChecksum {
+		return false
+	}
+	checksum, _ := mc.Config["checksum"].(string)
+	if checksum == "" || strings.HasSuffix(checksum, ":auto") {
+		return false
+	}
+	return !assetSelectorMatchesBase(d.Asset, mc.Config["asset"])
+}
+
+// assetSelectorMatchesBase reports whether a distribution asset selector is
+// identical to the base Config asset (template string or {regex} table), in
+// which case the literal base checksum still describes the same payload.
+func assetSelectorMatchesBase(selector AssetSelector, base any) bool {
+	switch asset := base.(type) {
+	case string:
+		return selector.Regex == "" && selector.Template == asset
+	case map[string]any:
+		regex, _ := asset["regex"].(string)
+		return selector.Template == "" && selector.Regex != "" && selector.Regex == regex
+	default:
+		return false
+	}
 }
 
 // integrityKeys lists the Config keys whose combination must stay coherent
@@ -225,6 +263,9 @@ func validateMergedMethodIntegrity(toolName string, mc *MethodCandidate, errs *[
 	for i := range mc.Distributions {
 		d := &mc.Distributions[i]
 		path := fmt.Sprintf("%s.distributions[%d]", base, i)
+		if literalChecksumAssetSwap(mc, d) {
+			*errs = append(*errs, path+".asset: "+literalChecksumAssetSwapError)
+		}
 		if d.HasBinary && binaryRuleApplies(contract, known) {
 			validateBinaryNameValue(d.Binary, path+".binary", errs)
 		}
