@@ -68,7 +68,11 @@ parser, validator, and JSON Schema.
    conventional candidate.
 5. Effective checksum/sidecar combinations are validated across every merged
    distribution before command workflows proceed, including variants that do not
-   match the current host. Elevation preflight likewise specializes first, then
+   match the current host. A distribution that swaps `asset` under a literal
+   base `checksum` must declare its own `checksum` (literal or `:auto`):
+   inheriting the base digest for a different payload is an error, never a
+   late mismatch. Redeclaring the identical asset, or inheriting both asset
+   and checksum, stays legal. Elevation preflight likewise specializes first, then
    considers only the selected candidate and its effective destinations.
 6. Layer merge: `distributions` is atomic; a layer redefining it replaces the
    whole list (no index merge, no `when` matching). Common fields keep normal
