@@ -261,8 +261,16 @@ func isCanonicalKey(key string) bool {
 }
 
 // computeMethodsHash returns a SHA-256 hash of the tool's method kinds and
-// labels, in order. Used to detect reordering of same-kind methods between
-// lock and apply.
+// labels, in order, with inferred (shorthand-synthesized) candidates marked.
+// Used to detect reordering of same-kind methods between lock and apply, and
+// to keep an inferred native fallback distinct from the same candidate
+// declared explicitly: materializing the shorthand as an explicit candidate
+// is an identity change a frozen lock must not silently absorb (dep-1a5 B0).
+// Both forms carry a marker: a one-sided marker would leave a pre-marker
+// lock for the unmarked form indistinguishable from the other form, which
+// is exactly the old-lock gap. Pre-marker locks therefore fail frozen
+// validation as methods-changed until `depengine update` rewrites them or
+// `update --repin` rebinds the hash without moving any pin.
 //
 // Label is included (not just Kind) because Apply keys pins by
 // "<toolName>/<kind>/<idx-within-kind>": swapping the position of two
@@ -277,6 +285,12 @@ func computeMethodsHash(methods []*config.MethodCandidate) string {
 		h.Write([]byte(m.Kind))
 		h.Write([]byte{0})
 		h.Write([]byte(m.Label))
+		h.Write([]byte{0})
+		if m.Inferred {
+			h.Write([]byte("inferred"))
+		} else {
+			h.Write([]byte("explicit"))
+		}
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))

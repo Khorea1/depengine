@@ -57,7 +57,7 @@ The lockfile is the immutable-resolution projection of `ResolvedInstallPlan`:
 - `MethodsHash` and `SourceHash` retain requested method/source identity for
   frozen-intent validation and update drift detection. They do not resolve or
   supply the v2 concrete target; that identity comes from `LockDocument`.
-  `MethodsHash` identifies candidate kind/label intent, not a source URL or
+  `MethodsHash` identifies candidate kind/label/declaration-form intent, not a source URL or
   artifact. In particular, equal v1 `MethodsHash` values do not prove that a
   historical HTTP checksum belongs to the newly resolved artifact. Migration
   therefore never carries an unverifiable v1 checksum into the v2 projection;

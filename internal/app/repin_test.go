@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -285,5 +286,48 @@ func TestRepinRebindsRecipeDigestDrift(t *testing.T) {
 	}
 	if after.RecipeDigest["tool"] == before.RecipeDigest["tool"] {
 		t.Fatal("repin did not rebind the recipe digest")
+	}
+}
+
+// Materializing a shorthand native candidate as explicit changes the
+// methods_hash identity (dep-1a5 B0) but not the resolved identity. Repin
+// accepts the form change, rebinds the hash and the projection
+// declaration-form bit, and keeps the pinned identity; without the bit
+// rebind, frozen install would refuse the repinned projection.
+func TestRepinAcceptsShorthandMaterializedExplicit(t *testing.T) {
+	dir := repinTestEnv(t)
+	schemaPath := writeUpdateTestSchema(t, dir, "schema_version = 1\n\n[tools.tool.native]\npkg = \"tool\"\n")
+	document := plan.LockDocument{Version: plan.CurrentLockVersion, Entries: []plan.LockProjection{{
+		Version:   plan.CurrentLockVersion,
+		Tool:      plan.ToolIdentity{Name: "tool"},
+		Candidate: plan.CandidateIdentity{Method: "native", Explicit: false},
+		Stability: plan.LockDelegated,
+		Identity:  plan.LockIdentity{Package: "tool"},
+	}}}
+	previous, err := lock.NewUniversal(document, map[string]string{"tool": "stale"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockPath := lock.DefaultPath(schemaPath)
+	if err := lock.Save(lockPath, previous); err != nil {
+		t.Fatal(err)
+	}
+	if err := runTestRepin(t, schemaPath); err != nil {
+		t.Fatalf("repin form change: %v", err)
+	}
+	after, err := lock.Load(lockPath)
+	if err != nil || after == nil {
+		t.Fatalf("load repinned lock: %v", err)
+	}
+	afterDoc, err := after.ProjectionDocument()
+	if err != nil || len(afterDoc.Entries) != 1 || !afterDoc.Entries[0].Candidate.Explicit {
+		t.Fatalf("explicit projection = %+v, %v", afterDoc, err)
+	}
+	if !reflect.DeepEqual(afterDoc.Entries[0].Identity, document.Entries[0].Identity) ||
+		afterDoc.Entries[0].Candidate.Method != "native" {
+		t.Fatal("repin moved the pinned identity on a form change")
+	}
+	if after.MethodsHash["tool"] == "stale" {
+		t.Fatal("repin did not rebind methods_hash on a form change")
 	}
 }

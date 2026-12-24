@@ -365,8 +365,13 @@ Package-manager constraints, channels, and other selectors not represented by
 legacy lock v1 are not made immutable by `--frozen-lockfile`. Direct Git and
 Cargo Git branch/tag selectors persist concrete commits, container tags
 persist concrete OCI manifest digests, and plain unversioned npm, pnpm, and
-Yarn Classic packages persist a concrete package version. These pins do not fix their dependency graphs. The v1 method identity hash also covers method kind,
-label, and ordering rather than every requested field inside a candidate;
+Yarn Classic packages persist a concrete package version. These pins do not fix their dependency graphs. The method identity hash also covers method kind,
+label, ordering, and whether a candidate was inferred by shorthand rather
+than declared explicitly — materializing a shorthand fallback as an explicit
+candidate changes the identity, and locks written before that distinction
+entered the hash match neither form and fail frozen validation until
+`depengine update` rewrites them or `update --repin` rebinds the hash
+without moving pins — rather than every requested field inside a candidate;
 candidate host-source declarations are covered separately by source hashes.
 After changing resolver details that keep the same kind/label, run
 `depengine update`; the universal lock projection

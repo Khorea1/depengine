@@ -34,9 +34,10 @@ func TestSnapshotIntentMetadataStableLegacyHashes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// These are the on-disk v1 hash encodings; retain compatibility without
-	// calling the retired resolver.
-	wantMethods := map[string]string{"demo": "e55e3375074ed9bc92ae7e023757bab2e32aab65c8f630b38a238169af25d58f"}
+	// These are the on-disk hash encodings. The methods hash re-identified
+	// every lock when declaration form (explicit vs shorthand-inferred)
+	// entered it (dep-1a5 B0); source hashes are unchanged.
+	wantMethods := map[string]string{"demo": "5ad644f325182d30ce938cc36bd5ff98e3bc278d4d64e8b7a1dbd58fac08a0a6"}
 	wantSources := map[string]string{
 		"demo/http/0": "70b5c34b6d7c8a92f5a6e317a47c009e891eda4d9c5f952d5d7ad768f0973f7f",
 		"demo/http/1": "ab7a19e3b359ec2a81e3809a107745e8bf71c1b79845964c2677a61622bdbeee",
