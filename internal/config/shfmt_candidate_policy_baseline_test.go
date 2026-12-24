@@ -2,7 +2,6 @@ package config_test
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Khorea1/depengine/internal/config"
@@ -10,15 +9,18 @@ import (
 	"github.com/Khorea1/depengine/internal/validate"
 )
 
-// Current Go baseline, not the desired Lua contract: selection can be closed
-// while inherited legacy policy still makes the resolved schema invalid.
-// A Lua bridge must reconcile that policy after lowering. No Lua execution.
-func TestShfmtCatalogCandidatePolicyBaseline(t *testing.T) {
+// B0 policy substitution (dep-1a5): a closed candidate order declared
+// above the catalog substitutes the recipe's inherited legacy policy
+// (method_only) instead of combining into a combination validation
+// rejects. The substitution stays visible in provenance: MethodOnly is
+// recorded with the substituting layer as source and the catalog as
+// overridden, never silently dropped.
+func TestShfmtCatalogCandidatePolicySubstitution(t *testing.T) {
 	for _, tc := range []struct {
 		name, order string
 		catalog     bool
 		want        []string
-		conflict    bool
+		substituted bool
 	}{
 		{"isolated closed", "candidate_order = [{kind=\"go\"}]", false, []string{"go"}, false},
 		{"catalog legacy order", "", true, []string{"native", "aur", "go"}, false},
@@ -49,15 +51,27 @@ func TestShfmtCatalogCandidatePolicyBaseline(t *testing.T) {
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("selection = %v, want %v", got, tc.want)
 			}
-			if tc.catalog && (!slices.Equal(tool.MethodOnly, []string{"native", "aur", "go"}) || resolved.CatalogCount != 1) {
-				t.Fatalf("catalog policy = %v, recipe count = %d", tool.MethodOnly, resolved.CatalogCount)
+			if tc.catalog && resolved.CatalogCount != 1 {
+				t.Fatalf("recipe count = %d, want 1", resolved.CatalogCount)
 			}
-			result := validate.ValidateSchema(resolved.Schema, methodkind.KnownKinds())
-			if tc.conflict {
-				if len(result.Errors) != 1 || !strings.Contains(result.Errors[0].Message, "candidate_order conflicts with method_only or method_prefer") {
-					t.Fatalf("validation errors = %v, want exactly the inherited policy conflict", result.Errors)
+			if tc.substituted {
+				if len(tool.MethodOnly) != 0 {
+					t.Fatalf("inherited method_only survived substitution: %v", tool.MethodOnly)
 				}
-			} else if result.HasErrors() {
+				var entry *config.FieldSource
+				for i := range resolved.Schema.Provenance["shfmt"] {
+					if resolved.Schema.Provenance["shfmt"][i].Field == "MethodOnly" {
+						entry = &resolved.Schema.Provenance["shfmt"][i]
+					}
+				}
+				if entry == nil || entry.Source != config.LayerSchema ||
+					!slices.Contains(entry.Overridden, config.LayerCatalog) {
+					t.Fatalf("MethodOnly provenance = %+v, want source schema overriding catalog", entry)
+				}
+			} else if tc.catalog && !slices.Equal(tool.MethodOnly, []string{"native", "aur", "go"}) {
+				t.Fatalf("catalog policy = %v, want inherited method_only kept", tool.MethodOnly)
+			}
+			if result := validate.ValidateSchema(resolved.Schema, methodkind.KnownKinds()); result.HasErrors() {
 				t.Fatalf("unexpected validation errors: %v", result.Errors)
 			}
 		})

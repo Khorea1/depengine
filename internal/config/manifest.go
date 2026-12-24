@@ -538,6 +538,24 @@ func mergeTools(lower, upper *Tool, pc *provenanceCollector, st *provenanceState
 		if pc != nil {
 			pc.record("CandidateOrder", upperLayer, upper.closedCandidates, lower.closedCandidates, upper.closedCandidates, st.valuesCopy("CandidateOrder"), st.overriddenFor("CandidateOrder", upperLayer))
 		}
+		// A closed order is a complete selection policy: it substitutes
+		// legacy method_only/method_prefer inherited from lower layers
+		// instead of combining into a combination validation rejects.
+		// Policy the upper layer itself declares alongside its order is
+		// left in place for validation to refuse as a same-layer
+		// conflict. Provenance keeps the substitution visible: the field
+		// loop below records the cleared field with this layer as source
+		// and the lower layers as overridden.
+		if !fieldDeclared(upper, "MethodOnly") && len(result.MethodOnly) != 0 {
+			result.MethodOnly = nil
+			delete(result.presence, "MethodOnly")
+			st.setOrigin("MethodOnly", upperLayer)
+		}
+		if !fieldDeclared(upper, "MethodPrefer") && len(result.MethodPrefer) != 0 {
+			result.MethodPrefer = nil
+			delete(result.presence, "MethodPrefer")
+			st.setOrigin("MethodPrefer", upperLayer)
+		}
 	}
 
 	rv := reflect.ValueOf(result).Elem()
