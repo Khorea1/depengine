@@ -22,7 +22,7 @@ func TestProfileRejectsUnprovedRetention(t *testing.T) {
 	for _, tc := range []struct{ name, before, after, reason string }{
 		{"excluded", http, foreign, "when_not_matched"},
 		{"exclusion and identity drift", http, strings.ReplaceAll(foreign, "demo", "new"), "when_not_matched"},
-		{"empty order", http, "candidate_order=[]\n" + http, "candidate_order"},
+		{"empty order", http, "candidate_order=[]\n" + http, "no_strategy"},
 		{"fallback now ambiguous", fallback, strings.Replace(fallback, miss, hit+","+hit, 1), "specialization_failed"},
 		{"URL", http, strings.ReplaceAll(http, "demo", "new"), "retention_intent_changed"},
 		{"checksum", http, strings.ReplaceAll(http, strings.Repeat("a", 64), strings.Repeat("b", 64)), "retention_intent_changed"},

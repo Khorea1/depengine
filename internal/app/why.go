@@ -254,7 +254,9 @@ func runWhy(ctx context.Context, toolName string, opts whyOptions) error {
 
 	c := newCLIStyle(os.Stdout)
 	detail := plural(len(attempts), "candidate method") + ", evaluated in order; fallback depends on a safe outcome"
-	if len(tool.Methods) == 0 {
+	if tool.DeclaresNoStrategy() {
+		detail = "no strategy declared (empty candidate_order)"
+	} else if len(tool.Methods) == 0 {
 		detail = "no installation methods declared"
 	} else if len(report.Recovery) != 0 {
 		detail = plural(len(attempts), "candidate method") + ", selection deferred until recovery"

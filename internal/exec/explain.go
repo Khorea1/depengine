@@ -129,7 +129,7 @@ func IsTerminalReasonCode(code string) bool {
 		ReasonBlockedByTerminal, ReasonTrackedMethodConflict,
 		ReasonSharedDeclaredTarget, ReasonCrossStateConflict,
 		ReasonArtifactProvenance, ReasonExternallyObserved,
-		ReasonCandidateOrder, "invalid_candidate_order":
+		ReasonCandidateOrder, ReasonNoStrategy, "invalid_candidate_order":
 		return true
 	}
 	return false
@@ -186,6 +186,9 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 	orderedMethods := ex.SelectedMethods(tool, clan)
 	methods := orderedMethods
 	if len(tool.Methods) == 0 {
+		if tool.DeclaresNoStrategy() {
+			return []MethodAttempt{{Kind: "", Status: "failed", ReasonCode: ReasonNoStrategy, Error: emptySelectionError(tool).Error()}}
+		}
 		return []MethodAttempt{{Kind: "", Status: "virtual", ReasonCode: ReasonVirtual, Error: "dependency group (no methods declared)"}}
 	}
 	attempts := make([]MethodAttempt, 0, len(tool.Methods))
@@ -466,7 +469,9 @@ func (ex *Executor) explainTool(ctx context.Context, tool *config.Tool, clan str
 			}
 			candidate, candidateKnown := declaredCandidateOrdinal(tool, method)
 			reasonCode, explanation := ReasonMethodOnly, "excluded by method_only"
-			if tool.HasClosedCandidateOrder() {
+			if tool.DeclaresNoStrategy() {
+				reasonCode, explanation = ReasonNoStrategy, "excluded by empty candidate_order: no strategy declared"
+			} else if tool.HasClosedCandidateOrder() {
 				reasonCode, explanation = ReasonCandidateOrder, "excluded by candidate_order"
 			}
 			attempt := MethodAttempt{
@@ -499,6 +504,12 @@ type CheckResult struct {
 func (ex *Executor) CheckDesiredState(ctx context.Context, tool *config.Tool, clan string, live bool) (CheckResult, error) {
 	if err := tool.CandidateOrderError(); err != nil {
 		return CheckResult{}, err
+	}
+	if tool.DeclaresNoStrategy() {
+		return CheckResult{Verification: plan.VerificationResult{
+			State:  plan.StateBroken,
+			Detail: emptySelectionError(tool).Error(),
+		}}, nil
 	}
 	ctx = omitToolSecretEnvironment(ctx, tool)
 	var first CheckResult

@@ -135,7 +135,21 @@ func (ex *Executor) reachableCandidateSelections(tool *config.Tool, methods []*c
 	return reachable
 }
 
-func emptyCandidateOrderError() error {
+// emptySelectionReason names why a tool selected zero candidates. A
+// present empty closed order is the deliberate no_strategy declaration;
+// any other empty selection (e.g. method_only matching nothing) keeps
+// the candidate_order class.
+func emptySelectionReason(tool *config.Tool) string {
+	if tool.DeclaresNoStrategy() {
+		return ReasonNoStrategy
+	}
+	return ReasonCandidateOrder
+}
+
+func emptySelectionError(tool *config.Tool) error {
+	if tool.DeclaresNoStrategy() {
+		return fmt.Errorf("%s: no strategy declared (empty candidate_order)", ReasonNoStrategy)
+	}
 	return fmt.Errorf("%s: no applicable method candidate", ReasonCandidateOrder)
 }
 
@@ -156,12 +170,12 @@ func (ex *Executor) TargetDecision(tool *config.Tool, clan string) TargetDecisio
 		return d
 	}
 	methods := ex.SelectedMethods(tool, clan)
-	if len(methods) == 0 && len(tool.Methods) != 0 {
-		d.Err = emptyCandidateOrderError()
-		d.Reasons = []string{ReasonCandidateOrder}
+	if len(methods) == 0 && (len(tool.Methods) != 0 || tool.DeclaresNoStrategy()) {
+		d.Err = emptySelectionError(tool)
+		d.Reasons = []string{emptySelectionReason(tool)}
 		return d
 	}
-	d.Applies = len(tool.Methods) == 0
+	d.Applies = len(tool.Methods) == 0 && !tool.DeclaresNoStrategy()
 	for _, method := range methods {
 		selection := ex.staticCandidateSelection(tool, method, clan)
 		if selection.reason != "" {
@@ -227,7 +241,7 @@ func (ex *Executor) StaticLockCandidate(tool *config.Tool, clan string) (Resolve
 	if lastErr != nil {
 		return ResolvedCandidate{}, fmt.Errorf("%w: tool %q: %w", ErrToolNotApplicable, tool.Name, lastErr)
 	}
-	return ResolvedCandidate{}, fmt.Errorf("static lock candidate for %q: %w", tool.Name, emptyCandidateOrderError())
+	return ResolvedCandidate{}, fmt.Errorf("static lock candidate for %q: %w", tool.Name, emptySelectionError(tool))
 }
 
 func (ex *Executor) resolveCandidateForSelection(ctx context.Context, tool *config.Tool, method *config.MethodCandidate, clan string) candidateSelection {
@@ -372,7 +386,7 @@ func (ex *Executor) ResolveLockCandidate(ctx context.Context, tool *config.Tool,
 		return ResolvedCandidate{}, fmt.Errorf("%w: tool %q: %w", ErrToolNotApplicable, tool.Name, lastErr)
 	}
 	if lastErr == nil {
-		lastErr = emptyCandidateOrderError()
+		lastErr = emptySelectionError(tool)
 	}
 	return ResolvedCandidate{}, fmt.Errorf("resolve lock candidate for %q: %w", tool.Name, lastErr)
 }
