@@ -1,4 +1,4 @@
-// A0 slices 1-4 compare npm adapters offline through the same executor
+// A0 slices 1-5 compare npm adapters offline through the same executor
 // contract. Slice 2 adds differential validated absence and removal; slice 3
 // adds the effective scripts allowance (scoped to the inventory identity,
 // including the alias form) and denied authorization (a lifecycle hook
@@ -7,11 +7,16 @@
 // proven pre-mutation failure (a lock pin for a different package is refused
 // before any adapter operation) and uncertain effects (the install step
 // fails, whether or not the package landed: the outcome is unknown, the
-// install-attempt journal is retained, and no ownership is claimed).
-// Removal here is executor-level only (RemoveResolvedCandidate on a verified
-// plan): app-level removal authorization, ownership, and preexistence phases
-// are not promoted. The remaining preregistered cases are not promoted by
-// this test: preexistence, replay, and digest.
+// install-attempt journal is retained, and no ownership is claimed); slice 5
+// adds replay (a second execution over the same state and inventory installs
+// nothing again, and a replay after an uncertain outcome is blocked by the
+// retained journal) and preexistence at a divergent version. Removal here is
+// executor-level only (RemoveResolvedCandidate on a verified plan):
+// app-level removal authorization and ownership phases are not promoted. The
+// remaining preregistered case is not promoted by this test: digest. The npm
+// contract has no digest field; recipe/descriptor digest admission is an
+// app/lock-layer gate with no executor seam for the bridge, so proving it
+// here would compare the gate against itself.
 
 package ecosystem_test
 
@@ -400,6 +405,157 @@ func TestNPMA0DifferentialUncertainEffect(t *testing.T) {
 	}
 }
 
+// Replay: executing the same pinned declaration twice over the same durable
+// state and inventory. The first run installs and claims managed ownership;
+// the replay installs nothing again, reports the tool already present, and
+// ownership stays managed — replayed evidence is not a second mutation.
+func TestNPMA0DifferentialReplay(t *testing.T) {
+	document := npmA0Document(t, "@scope/cli")
+	wantTarget := npmA0Target{pkg: "@scope/cli", version: "1.2.3", registry: "https://registry.example.test/"}
+	wantFirst := npmA0Result{
+		target: wantTarget,
+		operations: []npmA0Operation{
+			{kind: "inventory"},
+			{kind: "install", spec: "@scope/cli@1.2.3", target: wantTarget, scripts: "@scope/cli"},
+			{kind: "inventory"},
+			{kind: "inventory"},
+		},
+		inventory: map[string]npmA0Package{
+			"unrelated":  {Version: "9.0.0"},
+			"@scope/cli": {Version: "1.2.3"},
+		},
+		status:    exec.StatusInstalled,
+		committed: true,
+		ownership: "managed",
+	}
+	wantReplay := npmA0Result{
+		target:     wantTarget,
+		operations: []npmA0Operation{{kind: "inventory"}, {kind: "inventory"}},
+		inventory: map[string]npmA0Package{
+			"unrelated":  {Version: "9.0.0"},
+			"@scope/cli": {Version: "1.2.3"},
+		},
+		status:    exec.StatusAlready,
+		ownership: "managed",
+	}
+	initial := func() npmA0Inventory {
+		return npmA0Inventory{packages: map[string]npmA0Package{"unrelated": {Version: "9.0.0"}}}
+	}
+	var realFirst, realReplay, modeledFirst, modeledReplay npmA0Result
+	t.Run("base", func(t *testing.T) {
+		home := t.TempDir()
+		inventory := initial()
+		runner := &npmA0Runner{t: t, inventory: &inventory}
+		realFirst = runNPMA0(t, npmA0Schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, npmA0RunOptions{home: home, initState: true})
+		realFirst.operations, realFirst.inventory = runner.operations, maps.Clone(inventory.packages)
+		assertNPMA0Result(t, realFirst, wantFirst)
+		runner.operations = nil
+		realReplay = runNPMA0(t, npmA0Schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, npmA0RunOptions{home: home})
+		realReplay.operations, realReplay.inventory = runner.operations, inventory.packages
+		assertNPMA0Result(t, realReplay, wantReplay)
+	})
+	t.Run("bridge", func(t *testing.T) {
+		home := t.TempDir()
+		bridge := &npmA0Bridge{inventory: initial()}
+		modeledFirst = runNPMA0(t, npmA0Schema, document, bridge, &npmA0Runner{t: t}, npmA0RunOptions{home: home, initState: true})
+		modeledFirst.operations, modeledFirst.inventory = bridge.operations, maps.Clone(bridge.inventory.packages)
+		assertNPMA0Result(t, modeledFirst, wantFirst)
+		bridge.operations = nil
+		modeledReplay = runNPMA0(t, npmA0Schema, document, bridge, &npmA0Runner{t: t}, npmA0RunOptions{home: home})
+		modeledReplay.operations, modeledReplay.inventory = bridge.operations, bridge.inventory.packages
+		assertNPMA0Result(t, modeledReplay, wantReplay)
+	})
+	if !reflect.DeepEqual(modeledFirst, realFirst) || !reflect.DeepEqual(modeledReplay, realReplay) {
+		t.Errorf("npm replay differential mismatch:\n bridge %+v / %+v\n   base %+v / %+v", modeledFirst, modeledReplay, realFirst, realReplay)
+	}
+}
+
+// Replay after an uncertain outcome: the retained install-attempt journal
+// blocks the second execution outright — zero new adapter operations, no
+// silent retry or adoption of whatever the failed step left behind, in both
+// paths, whether the package landed or not.
+func TestNPMA0DifferentialReplayAfterUncertain(t *testing.T) {
+	document := npmA0Document(t, "@scope/cli")
+	for _, lands := range []bool{true, false} {
+		name := "package never landed"
+		if lands {
+			name = "package landed anyway"
+		}
+		t.Run(name, func(t *testing.T) {
+			initial := func() npmA0Inventory {
+				return npmA0Inventory{packages: map[string]npmA0Package{"unrelated": {Version: "9.0.0"}}}
+			}
+			wantReplay := npmA0Result{status: exec.StatusFailed, attempt: true}
+			t.Run("base", func(t *testing.T) {
+				home := t.TempDir()
+				inventory := initial()
+				runner := &npmA0Runner{t: t, inventory: &inventory, installFails: true, installLands: lands}
+				runNPMA0(t, npmA0Schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, npmA0RunOptions{home: home, initState: true, wantError: "install outcome unknown", journal: true})
+				runner.operations = nil
+				runner.installFails = false
+				got := runNPMA0(t, npmA0Schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, npmA0RunOptions{home: home, wantExecuteError: "unresolved install attempt"})
+				got.operations, got.inventory = runner.operations, inventory.packages
+				want := wantReplay
+				want.inventory = inventory.packages
+				assertNPMA0Result(t, got, want)
+			})
+			t.Run("bridge", func(t *testing.T) {
+				home := t.TempDir()
+				bridge := &npmA0Bridge{inventory: initial(), installFails: true, installLands: lands}
+				runNPMA0(t, npmA0Schema, document, bridge, &npmA0Runner{t: t}, npmA0RunOptions{home: home, initState: true, wantError: "install outcome unknown", journal: true})
+				bridge.operations = nil
+				bridge.installFails = false
+				got := runNPMA0(t, npmA0Schema, document, bridge, &npmA0Runner{t: t}, npmA0RunOptions{home: home, wantExecuteError: "unresolved install attempt"})
+				got.operations, got.inventory = bridge.operations, bridge.inventory.packages
+				want := wantReplay
+				want.inventory = bridge.inventory.packages
+				assertNPMA0Result(t, got, want)
+			})
+		})
+	}
+}
+
+// Preexistence at a divergent version: the package is already installed at
+// 0.9.0 before depengine ever tracked it, and the pin demands 1.2.3. Both
+// paths refuse: replacement requires tracked state, so preexistence is not
+// ownership and the divergent package is not overwritten, adopted, or
+// reported as success. The inventory is exactly as found. (Exact-version
+// presence, by contrast, is observed-only without mutation — slice 1.)
+func TestNPMA0DifferentialPreexistenceDivergent(t *testing.T) {
+	document := npmA0Document(t, "@scope/cli")
+	want := npmA0Result{
+		operations: []npmA0Operation{{kind: "inventory"}},
+		inventory: map[string]npmA0Package{
+			"unrelated":  {Version: "9.0.0"},
+			"@scope/cli": {Version: "0.9.0"},
+		},
+		status: exec.StatusFailed,
+	}
+	initial := func() npmA0Inventory {
+		return npmA0Inventory{packages: map[string]npmA0Package{
+			"unrelated":  {Version: "9.0.0"},
+			"@scope/cli": {Version: "0.9.0"},
+		}}
+	}
+	var real, modeled npmA0Result
+	t.Run("base", func(t *testing.T) {
+		inventory := initial()
+		runner := &npmA0Runner{t: t, inventory: &inventory}
+		real = runNPMA0(t, npmA0Schema, document, ecosystem.NewBaseAdapter(ecosystem.Configs["npm"]), runner, npmA0RunOptions{wantError: "replacement requires tracked state"})
+		real.operations, real.inventory = runner.operations, inventory.packages
+		assertNPMA0Result(t, real, want)
+	})
+	t.Run("bridge", func(t *testing.T) {
+		bridge := &npmA0Bridge{inventory: initial()}
+		modeled = runNPMA0(t, npmA0Schema, document, bridge, &npmA0Runner{t: t}, npmA0RunOptions{wantError: "replacement requires tracked state"})
+		modeled.operations, modeled.inventory = bridge.operations, bridge.inventory.packages
+		assertNPMA0Result(t, modeled, want)
+	})
+	if !reflect.DeepEqual(modeled, real) {
+		t.Errorf("npm preexistence differential mismatch:\n bridge %+v\n   base %+v", modeled, real)
+	}
+}
+
 type npmA0RemovalResult struct {
 	operations  []npmA0Operation
 	inventory   map[string]npmA0Package
@@ -489,11 +645,23 @@ type npmA0RunOptions struct {
 	// journal permits (and the result reports) a retained install-attempt
 	// journal entry instead of requiring durable state to be unchanged.
 	journal bool
+	// home, when set, reuses this directory (and its durable state) instead
+	// of a fresh one; initState controls whether empty state is seeded.
+	// Replay runs share a home: the first seeds, the second must not reset.
+	home      string
+	initState bool
+	// wantExecuteError expects Execute itself to refuse (no tool report),
+	// as the retained-journal replay guard does.
+	wantExecuteError string
 }
 
 func runNPMA0(t *testing.T, schemaText string, document plan.LockDocument, adapter exec.AdapterV2, runner run.Runner, opts npmA0RunOptions) npmA0Result {
 	t.Helper()
-	dir := t.TempDir()
+	dir := opts.home
+	if dir == "" {
+		dir = t.TempDir()
+		opts.initState = true
+	}
 	t.Setenv("HOME", dir)
 	t.Setenv("APPDATA", dir)
 	t.Setenv("LOCALAPPDATA", dir)
@@ -506,8 +674,10 @@ func runNPMA0(t *testing.T, schemaText string, document plan.LockDocument, adapt
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := state.Save(&state.State{Version: state.CurrentVersion, Tools: map[string]state.ToolState{}}); err != nil {
-		t.Fatal(err)
+	if opts.initState {
+		if err := state.Save(&state.State{Version: state.CurrentVersion, Tools: map[string]state.ToolState{}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	before, err := state.Load()
 	if err != nil {
@@ -521,6 +691,17 @@ func runNPMA0(t *testing.T, schemaText string, document plan.LockDocument, adapt
 	exec.WithOutput(io.Discard)(ex)
 	exec.WithSchemaInfo(schemaPath, time.Time{})(ex)
 	report, err := ex.Execute(t.Context(), schema, "linux")
+	if opts.wantExecuteError != "" {
+		if err == nil || !strings.Contains(err.Error(), opts.wantExecuteError) {
+			t.Fatalf("expected Execute refusal containing %q, got report=%+v err=%v", opts.wantExecuteError, report, err)
+		}
+		after, loadErr := state.Load()
+		if loadErr != nil {
+			t.Fatal(loadErr)
+		}
+		_, attempt := after.InstallAttempts["probe"]
+		return npmA0Result{status: exec.StatusFailed, attempt: attempt}
+	}
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -533,7 +714,7 @@ func runNPMA0(t *testing.T, schemaText string, document plan.LockDocument, adapt
 	}
 	// A core authorization refusal happens before candidate resolution, so
 	// it carries no method kind or plan intent; every other outcome must.
-	denied := strings.Contains(opts.wantError, "--allow-arbitrary-code")
+	denied := strings.Contains(opts.wantError, "--allow-arbitrary-code") || strings.Contains(opts.wantError, "replacement requires tracked state")
 	if !denied && result.MethodKind != "npm" {
 		t.Fatalf("expected resolved npm result: %+v", result)
 	}
