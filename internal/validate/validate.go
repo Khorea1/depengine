@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Khorea1/depengine/internal/config"
+	"github.com/Khorea1/depengine/internal/native"
 	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/run"
 )
@@ -262,6 +263,12 @@ func validatePackageNames(s *config.Schema) *Result {
 func validateMethodPackageDecl(toolName string, i int, method *config.MethodCandidate, r *Result) {
 	pkg, ok := method.Config["pkg"]
 	if !ok {
+		// B0 sentinel (dep-1a5): a go strategy without pkg has no
+		// module path to install and none can be completed from the
+		// tool name, unlike package-manager kinds.
+		if method.Kind == "go" {
+			r.Add(ValidationError{Code: ErrRequiredField, Field: fieldPath(toolName, i, "pkg"), Message: fmt.Sprintf("go method for tool %q requires a pkg field (module path)", toolName)})
+		}
 		return
 	}
 	pkgStr, ok := pkg.(string)
@@ -283,7 +290,22 @@ func validatePackageOverrides(toolName string, i int, method *config.MethodCandi
 	if !ok {
 		return
 	}
+	// B0 sentinels (dep-1a5): an empty pkg_overrides map as the only
+	// target names no package on any host, and an unknown manager key
+	// (typo, or a clan name like arch/debian) never matches a host, so
+	// the override silently never applies. Both fail on every host,
+	// not just the current one.
+	if len(overrideMap) == 0 {
+		if pkg, ok := method.Config["pkg"].(string); !ok || pkg == "" {
+			r.Add(ValidationError{Code: ErrRequiredField, Field: fieldPath(toolName, i, "pkg_overrides"), Message: fmt.Sprintf("%s method for tool %q: empty pkg_overrides with no pkg names no package", method.Kind, toolName)})
+		}
+		return
+	}
 	for manager, pkg := range overrideMap {
+		if !native.IsPkgOverrideManagerName(manager) {
+			r.Add(ValidationError{Code: ErrInvalidValue, Field: fieldPath(toolName, i, "pkg_overrides."+manager), Message: fmt.Sprintf("unknown native manager %q in pkg_overrides for tool %q (keys are manager names like apt/pacman, not clan names)", manager, toolName)})
+			continue
+		}
 		pkgStr, ok := pkg.(string)
 		if !ok {
 			continue
