@@ -3,7 +3,7 @@ schema_version = 1
 # Every method kind with all possible config keys
 [tools]
 a_native = { native = { pkg = "zsh" } }
-b_native_overrides = { native = { pkg = "fd", pkg_overrides = { arch = "fd-find", debian = "fd-find" } } }
+b_native_overrides = { native = { pkg = "fd", pkg_overrides = { pacman = "fd-find", apt = "fd-find" } } }
 
 c_cargo = { cargo = { pkg = "bat" } }
 d_cargo_git = { cargo = { git = "https://github.com/sharkdp/bat" } }

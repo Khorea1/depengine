@@ -540,6 +540,30 @@ func IsNativeManagerName(name string) bool {
 	return false
 }
 
+// IsPkgOverrideManagerName reports whether name is a recognized
+// pkg_overrides key. The vocabulary is wider than IsNativeManagerName:
+// it includes every name ManagerNamesForClan can match on some clan
+// (pkg on freebsd/termux), explicit alternative managers shipped
+// recipes key by (port, choco, scoop), and the alias map. Clan names
+// (arch, debian) and typos are not keys and never match a host.
+func IsPkgOverrideManagerName(name string) bool {
+	if IsNativeManagerName(name) {
+		return true
+	}
+	switch name {
+	case "pkg", "choco", "scoop":
+		return true
+	}
+	for _, clan := range KnownClans() {
+		for _, candidate := range ManagerNamesForClan(clan) {
+			if candidate == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ManagerNamesForClan returns every binary name that can refer to the given
 // clan's native manager. This is the Manager.Name (e.g. "apt" for debian,
 // "pacman" for arch) plus any aliases from managerNameToClan (e.g. "portage"

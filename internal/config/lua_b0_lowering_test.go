@@ -23,7 +23,7 @@ import (
 // reason for an empty list, and reader-side validation. The v0 sentinels
 // that are stricter than the TOML oracle (unknown pkg_overrides manager,
 // go without pkg, empty pkg_overrides map) are pinned as a baseline gap in
-// TestLuaB0SentinelsStricterThanTOML: a future lowering validator must
+// TestLuaB0SentinelsParseButDoNotValidate: a future lowering validator must
 // reject them, and flipping that test is the deliberate signal.
 
 type luaB0Candidate struct {
@@ -254,13 +254,12 @@ func TestLuaB0OracleRejections(t *testing.T) {
 	}
 }
 
-// Current TOML baseline, not the desired v0 contract: these sentinels are
-// stricter in v0 than in the TOML oracle, so equivalence with TOML cannot
-// prove them. A lowering validator must reject an unknown pkg_overrides
-// manager on any host, a go strategy without pkg, and a native strategy
-// whose only target is an empty pkg_overrides map. This test pins the gap
-// so closing it is a deliberate, visible change.
-func TestLuaB0SentinelsStricterThanTOML(t *testing.T) {
+// The v0 sentinels (unknown pkg_overrides manager, go without pkg,
+// empty pkg_overrides as only target) parse in the TOML oracle but are
+// rejected by effective-schema validation, the gate project loading
+// runs (internal/validate/sentinel_test.go). This test pins the parse
+// half: lowering must not rely on parse alone to reject them.
+func TestLuaB0SentinelsParseButDoNotValidate(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
 		{"unknown-manager", "schema_version=1\n[tools.fd]\ncandidates=[{kind=\"native\",config={pkg_overrides={pacamn=\"fd\"}}}]\ncandidate_order=[{kind=\"native\"}]\n"},
 		{"go-without-pkg", "schema_version=1\n[tools.x]\ncandidates=[{kind=\"go\",config={}}]\ncandidate_order=[{kind=\"go\"}]\n"},
