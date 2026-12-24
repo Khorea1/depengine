@@ -287,6 +287,14 @@ func collectOutdatedTools(ctx context.Context, st *state.State, s *config.Schema
 			continue
 		}
 
+		if tool.DeclaresNoStrategy() {
+			discoveryFailures = append(discoveryFailures, upgradeResult{
+				Tool: name, Status: "failed", OldVer: ts.Version, Method: ts.Method,
+				Error: config.ReasonNoStrategy + ": no strategy declared (empty candidate_order); tracked installation cannot be upgraded",
+			})
+			continue
+		}
+
 		methodKind := ts.MethodKind
 		if methodKind == "" {
 			methodKind = ts.Method

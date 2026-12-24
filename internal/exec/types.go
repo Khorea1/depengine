@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/plan"
 )
 
@@ -101,6 +102,7 @@ type MethodAttempt struct {
 // by ReasonCode, never by parsing Error text.
 const (
 	ReasonCandidateOrder             = "candidate_order"
+	ReasonNoStrategy                 = config.ReasonNoStrategy
 	ReasonVirtual                    = "virtual"
 	ReasonCapabilityMismatch         = "capability_mismatch"
 	ReasonWhenNotMatched             = "when_not_matched"

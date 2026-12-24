@@ -37,7 +37,7 @@ func TestProfileStaticCoverage(t *testing.T) {
 		{"no speculative fetch", "metadata", false, "is not present in lock"},
 		{"missing", httpOnly + artifact, false, "is not present in lock"},
 		{"fallback", fallback + excluded + "\n" + artifact, false, "is not present in lock"},
-		{"empty", "candidate_order = []\n" + artifact, false, "no applicable method candidate"},
+		{"empty", "candidate_order = []\n" + artifact, false, "no_strategy"},
 		{"ambiguous", githubOnly + ambiguous, false, "distributions match this host"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

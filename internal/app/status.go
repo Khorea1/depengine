@@ -145,7 +145,7 @@ func statusRows(ctx context.Context, project *loadedProject, lk *lock.Lock, inst
 				continue
 			}
 			tool := s.Tools[row.Name]
-			if tool == nil || len(tool.Methods) == 0 {
+			if tool == nil || (len(tool.Methods) == 0 && !tool.DeclaresNoStrategy()) {
 				continue
 			}
 			decision := ex.TargetDecision(tool, project.Clan)

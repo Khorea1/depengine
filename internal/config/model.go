@@ -97,6 +97,21 @@ func (t *Tool) HasClosedCandidateOrder() bool {
 	return t.hasClosedCandidates
 }
 
+// ReasonNoStrategy is the shared consumer reason for a tool that declares
+// no strategy: a present but empty closed candidate order (the Lua v0
+// strategies = {} lowering). It lives in config so every consumer layer
+// (exec, lock, app) names the same reason without an import cycle.
+const ReasonNoStrategy = "no_strategy"
+
+// DeclaresNoStrategy reports whether the tool deliberately closes its
+// selection with zero candidates. Presence is the point: a tool with no
+// methods and no closed order is a virtual dependency group, while a
+// present empty order is a declaration that nothing may install this
+// tool, whether or not lower-layer definitions are retained beneath it.
+func (t *Tool) DeclaresNoStrategy() bool {
+	return t != nil && t.hasClosedCandidates && len(t.closedCandidates) == 0
+}
+
 // RecipeOrigin identifies the catalog recipe a tool was resolved from. Root is
 // the catalog root directory, RootIndex its position in the ordered root list
 // (the first root containing the name wins), Path the canonical recipe file and

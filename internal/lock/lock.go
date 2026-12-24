@@ -493,6 +493,19 @@ func ValidateFrozenForHost(s *config.Schema, l *Lock, facts *platform.Facts, sel
 		executable.Tools = config.ExecutableTools(s.Tools, facts)
 		scoped = &executable
 	}
+	// A no_strategy tool in the executable target can never be covered by
+	// a lock of either version; name that cause before projection or
+	// legacy checks, which would otherwise mask it as virtual/drift.
+	names := make([]string, 0, len(scoped.Tools))
+	for name := range scoped.Tools {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if scoped.Tools[name].DeclaresNoStrategy() {
+			return fmt.Errorf("lock: frozen validation for tool %q: %s: no strategy declared (empty candidate_order)", name, config.ReasonNoStrategy)
+		}
+	}
 	if l.Version == 1 {
 		if err := ValidateCatalogLockVersion(scoped, l); err != nil {
 			return err

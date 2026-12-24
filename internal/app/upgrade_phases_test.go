@@ -456,3 +456,22 @@ func TestCollectOutdatedToolsFailsClosedOnUnknownV2Observation(t *testing.T) {
 		t.Fatalf("outdated = %+v, failures = %+v, want unknown observation blocked as failure", outdated, failures)
 	}
 }
+
+// A tracked tool whose declaration became candidate_order=[] is a named
+// no_strategy discovery failure, even with no lock target to resolve.
+func TestCollectOutdatedToolsNoStrategy(t *testing.T) {
+	s, err := config.ParseProjectSchemaBytes("schema.toml", []byte(
+		"schema_version=1\n[tools.probe]\ncandidates=[{kind=\"go\",config={pkg=\"example.test/probe\"}}]\ncandidate_order=[]\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lk := &lock.Lock{Version: 1, Tools: map[string]lock.ToolPin{}}
+	st := &state.State{Tools: map[string]state.ToolState{
+		"probe": {Method: "go", MethodKind: "go", Version: "v0.1.0"},
+	}}
+	outdated, failures := collectOutdatedTools(context.Background(), st, s, lk, "", upgradeExecutorForMethodOrder([]string{"go"}), "")
+	if len(outdated) != 0 || len(failures) != 1 || failures[0].Tool != "probe" ||
+		failures[0].Status != "failed" || !strings.Contains(failures[0].Error, config.ReasonNoStrategy) {
+		t.Fatalf("outdated = %+v, failures = %+v; want one failed/no_strategy", outdated, failures)
+	}
+}

@@ -192,7 +192,7 @@ func (ex *Executor) recordCancelledTools(rc *runContext, levels [][]string) {
 				}
 			}
 			if result.Error == "execution cancelled" {
-				if len(rc.selectedMethods(tool)) == 0 {
+				if len(rc.selectedMethods(tool)) == 0 && len(tool.Methods) == 0 && !tool.DeclaresNoStrategy() {
 					result.Status = StatusVirtual
 					result.Error = ""
 				} else if !ex.allowArbitraryCode && ex.hasDangerousMethod(rc, tool) {
@@ -225,9 +225,9 @@ func (ex *Executor) executeToolWithResolution(ctx context.Context, rc *runContex
 	}
 	methods := rc.selectedMethods(tool)
 	if len(methods) == 0 {
-		if len(tool.Methods) != 0 {
-			result.Status, result.Error = StatusFailed, emptyCandidateOrderError().Error()
-			result.Methods = []MethodAttempt{{Status: "failed", ReasonCode: ReasonCandidateOrder}}
+		if len(tool.Methods) != 0 || tool.DeclaresNoStrategy() {
+			result.Status, result.Error = StatusFailed, emptySelectionError(tool).Error()
+			result.Methods = []MethodAttempt{{Status: "failed", ReasonCode: emptySelectionReason(tool), Error: result.Error}}
 			return result
 		}
 		result.Status = StatusVirtual

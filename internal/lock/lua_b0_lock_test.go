@@ -165,3 +165,38 @@ func TestLuaB0InferredNativeIdentityGap(t *testing.T) {
 		t.Fatalf("baseline changed; re-evaluate the v0 gap: %s != %s", simpleHash["fzf"], irHash["fzf"])
 	}
 }
+
+// B0 no_strategy: frozen validation refuses a present empty closed order
+// with the shared reason, standalone (no retained definition, previously
+// skipped as virtual) and over a retained definition alike.
+func TestLuaB0NoStrategyFrozenRefused(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"standalone", "schema_version=1\n[tools.probe]\ncandidate_order=[]\n"},
+		{"retained", "schema_version=1\n[tools.probe]\ncandidates=[{kind=\"native\",config={pkg=\"probe\"}}]\ncandidate_order=[]\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := luaB0Parse(t, tc.body)
+			err := ValidateFrozen(schema, &Lock{Version: CurrentVersion})
+			if err == nil || !strings.Contains(err.Error(), config.ReasonNoStrategy) {
+				t.Fatalf("ValidateFrozen err = %v, want %s refusal", err, config.ReasonNoStrategy)
+			}
+		})
+	}
+}
+
+// Frozen v1 refuses no_strategy with the same shared reason as v2; the
+// legacy envelope must not resurrect the virtual-group reading.
+func TestLuaB0NoStrategyFrozenV1Refused(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"standalone", "schema_version=1\n[tools.probe]\ncandidate_order=[]\n"},
+		{"retained", "schema_version=1\n[tools.probe]\ncandidates=[{kind=\"native\",config={pkg=\"probe\"}}]\ncandidate_order=[]\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := luaB0Parse(t, tc.body)
+			err := ValidateFrozen(schema, &Lock{Version: 1})
+			if err == nil || !strings.Contains(err.Error(), config.ReasonNoStrategy) {
+				t.Fatalf("ValidateFrozen v1 err = %v, want %s refusal", err, config.ReasonNoStrategy)
+			}
+		})
+	}
+}
