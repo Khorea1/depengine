@@ -1,6 +1,8 @@
 package lock
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"testing"
 
@@ -15,9 +17,9 @@ import (
 //     written for the legacy declaration, because the intent hash covers
 //     the candidate definition sequence and the two representations
 //     define it differently. Reauthorship needs a new lock; no label or
-//     provenance field is invented to paper over it. The one identity
-//     change the hash cannot see -- inferred native materialized as
-//     explicit -- is pinned separately as a gap.
+//     provenance field is invented to paper over it. Inferred native
+//     materialized as explicit is likewise an identity change, pinned
+//     separately below.
 //   - digest: a catalog recipe digest that diverges from the lock (or is
 //     missing from it) fails closed. This is the honest seam for the
 //     preregistered digest case at the B0 layer: the digest binds the
@@ -130,16 +132,12 @@ func TestLuaB0RecipeDigestDivergentFailsClosed(t *testing.T) {
 	}
 }
 
-// Current baseline, not the desired v0 contract: materializing an
-// inferred native candidate (the simple-list form) as an explicit IR
-// candidate preserves method, package and order, and the intent hash
-// covers only kind/label sequence, so an old lock cannot tell the two
-// apart. The identity bit does exist downstream -- plan candidate
-// identity is Explicit = !Inferred and replacement matching compares it
-// -- but frozen validation never compares it. A converter must therefore
-// refuse this conversion itself instead of relying on the lock to
-// reject it; flipping this test is the deliberate signal.
-func TestLuaB0InferredNativeIdentityGap(t *testing.T) {
+// Materializing an inferred native candidate (the simple-list form) as an
+// explicit IR candidate preserves method, package and order, but it is an
+// identity change: the intent hash marks both forms, so a lock written for
+// one representation cannot be consumed by the other, and a pre-marker lock
+// (kind/label only) matches neither.
+func TestLuaB0InferredNativeIdentityDistinct(t *testing.T) {
 	simple := luaB0Parse(t, "schema_version=1\n[tools]\nsimple=[\"fzf\"]\n")
 	inferred := simple.Tools["fzf"].Methods[0]
 	if !inferred.Inferred || inferred.Kind != "native" || inferred.Config["pkg"] != "fzf" {
@@ -161,8 +159,35 @@ func TestLuaB0InferredNativeIdentityGap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if simpleHash["fzf"] != irHash["fzf"] {
-		t.Fatalf("baseline changed; re-evaluate the v0 gap: %s != %s", simpleHash["fzf"], irHash["fzf"])
+	if simpleHash["fzf"] == irHash["fzf"] {
+		t.Fatal("inferred native and explicit native must not share an intent identity")
+	}
+	// Neither form keeps the pre-marker encoding (sha256 of kind, NUL,
+	// label, NUL per candidate): a one-sided marker would leave a
+	// pre-marker shorthand lock indistinguishable from explicit.
+	legacy := sha256.Sum256([]byte("native\x00\x00"))
+	legacyHash := hex.EncodeToString(legacy[:])
+	if irHash["fzf"] == legacyHash || simpleHash["fzf"] == legacyHash {
+		t.Fatal("pre-marker hash must match neither representation")
+	}
+	oldLock := &Lock{Version: 1, MethodsHash: map[string]string{"fzf": legacyHash}}
+	if err := ValidateFrozen(ir, oldLock); err == nil {
+		t.Fatal("pre-marker shorthand lock against explicit IR must be rejected")
+	}
+	if err := ValidateFrozen(simple, oldLock); err == nil {
+		t.Fatal("pre-marker lock against shorthand schema must be rejected until update/repin")
+	}
+	simpleLock := lockForSchema(t, simple)
+	if err := ValidateFrozen(simple, simpleLock); err != nil {
+		t.Fatalf("control: shorthand schema must accept its own lock: %v", err)
+	}
+	if err := ValidateFrozen(ir, simpleLock); err == nil ||
+		!strings.Contains(err.Error(), "methods changed for tool") {
+		t.Fatalf("shorthand lock against explicit IR err = %v, want methods-changed drift", err)
+	}
+	irLock := lockForSchema(t, ir)
+	if err := ValidateFrozen(simple, irLock); err == nil {
+		t.Fatal("explicit lock against shorthand schema must also be rejected")
 	}
 }
 

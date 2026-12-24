@@ -6,14 +6,15 @@ Status: Accepted
 
 Several identity-bearing mechanisms read a tool's whole candidate list:
 
-- `computeMethodsHash` hashes the ordered `Kind` and `Label` of every method of
+- `computeMethodsHash` hashes the ordered `Kind`, `Label`, and declaration
+  form (explicit vs shorthand-inferred) of every method of
   the tool (`internal/lock/lock.go`).
 - Lock v1 pin keys are `<tool>/<kind>/<index-within-kind>` over the same list.
 - Upgrade finds the previously tracked candidate with
   `config.FindMethodCandidate(tool, kind, label)` over the same list (ADR-005).
 
 ADR-005 builds each candidate's static intent without probing the host, and
-ADR-001 states that `MethodsHash` identifies candidate kind/label intent.
+ADR-001 states that `MethodsHash` identifies candidate kind/label/form intent.
 Proposal E (`docs/specs/github-distributions.md`) added facts-keyed variants
 inside one candidate. `config.SpecializeDistribution` returns a conventional
 copy and never alters the list, so the effective plan of a candidate with
@@ -71,8 +72,10 @@ The same recipe in E form (one candidate, four distributions) kept one
 - The executor still visits every candidate of a tool. Cost is bounded by recipe
   discipline (factoring with distributions, a per-tool candidate budget enforced
   where recipes enter), not by the engine.
-- `MethodsHash` covers only the ordered `Kind` and `Label` of the candidates
-  (ADR-001). A recipe whose content changes while its sequence stays the same
+- `MethodsHash` covers only the ordered `Kind`, `Label`, and declaration form
+  of the candidates (ADR-001; form added by the dep-1a5 B0 inferred-native
+  gap, re-identifying pre-marker locks, which `update --repin` rebinds
+  without moving pins). A recipe whose content changes while its sequence stays the same
   does not move it, so catalog and import layers need their own pinned identity
   (ADR-008).
 - Ratified 2026-12-21: no declaration identity is added on top of the

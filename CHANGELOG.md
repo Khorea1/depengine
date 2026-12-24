@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Method identity now distinguishes a shorthand-inferred candidate from the
+  same candidate declared explicitly. Locks written before the distinction
+  entered `methods_hash` fail frozen validation as methods-changed;
+  `depengine update --repin` rebinds the hash (and the projection
+  declaration-form bit) without moving any pin, or a full `update` rewrites
+  the lock.
 - Add `depengine update --repin`: assisted acceptance of declaration drift
   (recipe edits, fallback candidates, method relabels) that rebinds intent
   metadata to the current declaration while keeping every pinned identity

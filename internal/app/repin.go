@@ -76,8 +76,8 @@ func runRepin(in repinInput) error {
 		in.lg.Error("repin refused: lock target changed", "error", drift, "hint", "run a full 'depengine update' for this target")
 		return exitWithCode(2)
 	}
-	document := in.previousDocument
-	if err := proveRepinCoverage(in, document); err != nil {
+	document, err := proveRepinCoverage(in, in.previousDocument)
+	if err != nil {
 		in.lg.Error("repin refused", "error", err, "hint", "run a full 'depengine update' to accept this change")
 		return exitWithCode(2)
 	}
@@ -125,9 +125,15 @@ func runRepin(in repinInput) error {
 		return exitWithCode(2)
 	}
 	rebound.RetentionHash = retention
-	// UniversalProjection and AndroidFacts are deliberately untouched: the
-	// pinned identities and the recorded target evidence are the contract
-	// repin preserves.
+	// AndroidFacts are deliberately untouched, and the projection keeps
+	// every pinned identity: only the declaration-form bit (Candidate
+	// .Explicit) is rebound to the accepted declaration, so a shorthand
+	// candidate materialized as explicit (or the reverse) does not leave a
+	// projection frozen install then refuses.
+	if err := rebound.SetProjection(document); err != nil {
+		in.lg.Error("repin refused", "error", err)
+		return exitWithCode(2)
+	}
 	if err := lock.Save(in.lockPath, &rebound); err != nil {
 		in.lg.Error("save lock", "error", err)
 		return exitWithCode(1)
@@ -147,34 +153,43 @@ func runRepin(in repinInput) error {
 }
 
 // proveRepinCoverage proves the pinned projection still covers exactly the
-// executable target and that no current declaration contradicts its pin.
-func proveRepinCoverage(in repinInput, document plan.LockDocument) error {
+// executable target and that no current declaration contradicts its pin. It
+// returns the projection with each entry's declaration-form bit rebound to
+// the current declaration; pinned identities are untouched.
+func proveRepinCoverage(in repinInput, document plan.LockDocument) (plan.LockDocument, error) {
 	ex := newProjectExecutor(&in.fullSchema, in.clan, in.facts, run.OSExecRunner{})
 	projected := make(map[string]plan.LockProjection, len(document.Entries))
 	for _, entry := range document.Entries {
 		projected[entry.Tool.Name] = entry
 	}
+	rebound := document
+	rebound.Entries = append([]plan.LockProjection(nil), document.Entries...)
 	for _, name := range in.projectionCoverage {
 		tool := in.fullInstallTools[name]
 		entry, pinned := projected[name]
 		decision := ex.TargetDecision(tool, in.clan)
 		if decision.Err != nil {
-			return fmt.Errorf("tool %q: %w", name, decision.Err)
+			return plan.LockDocument{}, fmt.Errorf("tool %q: %w", name, decision.Err)
 		}
 		switch {
 		case decision.Applies && !pinned:
-			return fmt.Errorf("tool %q applies to this target but is not in the lock projection", name)
+			return plan.LockDocument{}, fmt.Errorf("tool %q applies to this target but is not in the lock projection", name)
 		case !decision.Applies && pinned:
-			return fmt.Errorf("tool %q no longer applies to this target but is pinned in the lock", name)
+			return plan.LockDocument{}, fmt.Errorf("tool %q no longer applies to this target but is pinned in the lock", name)
 		case !decision.Applies:
 			continue
 		}
 		selected, err := ex.StaticLockCandidate(tool, in.clan)
 		if err != nil {
-			return fmt.Errorf("tool %q: %w", name, err)
+			return plan.LockDocument{}, fmt.Errorf("tool %q: %w", name, err)
 		}
 		if err := plan.VerifyLockIntent(entry, selected.Plan); err != nil {
-			return fmt.Errorf("tool %q: %w", name, err)
+			return plan.LockDocument{}, fmt.Errorf("tool %q: %w", name, err)
+		}
+		for i := range rebound.Entries {
+			if rebound.Entries[i].Tool.Name == name {
+				rebound.Entries[i].Candidate.Explicit = selected.Plan.Candidate.Explicit
+			}
 		}
 		delete(projected, name)
 	}
@@ -184,9 +199,9 @@ func proveRepinCoverage(in repinInput, document plan.LockDocument) error {
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		return fmt.Errorf("tool %q is pinned in the lock but no longer in the effective schema", names[0])
+		return plan.LockDocument{}, fmt.Errorf("tool %q is pinned in the lock but no longer in the effective schema", names[0])
 	}
-	return nil
+	return rebound, nil
 }
 
 // repinChanges diffs stored intent metadata against the current declaration,
