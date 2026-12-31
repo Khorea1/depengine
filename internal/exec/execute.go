@@ -95,6 +95,19 @@ func methodTimeoutError(cause error, toolTimeout, methodTimeout time.Duration, e
 }
 
 func (ex *Executor) Execute(ctx context.Context, s *config.Schema, clan string) (*ExecReport, error) {
+	return ex.execute(ctx, s, clan, "")
+}
+
+// ResumeReplacement acknowledges that previous processes have stopped and the
+// operator has inspected external effects. Never run the ordinary graph here.
+func (ex *Executor) ResumeReplacement(ctx context.Context, s *config.Schema, clan, name string) (*ExecReport, error) {
+	if ex.dryRun || ex.schemaPath == "" || name == "" || s == nil || s.Tools[name] == nil {
+		return nil, fmt.Errorf("replacement recovery requires a tracked schema tool %q and live state", name)
+	}
+	return ex.execute(ctx, s, clan, name)
+}
+
+func (ex *Executor) execute(ctx context.Context, s *config.Schema, clan, resume string) (*ExecReport, error) {
 	for _, tool := range s.Tools {
 		if err := tool.CandidateOrderError(); err != nil {
 			return nil, err
@@ -102,6 +115,7 @@ func (ex *Executor) Execute(ctx context.Context, s *config.Schema, clan string) 
 	}
 	start := time.Now()
 	rc := ex.newRunContext(ctx, s, clan)
+	rc.resumeReplacement = resume
 	report := rc.report
 	housekeepingCtx := run.WithOmittedEnv(ctx, schemaSecretEnvNames(s)...)
 
@@ -115,6 +129,10 @@ func (ex *Executor) Execute(ctx context.Context, s *config.Schema, clan string) 
 
 	if err := ex.recoverAndRecord(housekeepingCtx, rc); err != nil {
 		return nil, err
+	}
+	if resume != "" {
+		report.Duration = time.Since(start)
+		return report, nil
 	}
 	if err := ex.loadTrackedTools(rc); err != nil {
 		return nil, err
@@ -451,8 +469,12 @@ func (ex *Executor) ensureMethodDependencies(ctx context.Context, rc *runContext
 		if err != nil {
 			return nil, fmt.Errorf("%s: method %s requires %s: %w", owner.Name, method.Kind, name, err)
 		}
-		if result.Status != StatusInstalled && result.Status != StatusAlready && result.Status != StatusWouldInstall && result.Status != StatusVirtual {
-			return nil, fmt.Errorf("%s: method %s requires %s: %s", owner.Name, method.Kind, name, result.Error)
+		if !dependencySucceeded(result) {
+			failure := fmt.Errorf("%s: method %s requires %s: %s", owner.Name, method.Kind, name, result.Error)
+			if result.fallbackStopped || result.InstallCommitted {
+				return nil, MarkTerminalMethodError(failure)
+			}
+			return nil, failure
 		}
 		if result.Status == StatusVirtual {
 			continue
@@ -508,6 +530,9 @@ func (ex *Executor) executeDependency(ctx context.Context, rc *runContext, name 
 					reason = err.Error()
 				}
 				run.result = ToolResult{Tool: name, Status: StatusFailed, Error: fmt.Sprintf("requires failed dependency: %s (%s)", dependency, reason)}
+				// Preserve the effect boundary across static edges within a
+				// lazy prerequisite, including shared, memoized failures.
+				run.result.fallbackStopped = result.fallbackStopped || result.InstallCommitted
 				blocked = true
 				break
 			}

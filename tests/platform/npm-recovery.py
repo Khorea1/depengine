@@ -101,7 +101,7 @@ def stop_session(process):
     process.wait(timeout=5)
 
 
-def probe(binary, npm, node, root, interrupt):
+def probe(binary, npm, node, root, interrupt, prepared=False):
     name = PACKAGE
     # The real installer must see the durable fence BEFORE producing effects.
     script = b"""const fs = require('fs');
@@ -150,12 +150,13 @@ if (fs.existsSync(p + '/pause')) {
                    "NPM_CONFIG_UPDATE_NOTIFIER": "false", "NPM_CONFIG_FETCH_RETRIES": "0"}
             env.update({"XDG_" + key + "_HOME": str(root / key.lower()) for key in ("CONFIG", "STATE", "CACHE", "DATA")})
             schema = root / "schema.toml"
+            requires = ', requires = ["other"]' if prepared else ""
             schema.write_text(f'''schema_version = 1
 [defaults]
 method_order = ["npm", "http"]
 [tools.probe]
 method_only = ["npm", "http"]
-npm = {{ pkg = "{name}", version = "{VERSION}" }}
+npm = {{ pkg = "{name}", version = "{VERSION}"{requires} }}
 http = {{ url = "{url}/fallback", checksum = "sha256:{hashlib.sha256(payload).hexdigest()}", binary = "probe", extract_to = {json.dumps(str(root / 'fallback-bin'))}, sudo_required = false }}
 [tools.other]
 method_only = ["http"]
@@ -168,7 +169,9 @@ http = {{ url = "{url}/other", checksum = "sha256:{hashlib.sha256(payload).hexdi
 
             def run(args, expected=0):
                 result = subprocess.run(args, env=env, cwd=root, text=True,
-                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE if "--json" in args else subprocess.STDOUT, timeout=90)
+                if result.stderr:
+                    print(result.stderr, file=sys.stderr, flush=True)
                 print(f"$ {' '.join(map(str, args))}\n{result.stdout}exit={result.returncode}", flush=True)
                 if result.returncode != expected:
                     raise RuntimeError(f"expected exit {expected}, got {result.returncode}")
@@ -265,9 +268,22 @@ http = {{ url = "{url}/other", checksum = "sha256:{hashlib.sha256(payload).hexdi
                         log.seek(0)
                         print(log.read(), flush=True)
                 pause.unlink()
-                # Operator must clean up the untracked installation before forget.
-                run([npm, "uninstall", "-g", name])
-                check(not npm_has_package(), "manual npm removal cleared interrupted installation")
+                if prepared:
+                    # The isolated session has stopped and npm completed. Inspect
+                    # its single expected effect before admitting reconciliation.
+                    journals = saved.get("preparation_journals", {})
+                    check(len(journals) == 1 and next(iter(journals.values()))["status"] == "committing",
+                          "prepared owner retains committing journal alongside attempt")
+                    ack = json.loads(run([binary, "forget", "probe", "--json"]))
+                    acknowledged = read_state()
+                    check(ack["data"]["attempt_only"] and "probe" not in acknowledged.get("install_attempts", {}),
+                          "explicit acknowledgment releases only installer entry")
+                    for key in ("preparation_journals", "preparation_plans", "tools", "owned_resources"):
+                        check(acknowledged.get(key) == saved.get(key), f"acknowledgment preserves {key}")
+                else:
+                    # Operator must clean up the untracked installation before forget.
+                    run([npm, "uninstall", "-g", name])
+                    check(not npm_has_package(), "manual npm removal cleared interrupted installation")
             else:
                 fail.touch()
                 install(1)
@@ -275,11 +291,18 @@ http = {{ url = "{url}/other", checksum = "sha256:{hashlib.sha256(payload).hexdi
                 check(not npm_has_package(), "npm removed the failed package; external effect survives")
                 fail.unlink()
             # Operator checks inventory and explicitly repairs the known fixture effect.
-            effects.unlink()
-            run([binary, "forget", "probe"])
+            if not prepared:
+                effects.unlink()
+                run([binary, "forget", "probe"])
             install()
-            check(npm_has_package() and effects.read_text() == "postinstall\n", "explicit recovery installed real npm package")
             current = read_state()
+            if prepared:
+                check(not current.get("preparation_journals") and not current.get("preparation_plans"),
+                      "verified recovery closes the preparation transaction")
+                check(any(r["resource"] == {"kind": "prerequisite", "key": "tool:other"}
+                          and r.get("dependents") == ["probe"] for r in current.get("owned_resources", [])),
+                      "recovered owner claims the prerequisite exactly once")
+            check(npm_has_package() and effects.read_text() == "postinstall\n", "explicit recovery leaves one real npm postinstall effect")
             check("probe" not in current.get("install_attempts", {}) and current["tools"]["probe"]["method_kind"] == "npm",
                   "successful install releases attempt and records actual method")
             install()
@@ -465,12 +488,21 @@ npm = {{ pkg = "{name}", version = "{version}" }}
                               f"{args[1]} refuses while the replacement WAL is unresolved")
                     run([binary, "undo", "--list"])
                     check(read_state() == saved, "snapshot listing remains available under a replacement WAL")
+                    before = effects.read_bytes()
+                    message = run(install_args + ["--only", "probe"], 3)
+                    check("--resume-replacement" in message and read_state() == saved
+                          and lock.read_bytes() == pinned_lock and effects.read_bytes() == before,
+                          "ordinary install cannot adopt while the npm child is active")
                     release.touch()
                     wait_until(lambda: not live_session_processes(process.pid),
                                "orphaned npm session did not finish", timeout=120)
                     check(npm_version() == new, "orphaned real npm completed the replacement target")
                     completed_effects = effects.read_text()
-                    run(install_args + ["--only", "probe"])
+                    run(install_args + ["--only", "probe"], 3)
+                    check(read_state() == saved, "presence alone cannot authorize adoption")
+                    resume = install_args + ["--resume-replacement", "probe"]
+                    run(resume)
+                    run(resume, 3)
                     current = read_state()
                     check("probe" not in current.get("replacement_transactions", {})
                           and current["tools"]["probe"]["version"] == new,
@@ -501,24 +533,22 @@ npm = {{ pkg = "{name}", version = "{version}" }}
                                   "--no-manifest", "--no-catalog"]))
             check([r["reason_code"] for r in why["data"].get("recovery", [])] ==
                   ["replacement_recovery_pending"], "failed replacement stays fenced")
-            # Recovery refuses to retry while the recorded failure is still
-            # observable, so the boundary is reported rather than hidden.
-            run(install_args + ["--only", "probe"], 3)
-            check(read_state()["replacement_transactions"]["probe"]["journal"]["phase"] == "installing"
-                  and lock.read_bytes() == failed_lock,
-                  "retry with the failure still present does not publish the target")
+            before = effects.read_bytes()
+            for _ in range(2):
+                run(install_args + ["--only", "probe"], 3)
+                check(read_state() == saved and lock.read_bytes() == failed_lock
+                      and effects.read_bytes() == before,
+                      "ordinary install preserves WAL without repeating the failed hook")
             (root / f"fail-{failed}").unlink()
-            run(install_args + ["--only", "probe"])
+            run(install_args + ["--only", "probe"], 3)
+            check(effects.read_bytes() == before, "repair alone does not authorize replay")
+            run(resume)
             current = read_state()
             check("probe" not in current.get("replacement_transactions", {})
                   and current["tools"]["probe"]["version"] == failed and npm_version() == failed,
                   "recovery retried the absent install and committed the exact target")
-            # The failed install is not replayed until recovery runs it again:
-            # one effect from the failed upgrade, one from the fenced retry, one
-            # from the retry that finally verified the target.
             attempts = effects.read_text().count(f"postinstall-{failed}\n")
-            check(attempts == 3,
-                  "recovery re-ran the failed hook on retry and once more on success")
+            check(attempts == 2, "only the failed upgrade and the explicit retry ran postinstall")
             check(lock.read_bytes() == failed_lock, "recovered retry preserved the pinned lock")
             run([binary, "remove", "probe", "--schema", str(schema)])
             check(npm_version() == "" and "probe" not in read_state().get("tools", {}),
@@ -533,9 +563,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", help="path to the built depengine binary")
     parser.add_argument("--interrupt", action="store_true", help="kill depengine during a real npm postinstall")
+    parser.add_argument("--prepared", action="store_true",
+                        help="combine --interrupt with a method prerequisite and inspect attempt-only recovery")
     parser.add_argument("--replace", action="store_true",
                         help="kill depengine inside a real replacement install and verify recovery")
     args = parser.parse_args()
+    if args.prepared and (not args.interrupt or args.replace):
+        parser.error("--prepared requires --interrupt without --replace")
     if not sys.platform.startswith("linux"):
         parser.error("this probe requires Linux")
     npm, node = shutil.which("npm"), shutil.which("node")
@@ -546,4 +580,4 @@ if __name__ == "__main__":
         if args.replace:
             replacement_probe(str(Path(args.binary).resolve()), npm, node, Path(tmp))
         else:
-            probe(str(Path(args.binary).resolve()), npm, node, Path(tmp), args.interrupt)
+            probe(str(Path(args.binary).resolve()), npm, node, Path(tmp), args.interrupt, args.prepared)

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/Khorea1/depengine/internal/plan"
 	"github.com/Khorea1/depengine/internal/run"
 	"github.com/Khorea1/depengine/internal/state"
 )
@@ -12,6 +13,17 @@ import (
 // TransactionRecoveryGuidance applies to both kinds of durable WAL. Recovery
 // may reconcile automatically, but must not guess an ambiguous host outcome.
 const TransactionRecoveryGuidance = "ensure previous installers and their child processes have stopped; inspect the host, then resume recovery with install using the original schema and matching lockfile when applicable; do not discard the journal or retry if the outcome remains ambiguous"
+
+func replacementNeedsConsent(phase plan.ReplacementPhase) bool {
+	return phase == plan.ReplacementRemoving || phase == plan.ReplacementInstalling
+}
+
+func replacementGuidance(name string, phase plan.ReplacementPhase) string {
+	if replacementNeedsConsent(phase) {
+		return fmt.Sprintf("ensure previous installers and their child processes have stopped, inspect external effects and use depengine install --resume-replacement %q with the original schema and matching lockfile only if safe to retry", name)
+	}
+	return TransactionRecoveryGuidance
+}
 
 // RecoveryFinding describes a persisted recovery boundary, not the result of
 // a live recovery probe. The state root, not a particular tool, is blocked
@@ -58,7 +70,7 @@ func PendingRecoveries(st *state.State) []RecoveryFinding {
 	}
 	for _, name := range slices.Sorted(maps.Keys(st.ReplacementTransactions)) {
 		add(ReasonReplacementRecoveryPending, name,
-			fmt.Sprintf("unresolved replacement transaction for %q (phase %s)", name, st.ReplacementTransactions[name].Journal.Phase), TransactionRecoveryGuidance)
+			fmt.Sprintf("unresolved replacement transaction for %q (phase %s)", name, st.ReplacementTransactions[name].Journal.Phase), replacementGuidance(name, st.ReplacementTransactions[name].Journal.Phase))
 	}
 	for _, key := range slices.Sorted(maps.Keys(st.PreparationJournals)) {
 		name, method, err := candidatePreparationSubject(key)

@@ -126,6 +126,9 @@ func TestRapidInterruptedReplacement(t *testing.T) {
 					t.Fatalf("step %d: uncertain recovery authorized %q", i, action)
 				}
 			}
+			if action == ReplacementRecordInstalled && phase != ReplacementInstalling {
+				t.Fatalf("step %d: recording ownership without installer entry in %s", i, phase)
+			}
 			if action == ReplacementRetryRemoval {
 				if phase != ReplacementPlanned && phase != ReplacementRemoving {
 					t.Fatalf("step %d: retry removal outside WAL removal phase", i)

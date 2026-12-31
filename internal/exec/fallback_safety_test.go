@@ -9,10 +9,12 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Khorea1/depengine/internal/config"
 	"github.com/Khorea1/depengine/internal/platform"
 	"github.com/Khorea1/depengine/internal/run"
+	"github.com/Khorea1/depengine/internal/state"
 )
 
 func TestFailedInstallAfterMutationDoesNotTryAnotherManager(t *testing.T) {
@@ -96,6 +98,8 @@ func TestReadOnlyResolutionErrorKeepsFallback(t *testing.T) {
 type partialBatchMutationRunner struct {
 	installed  map[string]bool
 	batchCalls int
+	onEntry    func()
+	exitCode   int
 }
 
 func (r *partialBatchMutationRunner) Run(_ context.Context, _ string, args ...string) run.Result {
@@ -110,15 +114,44 @@ func (r *partialBatchMutationRunner) Run(_ context.Context, _ string, args ...st
 	}
 	if fd && bat {
 		r.batchCalls++
+		r.onEntry()
 		r.installed["fd"] = true
-		return run.Result{ExitCode: 19}
+		return run.Result{ExitCode: r.exitCode}
 	}
 	return run.Result{}
 }
 
 func TestFailedNativeBatchAfterPartialMutationDoesNotRetry(t *testing.T) {
+	t.Run("stateless", func(t *testing.T) { checkPartialBatch(t, 19, false) })
+	t.Run("nonzero", func(t *testing.T) { checkPartialBatch(t, 19, true) })
+	t.Run("zero with missing member", func(t *testing.T) { checkPartialBatch(t, 0, true) })
+}
+
+func checkPartialBatch(t *testing.T, exitCode int, persistent bool) {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	installed := make(map[string]bool)
-	runner := &partialBatchMutationRunner{installed: installed}
+	runner := &partialBatchMutationRunner{installed: installed, exitCode: exitCode}
+	runner.onEntry = func() {
+		// Read from disk before the first simulated host effect, while
+		// neither verification nor the final state write has happened.
+		st, err := state.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !persistent {
+			if len(st.InstallAttempts) != 0 {
+				t.Fatalf("stateless batch wrote attempts: %+v", st.InstallAttempts)
+			}
+			return
+		}
+		for _, name := range []string{"fd", "bat"} {
+			entry := st.InstallAttempts[name]
+			if entry.Method != "native" || entry.MethodKind != "native" {
+				t.Fatalf("missing entry for %s at invocation: %+v", name, st.InstallAttempts)
+			}
+		}
+	}
 	primary := &testMockAdapter{
 		kindValue: "native",
 		checkFunc: func(name string) bool { return installed[name] },
@@ -136,6 +169,9 @@ func TestFailedNativeBatchAfterPartialMutationDoesNotRetry(t *testing.T) {
 	ex := New()
 	WithRunner(runner)(ex)
 	WithAdapters(primary, secondary)(ex)
+	if persistent {
+		WithSchemaInfo("/test/schema.toml", time.Now())(ex)
+	}
 	schema := &config.Schema{
 		Defaults: config.Defaults{Manager: "native", MethodOrder: []string{"native", "cargo"}},
 		Tools:    map[string]*config.Tool{},
@@ -156,12 +192,45 @@ func TestFailedNativeBatchAfterPartialMutationDoesNotRetry(t *testing.T) {
 	if !installed["fd"] || installed["bat"] || runner.batchCalls != 1 {
 		t.Fatalf("batch fake inventory=%v calls=%d; want partial mutation only", installed, runner.batchCalls)
 	}
-	if report.Failed != 2 || report.Success != 0 || fallbackCalls != 0 {
+	wantSuccess := 0
+	if exitCode == 0 {
+		wantSuccess = 1
+	}
+	if len(report.Tools) != 2 || report.Failed != 2-wantSuccess || report.Success != wantSuccess || fallbackCalls != 0 {
 		t.Fatalf("unsafe batch retry: report=%+v fallback=%d", report.Tools, fallbackCalls)
 	}
+	st, err := state.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, item := range report.Tools {
-		if item.Status != StatusFailed || len(item.Methods) != 1 {
-			t.Errorf("tool=%s status=%v methods=%v; want one uncertain method", item.Tool, item.Status, item.Methods)
+		_, pending := st.InstallAttempts[item.Tool]
+		_, tracked := st.Tools[item.Tool]
+		if exitCode == 0 && item.Tool == "fd" {
+			if item.Status != StatusInstalled || pending || !tracked {
+				t.Fatalf("verified member: result=%+v pending=%v tracked=%v", item, pending, tracked)
+			}
+			continue
 		}
+		if item.Status != StatusFailed || len(item.Methods) != 1 || pending != persistent || tracked {
+			t.Errorf("uncertain member: result=%+v pending=%v tracked=%v", item, pending, tracked)
+		}
+	}
+
+	if !persistent {
+		return
+	}
+	// Even a now-complete inventory cannot authorize adoption on restart.
+	installed["bat"] = true
+	restart := New()
+	elevation := &elevationTrackingRunner{}
+	WithRunner(elevation)(restart)
+	WithAdapters(primary, secondary)(restart)
+	WithSchemaInfo("/test/schema.toml", time.Now())(restart)
+	if _, err := restart.Execute(context.Background(), schema, "arch"); err == nil || !strings.Contains(err.Error(), "unresolved install attempt") {
+		t.Fatalf("restart with complete inventory: %v", err)
+	}
+	if elevation.starts != 0 || len(elevation.Calls) != 0 {
+		t.Fatalf("blocked restart requested elevation or ran commands: %+v", elevation)
 	}
 }

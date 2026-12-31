@@ -24,6 +24,7 @@ import (
 // unavailable), so dependents in later levels are blocked instead of
 // silently proceeding.
 type runContext struct {
+	resumeReplacement string
 	ctx               context.Context
 	clan              string
 	nativeManagerName string
@@ -223,6 +224,11 @@ func (ex *Executor) startElevation(ctx context.Context, rc *runContext) (func(),
 	if ex.dryRun || !ex.needsElevation(rc) || !ok {
 		return nil, nil
 	}
+	// A blocked restart must not request credentials. Keep the check in
+	// recoverAndRecord too: the interactive prompt can take arbitrary time.
+	if err := ex.blockUnresolvedInstallAttempts(ctx); err != nil {
+		return nil, fmt.Errorf("ordinary install recovery: %w", err)
+	}
 	stop, err := session.StartElevationSession(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("elevation: %w", err)
@@ -242,8 +248,10 @@ func (ex *Executor) recoverAndRecord(ctx context.Context, rc *runContext) error 
 	if err := ex.recoverReplacementTransactions(ctx, rc); err != nil {
 		return fmt.Errorf("replacement recovery: %w", err)
 	}
-	if err := ex.recoverPreparationTransactions(ctx, rc.sources, rc); err != nil {
-		return fmt.Errorf("preparation recovery: %w", err)
+	if rc.resumeReplacement == "" {
+		if err := ex.recoverPreparationTransactions(ctx, rc.sources, rc); err != nil {
+			return fmt.Errorf("preparation recovery: %w", err)
+		}
 	}
 
 	// A reconciled commit is already a completed host transition, including
@@ -280,6 +288,21 @@ func (ex *Executor) recoverReplacementTransactions(ctx context.Context, rc *runC
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	transactions := locked.State().ReplacementTransactions
+	if name := rc.resumeReplacement; name != "" {
+		if !replacementNeedsConsent(transactions[name].Journal.Phase) {
+			return fmt.Errorf("no interrupted removal or installation for %q", name)
+		}
+		names = []string{name}
+	} else {
+		// Check the entire set before recovering even the first transaction.
+		for _, name := range names {
+			phase := transactions[name].Journal.Phase
+			if replacementNeedsConsent(phase) {
+				return fmt.Errorf("replacement %q interrupted during %s: %s", name, phase, replacementGuidance(name, phase))
+			}
+		}
+	}
 	for _, name := range names {
 		if err := ex.recoverReplacementTransaction(ctx, rc, locked, name); err != nil {
 			return fmt.Errorf("recover replacement %q: %w", name, err)
@@ -326,7 +349,13 @@ func (ex *Executor) recoverReplacementTransaction(ctx context.Context, rc *runCo
 	if oldAdapter == nil || desiredAdapter == nil {
 		return fmt.Errorf("replacement adapters are unavailable for old=%q desired=%q", oldMethod.Kind, method.Kind)
 	}
-	desiredPlan, err := replacementRecoveryDesiredPlan(tool, method, tx.Desired)
+	if !ex.allowArbitraryCode && (ex.hasArbitraryCode(rc, tool) || methodRunsArbitraryCode(tool, method) || methodRunsArbitraryCode(tool, oldMethod)) {
+		return fmt.Errorf("replacement recovery for %q requires --allow-arbitrary-code", name)
+	}
+	if tx.ResourceUses == nil && tx.PreparationKey == "" && replacementRequiresResourceIdentity(tx, tool, method) {
+		return fmt.Errorf("legacy replacement WAL lacks resource ownership identity for %q", name)
+	}
+	desiredPlan, err := ex.replacementRecoveryDesiredPlan(tool, method, tx.Desired)
 	if err != nil {
 		return err
 	}
@@ -417,14 +446,7 @@ func (ex *Executor) recoverReplacementTransaction(ctx context.Context, rc *runCo
 		}
 		return ex.resumeReplacementInstall(ctx, rc, locked, tool, method, oldMethod, &oldPlan, desiredPlan, tx)
 	case plan.ReplacementRecordInstalled:
-		if tx.Journal.Phase == plan.ReplacementRemoved {
-			if err := ex.planReplacementPreparationCommit(locked, tx); err != nil {
-				return err
-			}
-			if err := locked.PlanReplacementInstall(name); err != nil {
-				return err
-			}
-		} else if tx.Journal.Phase != plan.ReplacementInstalling {
+		if tx.Journal.Phase != plan.ReplacementInstalling {
 			return fmt.Errorf("cannot record verified install from phase %q", tx.Journal.Phase)
 		}
 		result, err := ex.commitRecoveredReplacementInstall(ctx, rc, locked, tool, method, desiredPlan, tx)
@@ -473,7 +495,7 @@ func cloneMethodConfig(input map[string]any) map[string]any {
 }
 
 // replacementRecoveryDesiredPlan validates current intent against the persisted pin before recovery observes or mutates the host.
-func replacementRecoveryDesiredPlan(tool *config.Tool, method *config.MethodCandidate, persisted plan.LockProjection) (*plan.ResolvedInstallPlan, error) {
+func (ex *Executor) replacementRecoveryDesiredPlan(tool *config.Tool, method *config.MethodCandidate, persisted plan.LockProjection) (*plan.ResolvedInstallPlan, error) {
 	intent, err := candidatePlanIntentErr(tool, method)
 	if err != nil {
 		return nil, fmt.Errorf("reconstruct replacement recovery intent for %q: %w", tool.Name, err)
@@ -488,6 +510,18 @@ func replacementRecoveryDesiredPlan(tool *config.Tool, method *config.MethodCand
 	pinned, err := doc.PinnedPlanFor(*intent)
 	if err != nil {
 		return nil, fmt.Errorf("pin replacement recovery intent for %q: %w", tool.Name, err)
+	}
+	if ex.lockDocument != nil {
+		selected, err := ex.lockDocument.EntryForPlan(*intent)
+		if err != nil {
+			return nil, err
+		}
+		if err := selected.RequireImmutable(); err != nil {
+			return nil, fmt.Errorf("replacement requires an immutable pin: %w", err)
+		}
+		if err := plan.VerifyResolvedPlanAgainstLock(selected, pinned); err != nil {
+			return nil, fmt.Errorf("selected lock differs from persisted replacement for %q: %w", tool.Name, err)
+		}
 	}
 	return &pinned, nil
 }
@@ -810,9 +844,12 @@ func (ex *Executor) runBatchPhase(rc *runContext, survivorLevel []string) ([]str
 			switch outcome {
 			case batchSucceeded:
 				remaining = ex.verifyBatchInstall(rc, candidates, remaining)
-			case batchEffectsUnknown:
+			case batchEffectsUnknown, batchBoundaryFailed:
+				reason := fmt.Sprintf("native batch install via %s failed (%s); effects may remain; inspect manager state before retrying", rc.nativeManagerName, detail)
+				if outcome == batchBoundaryFailed {
+					reason = fmt.Sprintf("native batch not invoked: cannot persist install attempts: %s", detail)
+				}
 				for _, c := range candidates {
-					reason := fmt.Sprintf("native batch install via %s failed (%s); effects may remain; inspect manager state before retrying", rc.nativeManagerName, detail)
 					ex.recordToolResult(rc.ctx, rc, &ToolResult{
 						Tool: c.toolName, Status: StatusFailed, Method: displayMethodKind(c.method),
 						MethodKind: c.method.Kind, Error: reason, PlanIntent: c.resolvedPlan,

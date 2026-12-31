@@ -331,6 +331,16 @@ func (prepared *candidateSourcePreparation) finalizeCommitWithTool(
 		return nil
 	}
 	tx := prepared.tx
+	// Only the live installer can attest to successful completion. Remove
+	// its marker in the same write as ownership and WAL completion. On any
+	// error the lock is closed without saving this snapshot again.
+	st := tx.locked.State()
+	attempt, ok := st.InstallAttempts[toolName]
+	if !ok || attempt.Method != toolState.Method || attempt.MethodKind != toolState.MethodKind {
+		_ = tx.close()
+		return blockPreparation("missing or conflicting installer attempt for %q", toolName)
+	}
+	delete(st.InstallAttempts, toolName)
 	if _, err := tx.locked.FinalizePreparationCommitWithTool(tx.key, tx.plan, dependent, toolName, toolState, trackedUses); err != nil {
 		_ = tx.close()
 		return blockPreparation("finalize prerequisite commit: %w", err)

@@ -444,3 +444,84 @@ func TestRootRequestedIntentIsStickyWhenToolLaterBecomesDependencyOnly(t *testin
 		t.Fatalf("helper root_requested = false after dependency-only run, want sticky true")
 	}
 }
+
+func TestPrerequisiteEffectControlsOwnerFallback(t *testing.T) {
+	for _, edge := range []string{"direct", "transitive", "shared", "prehook", "unavailable"} {
+		t.Run(edge, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			adapter := statefulMockAdapter("go")
+			adapter.installFunc = func(name string) error {
+				if name != "helper" {
+					t.Errorf("unexpected primary install of %s", name)
+				}
+				return errors.New("manager failed after modifying the host")
+			}
+			fallback := statefulMockAdapter("pipx")
+			fallback.installFunc = func(name string) error {
+				if edge != "unavailable" {
+					t.Errorf("unsafe fallback for %s", name)
+				}
+				return nil
+			}
+			method := func(pkg string, requires ...string) *config.MethodCandidate {
+				return &config.MethodCandidate{Kind: "go", Config: map[string]any{"pkg": pkg}, Requires: requires}
+			}
+			tools := map[string]*config.Tool{
+				"helper": {Name: "helper", DependencyOnly: true, Methods: []*config.MethodCandidate{method("helper")}},
+			}
+			runner := &run.FakeRunner{}
+			switch edge {
+			case "unavailable":
+				tools["helper"].Methods = []*config.MethodCandidate{{Kind: "cargo", Config: map[string]any{"pkg": "helper"}}}
+			case "prehook":
+				tools["helper"].PreInstall = []config.Hook{{Run: []string{"prehook"}}}
+				runner.ExitCode = 1
+			}
+			dep := "helper"
+			if edge == "transitive" {
+				dep = "bridge"
+				tools[dep] = &config.Tool{Name: dep, DependencyOnly: true, Requires: []string{"helper"}, Methods: []*config.MethodCandidate{method(dep)}}
+			}
+			owners := []string{"demo"}
+			if edge == "shared" {
+				owners = append(owners, "other")
+			}
+			for _, name := range owners {
+				tools[name] = &config.Tool{Name: name, Methods: []*config.MethodCandidate{
+					method(name, dep), {Kind: "pipx", Config: map[string]any{"pkg": name}},
+				}}
+			}
+			ex := New()
+			WithRunner(runner)(ex)
+			WithAllowArbitraryCode()(ex)
+			WithAdapters(adapter, fallback, &testMockAdapter{kindValue: "cargo", availableFunc: func() bool { return false }})(ex)
+			WithMaxJobs(2)(ex)
+			WithSchemaInfo("/test/schema.toml", time.Now())(ex)
+			schema := &config.Schema{Defaults: config.Defaults{MethodOrder: []string{"go", "pipx"}}, Tools: tools}
+			report, err := ex.Execute(context.Background(), schema, "linux")
+			if err != nil {
+				t.Fatal(err)
+			}
+			helper := recordedResult(report, "helper")
+			if edge == "unavailable" {
+				owner := recordedResult(report, "demo")
+				if helper == nil || helper.fallbackStopped || owner == nil || owner.Status != StatusInstalled || owner.MethodKind != "pipx" {
+					t.Fatalf("read-only exclusion lost fallback: %+v", report.Tools)
+				}
+				return
+			}
+			if edge == "prehook" && len(runner.Calls) != 1 {
+				t.Fatalf("expected one failed hook: %+v", runner.Calls)
+			}
+			if helper == nil || !helper.fallbackStopped {
+				t.Fatalf("expected uncertain prerequisite failure: %+v", report.Tools)
+			}
+			for _, name := range owners {
+				result := recordedResult(report, name)
+				if result == nil || result.Status != StatusFailed || len(result.Methods) != 1 || !result.fallbackStopped {
+					t.Errorf("owner %s lost the prerequisite failure: %+v", name, result)
+				}
+			}
+		})
+	}
+}

@@ -1,6 +1,12 @@
 package exec
 
-import "testing"
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/Khorea1/depengine/internal/state"
+)
 
 func TestExclusiveManagerKeyCollapsesSharedPackageDatabases(t *testing.T) {
 	for _, tc := range []struct {
@@ -58,5 +64,47 @@ func TestAurAndNativePacmanShareTheManagerSlot(t *testing.T) {
 	}
 	if debKey == nativeKey {
 		t.Fatalf("deb (dpkg) must not share the pacman slot %q", nativeKey)
+	}
+}
+
+// Force the inverse acquisition order without sleeps: the first worker owns
+// the manager and the prepared worker owns state. The first must be able to
+// publish its marker before releasing the manager.
+func TestPreparedWaiterYieldsStateToManagerOwner(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	ex := New()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	release, err := ex.lockExclusiveManager(ctx, "native", "arch", "pacman", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked, err := state.LoadLockedContext(ctx)
+	if err != nil {
+		release()
+		t.Fatal(err)
+	}
+	tx := &sourcePreparationTransaction{locked: locked}
+	done := make(chan error, 1)
+	go func() {
+		unlock, err := ex.lockExclusiveManager(ctx, "aur", "arch", "pacman", tx)
+		if err == nil {
+			unlock()
+		}
+		done <- err
+	}()
+	owner, err := state.LoadLockedContext(ctx)
+	if err == nil {
+		err = persistInstallAttempts(owner, installEntry{tool: "other", method: "native", kind: "native"})
+		_ = owner.Close()
+	}
+	release()
+	waitErr := <-done
+	defer func() { _ = tx.close() }()
+	if err != nil || waitErr != nil {
+		t.Fatalf("manager owner: %v, prepared waiter: %v", err, waitErr)
+	}
+	if tx.locked == nil || tx.locked.State().InstallAttempts["other"].Method != "native" {
+		t.Fatal("prepared waiter did not reload the newly published evidence")
 	}
 }

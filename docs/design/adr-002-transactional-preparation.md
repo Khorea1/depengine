@@ -3,6 +3,34 @@
 - Status: decided, partially implemented (2026-09)
 - Origin: implementation working notes, condensed into this ADR
 
+## Amendment (2026-12-30) — installer completion
+
+A manager can publish a matching package and then fail in a lifecycle
+script. The owner path previously converted this failure into success when
+only prerequisite claims were pending. A crash could also leave identical
+inventory and a committing journal. Even a matching version cannot
+distinguish these outcomes.
+
+For new state-tracked installs, including lazy prerequisites and owners,
+persist an `install_attempts` entry alongside the committing preparation
+journal. If a before-hook can run, save the entry before the hook and
+reuse it at commit. Only successful execution and verification may clear
+the entry with the tool, claims and journal completion in one save.
+A failed finalization cannot publish through the end-of-run report.
+Never reclassify an installer error as success through a fresh observation.
+
+An interrupted operation now requires the same inspection and explicit
+acknowledgment as an ordinary install. With a WAL present, `forget`
+acknowledges only the attempt. Subsequent recovery still requires the
+persisted plan and matching identity evidence. This can block after a
+successful host operation if its final save was interrupted. It avoids
+inventing transactional guarantees for external managers.
+
+No format migration is required. An older journal without an attempt
+cannot be distinguished from an acknowledged one. It retains the existing
+reconciliation behavior. Inspect and repair any pending work before
+upgrading. Replacement keeps its own installation and hook phases.
+
 ## Context
 
 Candidate evaluation mutated the machine before the winning candidate was
@@ -62,7 +90,7 @@ write-ahead journal and explicit ownership:
   prerequisites remain visible in report/state, never silent orphans.
 - Lazy `method.requires` executions use the same candidate WAL, even when no
   package source is missing. Their install crosses the durable committing
-  boundary and is reconciled by resolved identity after restart, so an
+  boundary and, after acknowledgment, is reconciled by resolved identity, so an
   interrupted prerequisite install is not blindly replayed. Finalizing a lazy
   prerequisite commit atomically records its `ToolState` and a zero-ref
   depengine-owned prerequisite identity in the same durable state save; crash
@@ -86,3 +114,42 @@ write-ahead journal and explicit ownership:
 ## Open work
 
 - Richer identity observation for automatic commit finalization.
+
+## Verification of the 2026-12-30 amendment
+
+On an isolated Debian 13 amd64 workspace with Go 1.27.5, Node 24.24.0
+and npm 11.21.3, the loopback registry probe passed 22 checks on failure,
+28 on abrupt termination and 35 with a prepared owner. Reproduce the last
+case in a disposable Linux environment with a local build:
+
+```sh
+go build -o depengine .
+python3 tests/platform/npm-recovery.py ./depengine --interrupt --prepared
+```
+
+The probe kills only the CLI at a postinstall barrier. While npm is still
+active and again after the package becomes visible, retry must preserve
+the pending attempt and WAL. After quiescence and inspection, attempt-only
+acknowledgment preserves the journal, plan, tools and ownership. Recovery
+then claims the prerequisite once, without repeating the postinstall effect.
+
+The probe exercises an npm owner with an existing HTTP prerequisite.
+Native batch failures and concurrent manager lock contention use controlled
+doubles. These checks establish no cross-root exclusion or equivalent
+behavior for other managers.
+
+### Interrupted replacement
+
+The isolated npm probe (`python3 tests/platform/npm-recovery.py ./depengine --replace`)
+demonstrated that an unsuccessful postinstall can leave an external effect
+even when npm removes the package. Ordinary recovery previously repeated
+that effect on each retry. Conversely, a surviving npm child can finish
+installing after the parent exits. Inventory alone cannot distinguish these
+cases from safe recovery points.
+
+Use the existing WAL phases to require explicit, single-tool recovery for
+in-flight removal and installation. This also covers existing journals
+without adding a second persisted marker or resetting ownership. The cost
+is manual inspection even after a crash immediately before process launch.
+An acknowledgment cannot establish quiescence automatically or override an
+ambiguous observation. See the [state model](state-model.md).

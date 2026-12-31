@@ -211,6 +211,7 @@ const (
 	batchNotStarted batchInstallOutcome = iota
 	batchSucceeded
 	batchEffectsUnknown
+	batchBoundaryFailed
 )
 
 // batchNativeInstall distinguishes an optimization that never ran from one
@@ -234,6 +235,16 @@ func (ex *Executor) batchNativeInstall(ctx context.Context, rc *runContext, cand
 	cmd := native.BuildBatchInstallCmd(rc.clan, pkgs)
 	if cmd == nil {
 		return batchNotStarted, ""
+	}
+
+	entries := make([]installEntry, 0, len(candidates))
+	for _, c := range candidates {
+		entries = append(entries, installEntry{tool: c.toolName, method: displayMethodKind(c.method), kind: c.method.Kind})
+	}
+	if err := ex.beginInstallAttempts(ctx, entries...); err != nil {
+		// Even a failed save may have published the markers. Never retry
+		// serially or erase evidence after an indeterminate publication.
+		return batchBoundaryFailed, err.Error()
 	}
 
 	timeout := ex.methodTimeout * time.Duration(max(1, len(pkgs)))

@@ -25,7 +25,8 @@ type ReplacementJournal struct {
 }
 
 // ReplacementRecoveryAction is a pure decision from persisted phase and
-// authoritative observations. Callers perform and persist the returned step.
+// authoritative observations. The executor separately checks permission to
+// resume an interrupted step before probing the host.
 type ReplacementRecoveryAction string
 
 const (
@@ -141,7 +142,9 @@ func ReplacementRecoveryFor(phase ReplacementPhase, old, desired VerificationRes
 			return ReplacementRecordRemoved, nil
 		}
 	case ReplacementRemoved, ReplacementInstalling:
-		if desiredPresent && (old.State == StateAbsent || old.State == StateDrifted) {
+		// Removed precedes installer entry. A target that appeared in
+		// that gap cannot be attributed to this transaction.
+		if phase == ReplacementInstalling && desiredPresent && (old.State == StateAbsent || old.State == StateDrifted) {
 			return ReplacementRecordInstalled, nil
 		}
 		if old.State == StateAbsent && desired.State == StateAbsent {

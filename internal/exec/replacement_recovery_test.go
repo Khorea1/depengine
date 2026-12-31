@@ -91,6 +91,10 @@ func TestExactReplacementMethodRequiresPersistedIdentity(t *testing.T) {
 }
 
 func TestExecutorRecoversReplacementTransactionsInSortedOrder(t *testing.T) {
+	t.Run("removed", func(t *testing.T) { testReplacementSet(t, false) })
+	t.Run("installing", func(t *testing.T) { testReplacementSet(t, true) })
+}
+func testReplacementSet(t *testing.T, interrupted bool) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	adapter := &replacementRecoveryAdapter{executorAdapterV2Double: executorAdapterV2Double{testMockAdapter: testMockAdapter{kindValue: "npm"}}, installed: make(map[string]string)}
 	methods := make(map[string]*config.Tool)
@@ -126,8 +130,10 @@ func TestExecutorRecoversReplacementTransactionsInSortedOrder(t *testing.T) {
 		if err := locked.RecordReplacementRemoved(name); err != nil {
 			t.Fatal(err)
 		}
-		if err := locked.PlanReplacementInstall(name); err != nil {
-			t.Fatal(err)
+		if interrupted {
+			if err := locked.PlanReplacementInstall(name); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if err := locked.Close(); err != nil {
@@ -139,15 +145,33 @@ func TestExecutorRecoversReplacementTransactionsInSortedOrder(t *testing.T) {
 	WithAdapters(adapter)(ex)
 	WithSchemaInfo("schema.yaml", time.Time{})(ex)
 	schema := &config.Schema{Tools: methods}
-	rc := ex.newRunContext(context.Background(), schema, "")
-	if err := ex.recoverAndRecord(context.Background(), rc); err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"alpha", "zeta"}; !reflect.DeepEqual(adapter.order, want) {
-		t.Fatalf("recovery install order = %v, want %v", adapter.order, want)
-	}
-	if len(rc.recoveredCommits) != 2 {
-		t.Fatalf("recovered commits = %d, want 2", len(rc.recoveredCommits))
+	if interrupted {
+		ctx := context.Background()
+		if _, err := ex.Execute(ctx, schema, ""); err == nil || adapter.observations != 0 {
+			t.Fatalf("ordinary run probed interrupted replacements: %v", err)
+		}
+		for i, name := range []string{"alpha", "zeta"} {
+			if _, err := ex.ResumeReplacement(ctx, schema, "", name); err != nil {
+				t.Fatal(err)
+			}
+			if len(adapter.order) != i+1 || adapter.order[i] != name {
+				t.Fatalf("unexpected mutations: %v", adapter.order)
+			}
+			if _, err := ex.ResumeReplacement(ctx, schema, "", name); err == nil {
+				t.Fatal("stale consent accepted")
+			}
+		}
+	} else {
+		rc := ex.newRunContext(context.Background(), schema, "")
+		if err := ex.recoverAndRecord(context.Background(), rc); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"alpha", "zeta"}; !reflect.DeepEqual(adapter.order, want) {
+			t.Fatalf("recovery install order = %v, want %v", adapter.order, want)
+		}
+		if len(rc.recoveredCommits) != 2 {
+			t.Fatalf("recovered commits = %d, want 2", len(rc.recoveredCommits))
+		}
 	}
 	persisted, err := state.Load()
 	if err != nil {
@@ -286,6 +310,7 @@ func TestReplacementRecoveryUsesPersistedLabelForDuplicateKindCandidates(t *test
 	WithAdapters(adapter)(ex)
 	WithSchemaInfo("schema.yaml", time.Time{})(ex)
 	rc := ex.newRunContext(context.Background(), &config.Schema{Tools: map[string]*config.Tool{name: tool}}, "")
+	rc.resumeReplacement = name
 	if err := ex.recoverAndRecord(context.Background(), rc); err != nil {
 		t.Fatal(err)
 	}
@@ -327,6 +352,7 @@ func TestReplacementRecoveryRejectsLegacyWALWithoutResourceIdentity(t *testing.T
 	WithAdapters(adapter)(ex)
 	WithSchemaInfo("schema.yaml", time.Time{})(ex)
 	rc := ex.newRunContext(context.Background(), &config.Schema{Tools: map[string]*config.Tool{name: tool}}, "")
+	rc.resumeReplacement = name
 	if err := ex.recoverAndRecord(context.Background(), rc); err == nil || !strings.Contains(err.Error(), "lacks resource ownership identity") {
 		t.Fatalf("recovery error = %v, want missing legacy resource identity", err)
 	}
@@ -378,6 +404,7 @@ func TestReplacementRecoveryClaimsPersistedResourcesWithoutPreparationWAL(t *tes
 	WithAdapters(adapter)(ex)
 	WithSchemaInfo("schema.yaml", time.Time{})(ex)
 	rc := ex.newRunContext(context.Background(), &config.Schema{Tools: map[string]*config.Tool{name: tool}}, "")
+	rc.resumeReplacement = name
 	if err := ex.recoverAndRecord(context.Background(), rc); err != nil {
 		t.Fatal(err)
 	}
@@ -433,6 +460,7 @@ func TestReplacementRecoveryRejectsCurrentIntentDriftBeforeMutation(t *testing.T
 	WithAdapters(adapter)(ex)
 	WithSchemaInfo("schema.yaml", time.Time{})(ex)
 	rc := ex.newRunContext(context.Background(), &config.Schema{Tools: map[string]*config.Tool{name: tool}}, "")
+	rc.resumeReplacement = name
 	err = ex.recoverAndRecord(context.Background(), rc)
 	if !errors.Is(err, plan.ErrLockMismatch) {
 		t.Fatalf("recoverAndRecord() error = %v, want ErrLockMismatch", err)
@@ -495,6 +523,7 @@ func TestReplacementRecoveryRejectsRequestedVersionIntentDriftBeforeMutation(t *
 	WithAdapters(adapter)(ex)
 	WithSchemaInfo("schema.yaml", time.Time{})(ex)
 	rc := ex.newRunContext(context.Background(), &config.Schema{Tools: map[string]*config.Tool{name: tool}}, "")
+	rc.resumeReplacement = name
 	err = ex.recoverAndRecord(context.Background(), rc)
 	if !errors.Is(err, plan.ErrLockMismatch) {
 		t.Fatalf("recoverAndRecord() error = %v, want ErrLockMismatch", err)
@@ -680,8 +709,20 @@ func TestReplacementRecoveryRunsHookWithoutReinstallAfterVerifiedInstall(t *test
 	WithRunner(runner)(ex)
 	WithAdapters(adapter)(ex)
 	WithSchemaInfo("schema.yaml", time.Time{})(ex)
+	schema := &config.Schema{Tools: map[string]*config.Tool{name: tool}}
+	if _, err := ex.ResumeReplacement(context.Background(), schema, "", name); err == nil || !strings.Contains(err.Error(), "--allow-arbitrary-code") {
+		t.Fatalf("missing hook authorization: %v", err)
+	}
 	WithAllowArbitraryCode()(ex)
-	rc := ex.newRunContext(context.Background(), &config.Schema{Tools: map[string]*config.Tool{name: tool}}, "")
+	changed := projection.Clone()
+	changed.Identity.Version = "3.0.0"
+	WithLockDocument(plan.LockDocument{Version: plan.CurrentLockVersion, Entries: []plan.LockProjection{changed}})(ex)
+	if _, err := ex.ResumeReplacement(context.Background(), schema, "", name); !errors.Is(err, plan.ErrLockMismatch) || adapter.observations != 0 || len(runner.calls) != 0 {
+		t.Fatalf("changed pin must block before observation and hooks: %v", err)
+	}
+	WithLockDocument(plan.LockDocument{Version: plan.CurrentLockVersion, Entries: []plan.LockProjection{projection}})(ex)
+	rc := ex.newRunContext(context.Background(), schema, "")
+	rc.resumeReplacement = name
 	if err := ex.recoverAndRecord(context.Background(), rc); err != nil {
 		t.Fatal(err)
 	}
@@ -888,6 +929,7 @@ func replacementRetryRemovalFixture(
 	WithSecretResolver(resolver)(ex)
 	WithSchemaInfo("schema.yaml", time.Time{})(ex)
 	rc := ex.newRunContext(context.Background(), &config.Schema{Tools: map[string]*config.Tool{name: tool}}, "")
+	rc.resumeReplacement = name
 	return ex, rc, oldAdapter, previous
 }
 

@@ -98,9 +98,23 @@ possible external effects: the executor reports a terminal uncertain outcome,
 not a new manager attempt. A method may assert `exec.ErrInstallNotStarted`
 only when it can prove target mutation did not start, and only when no earlier
 pre-hook, prerequisite or configured source has potentially mutated the host.
+A failed prerequisite with possible effects or a committed installation
+also stops fallback for every owner that requires it. This applies through
+transitive and shared prerequisites. A read-only availability failure can
+still exclude a candidate without blocking its alternatives.
+
 Native multi-package batch invocations have the same boundary: command failure
-or an unverified member stops retries for affected tools. A refusal to retry is
-not automatic cleanup or a claim that a failed manager left a package installed.
+or an unverified member stops retries for affected tools. With state enabled,
+one atomic save records every member in `install_attempts` before invoking
+the manager. Failure to save blocks the batch and serial fallback. A nonzero
+exit leaves every member pending, even if some packages now appear present.
+After exit zero, only verified members release their markers in the same
+write that records their installations. Interruption before that write can
+therefore require manual inspection of the whole batch. This uses the existing
+per-tool recovery procedure. A pending attempt blocks the executor before
+interactive elevation and again before transaction recovery. A refusal to
+retry is not automatic cleanup or a claim that a failed manager left a
+package installed.
 See [adapter authoring](adapter-authoring.md) and the
 [015 controlled regression report](research/2026-11-22-fallback-safety-repair-015.md).
 
@@ -231,7 +245,9 @@ each removal/install boundary before host mutation and installs and verifies the
 resolved target. Verified tool state, release of old dependent claims, and new
 replacement resource ownership are committed atomically while the replacement
 WAL remains active; recovery uses
-the persisted old state and target rather than resolving a new candidate. The
+the persisted old state and target. An interrupted removal or installation
+requires [explicit recovery](design/state-model.md) with
+`install --resume-replacement TOOL` before any retry or adoption. The
 after-upgrade hook has its own persisted boundary. The postinstall-completion
 flag and WAL removal are saved together, including when the hook reports
 failure. If the process stops after that
