@@ -423,11 +423,47 @@ func TestVerifiedBatchInstallPersistsCommitWhenPostInstallFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(persisted.InstallAttempts) != 0 {
+		t.Fatalf("verified batch kept entry markers: %+v", persisted.InstallAttempts)
+	}
 	toolState, ok := persisted.Tools["demo"]
 	if !ok {
 		t.Fatalf("committed batch install missing from state: %#v", persisted.Tools)
 	}
 	if toolState.MethodKind != "native" || toolState.Method != "native" {
 		t.Fatalf("persisted batch method = %#v, want native metadata", toolState)
+	}
+}
+
+func TestBatchBoundaryConflictPreservesEvidenceAndBlocksSerialRetry(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	ctx := context.Background()
+	runner := &run.FakeRunner{}
+	ex := batchProbeExecutor(&testMockAdapter{kindValue: "native", checkFunc: func(string) bool { return false }})
+	WithRunner(runner)(ex)
+	WithSchemaInfo("/test/schema.toml", time.Now())(ex)
+	schema := &config.Schema{Tools: map[string]*config.Tool{}}
+	names := []string{"first", "second"}
+	for _, name := range names {
+		schema.Tools[name] = &config.Tool{
+			Name:    name,
+			Methods: []*config.MethodCandidate{{Kind: "native", Config: map[string]any{"pkg": name}}},
+		}
+	}
+	// Inject a collision on the last member after the startup recovery gate.
+	if err := ex.beginOrdinaryInstallAttempt(ctx, "second", "previous", "cargo"); err != nil {
+		t.Fatal(err)
+	}
+	rc := batchProbeRunContext(ex, schema, nil)
+	remaining, _ := ex.runBatchPhase(rc, names)
+	if len(remaining) != 0 || len(runner.Calls) != 0 || rc.report.Failed != 2 {
+		t.Fatalf("remaining=%v calls=%v report=%+v", remaining, runner.Calls, rc.report.Tools)
+	}
+	st, err := state.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.InstallAttempts) != 1 || st.InstallAttempts["second"].Method != "previous" {
+		t.Fatalf("partial publication or lost evidence: %+v", st.InstallAttempts)
 	}
 }

@@ -94,7 +94,7 @@ func TestCLIDocsHighRiskFlags(t *testing.T) {
 	cases := map[string][]string{
 		"depengine":                       {"help", "version"},
 		"depengine help":                  {"help", "man"},
-		"depengine install":               {"allow-arbitrary-code", "bundle", "catalog", "diagnose", "dry-run", "format", "frozen-lockfile", "help", "jobs", "json", "lock", "log-level", "manifest", "no-catalog", "no-manifest", "only", "profile", "quiet", "schema", "skip", "sort-by", "verbose", "with-optional", "without-optional"},
+		"depengine install":               {"allow-arbitrary-code", "bundle", "catalog", "diagnose", "dry-run", "format", "frozen-lockfile", "help", "jobs", "json", "lock", "log-level", "manifest", "no-catalog", "no-manifest", "only", "profile", "quiet", "resume-replacement", "schema", "skip", "sort-by", "verbose", "with-optional", "without-optional"},
 		"depengine check":                 {"catalog", "format", "help", "json", "live", "manifest", "no-catalog", "no-manifest", "schema", "with-optional", "without-optional"},
 		"depengine catalog list":          {"catalog", "format", "help", "json", "no-catalog"},
 		"depengine catalog new":           {"description", "from", "help", "latest", "output", "version"},

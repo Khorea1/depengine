@@ -466,6 +466,7 @@ Examples:
 | `--only <string>` | local | `` | only install specific tool |
 | `--profile <string>` | local | `` | only install tools with any matching tag; comma-separated tags are unioned (e.g. minimal,desktop) |
 | `--quiet` | local | `false` | suppress live per-tool status lines; show final per-tool report |
+| `--resume-replacement <string>` | local | `` | resume only TOOL after verifying processes stopped and replacement effects are safe to retry |
 | `--schema <string>` | local | `schema.toml` | path to schema.toml |
 | `--skip <string>` | local | `` | skip specific tools (comma-separated) |
 | `--sort-by <string>` | local | `` | sort output by: name, status, method |

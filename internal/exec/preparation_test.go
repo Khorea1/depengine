@@ -294,6 +294,25 @@ func TestExecutorLeavesCommittingJournalWhenInstallOutcomeIsUnresolved(t *testin
 	}
 }
 
+// Model the attempt-only result of an explicit forget after the fixture
+// installer has stopped. The CLI path is covered by TestForgetAcknowledgesOrdinaryAttemptWithoutDroppingTransactionState.
+func acknowledgePreparedFixture(t *testing.T, name string) {
+	t.Helper()
+	ls, err := state.LoadLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ls.Close() }()
+	st := ls.State()
+	if _, ok := st.InstallAttempts[name]; !ok || len(st.PreparationJournals) != 1 {
+		t.Fatalf("expected pending attempt and preparation for %s: %+v", name, st)
+	}
+	delete(st.InstallAttempts, name)
+	if err := ls.Save(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestExecutorReconcilesCommittingJournalWhenTargetIsSatisfied(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	runner := &sequenceRunner{results: []run.Result{{}, {}}}
@@ -309,6 +328,7 @@ func TestExecutorReconcilesCommittingJournalWhenTargetIsSatisfied(t *testing.T) 
 		t.Fatal(err)
 	}
 
+	acknowledgePreparedFixture(t, "demo")
 	checks := 0
 	second := New()
 	WithRunner(&sequenceRunner{})(second)
@@ -910,6 +930,7 @@ func TestExecutorCommitRecoveryRequiresMatchingVersionEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	acknowledgePreparedFixture(t, "demo")
 	drifted := New()
 	WithRunner(&sequenceRunner{})(drifted)
 	WithAdapters(&versionedPreparationAdapter{
@@ -978,6 +999,7 @@ func TestRecoveredCommitDoesNotReplayHooksOrSecurityGate(t *testing.T) {
 		t.Fatalf("first-run calls = %#v, want candidate source selection before pre-hook", firstRunner.calls)
 	}
 
+	acknowledgePreparedFixture(t, "demo")
 	secondRunner := &sequenceRunner{}
 	second := New()
 	WithRunner(secondRunner)(second)
@@ -1042,6 +1064,7 @@ func TestRecoveredDependencyOnlyCommitWithoutSourcesIsRecordedAndNotReplayedLazi
 		t.Fatalf("first report = %+v, want failed helper and owner", firstReport.Tools)
 	}
 
+	acknowledgePreparedFixture(t, "helper")
 	helperChecks := 0
 	helperInstalls := 0
 	ownerInstalls := 0
@@ -1194,7 +1217,7 @@ func (m *cancelSignallingAdapter) Install(ctx context.Context, rn run.Runner, to
 // Cancelling mid-install (SIGINT/SIGTERM under the P0 lifecycle) must
 // leave the same recoverable committing journal as any other interrupted
 // install: the child tree is SIGTERMed, the commit stays unresolved, and
-// the next run reconciles it through PreparationRecovery instead of
+// after operator acknowledgment the next run reconciles it instead of
 // replaying the mutation blindly.
 func TestExecutorCancellationLeavesRecoverableJournal(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -1252,6 +1275,7 @@ func TestExecutorCancellationLeavesRecoverableJournal(t *testing.T) {
 		}
 	}
 
+	acknowledgePreparedFixture(t, "demo")
 	// The next run must reconcile the cancelled commit through
 	// PreparationRecovery: with the target now present, it finalizes
 	// without replaying the install.
@@ -1354,7 +1378,14 @@ func TestExecutorInstallCrashSubprocessRecoveryDoesNotReplayInstall(t *testing.T
 		WithRunner(&sequenceRunner{})(ex)
 		WithAdapters(adapter)(ex)
 		WithSchemaInfo("/test/schema.toml", time.Now())(ex)
-		if _, err := ex.Execute(context.Background(), sourceBackedSchema(), ""); err != nil {
+		_, err := ex.Execute(context.Background(), sourceBackedSchema(), "")
+		if mode == "blocked" {
+			if err == nil || !strings.Contains(err.Error(), "unresolved install attempt") {
+				t.Fatalf("visible package bypassed interrupted installer: %v", err)
+			}
+			return
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 		if mode == "restart" {
@@ -1405,6 +1436,13 @@ func TestExecutorInstallCrashSubprocessRecoveryDoesNotReplayInstall(t *testing.T
 			t.Fatalf("durable journal %q status = %q, want committing", key, journal.Status)
 		}
 	}
+	runChild("blocked")
+	runChild("blocked")
+	blocked, err := state.Load()
+	if err != nil || !reflect.DeepEqual(beforeRestart, blocked) {
+		t.Fatalf("blocked restarts changed durable evidence: %v, %+v", err, blocked)
+	}
+	acknowledgePreparedFixture(t, "demo")
 	runChild("restart")
 	if got, err := os.ReadFile(effectPath); err != nil || string(got) != "demo\n" { // #nosec G703 G304 -- the path is created under t.TempDir and passed only to this subprocess test.
 		t.Fatalf("install effect after executor recovery = %q, err=%v; want no replay", got, err)
@@ -1418,5 +1456,82 @@ func TestExecutorInstallCrashSubprocessRecoveryDoesNotReplayInstall(t *testing.T
 	}
 	if _, ok := afterRestart.Tools["demo"]; !ok {
 		t.Fatalf("restart did not persist reconciled installed tool: %#v", afterRestart.Tools)
+	}
+}
+
+// A process can publish the expected package before its last installation
+// step fails. A matching inventory must not turn that failure into a commit.
+func TestFailedPreparedOwnerCannotAdoptVisiblePackage(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	visible := map[string]bool{}
+	adapter := &testMockAdapter{
+		kindValue: "go",
+		checkFunc: func(name string) bool { return visible[name] },
+		installFunc: func(name string) error {
+			visible[name] = true
+			if name == "owner" {
+				return errors.New("postinstall failed after publishing package")
+			}
+			return nil
+		},
+	}
+	schema := &config.Schema{Tools: map[string]*config.Tool{
+		"helper": {Name: "helper", DependencyOnly: true, Methods: []*config.MethodCandidate{
+			{Kind: "go", Config: map[string]any{"pkg": "helper"}},
+		}},
+		"owner": {Name: "owner", Methods: []*config.MethodCandidate{
+			{Kind: "go", Config: map[string]any{"pkg": "owner"}, Requires: []string{"helper"}},
+		}},
+	}}
+	ex := New()
+	WithAdapters(adapter)(ex)
+	WithRunner(&run.FakeRunner{})(ex)
+	WithSchemaInfo("/test/schema.toml", time.Now())(ex)
+	report, err := ex.Execute(context.Background(), schema, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := recordedResult(report, "owner")
+	if !visible["owner"] || owner == nil || owner.Status != StatusFailed || owner.InstallCommitted {
+		t.Fatalf("failed installer was inferred successful: %+v", report.Tools)
+	}
+	if _, err := ex.Execute(context.Background(), schema, ""); err == nil || !strings.Contains(err.Error(), "unresolved install attempt") {
+		t.Fatalf("restart with apparently satisfied inventory: %v", err)
+	}
+	st, err := state.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.Tools["owner"]; ok || len(st.PreparationJournals) != 1 || len(st.InstallAttempts) != 1 || st.InstallAttempts["owner"].MethodKind != "go" {
+		t.Fatalf("lost failed owner evidence: %+v", st)
+	}
+	if len(st.OwnedResources) != 1 || st.OwnedResources[0].RefCount() != 0 || st.Tools["helper"].MethodKind != "go" {
+		t.Fatalf("failed owner claimed or lost helper: %+v", st.OwnedResources)
+	}
+}
+
+func TestFailedPreparedHookRetainsSourceUntilInspection(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	schema := sourceBackedSchema()
+	schema.Tools["demo"].PreInstall = []config.Hook{{Run: []string{"pre-hook"}}}
+	runner := &sequenceRunner{results: []run.Result{{}, {}, {ExitCode: 1}}}
+	ex := New()
+	WithAllowArbitraryCode()(ex)
+	WithRunner(runner)(ex)
+	WithSchemaInfo("schema.toml", time.Now())(ex)
+	WithAdapters(&testMockAdapter{kindValue: "cargo"})(ex)
+	report, err := ex.Execute(context.Background(), schema, "")
+	if err != nil || report.Failed != 1 || len(runner.calls) != 3 || runner.calls[2].Name != "pre-hook" {
+		t.Fatalf("hook failure: report=%+v err=%v calls=%v", report, err, runner.calls)
+	}
+	st, err := state.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.InstallAttempts["demo"].Method != "cargo" || len(st.PreparationJournals) != 1 || len(st.Tools) != 0 {
+		t.Fatalf("hook failure lost preparation evidence: %+v", st)
+	}
+	if _, err := ex.Execute(context.Background(), schema, ""); err == nil || !strings.Contains(err.Error(), "unresolved install attempt") || len(runner.calls) != 3 {
+		t.Fatalf("unexpected replay or compensation: %v, calls=%v", err, runner.calls)
 	}
 }

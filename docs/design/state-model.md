@@ -74,7 +74,27 @@ and resource-use claims before removal. The executor journals removal and
 installation boundaries before those mutations, then verifies the exact target.
 Installed `ToolState`, release of the old dependent resource claims, new
 replacement ownership claims, preparation completion, and the `Installed`
-phase are persisted together while the replacement WAL remains active. Recovery independently observes old and desired identities and
+phase are persisted together while the replacement WAL remains active.
+
+An existing `removing` or `installing` phase blocks automatic recovery of
+the entire replacement set, including journals from older releases. A manager
+may leave a child running or remove its package after a script changes the
+host. Neither presence nor absence establishes that execution has stopped.
+Inspect the process tree, package inventory and script effects. Stop if the
+outcome remains uncertain. Once safe to repeat the interrupted step, run
+`depengine install --resume-replacement TOOL` with the original schema and
+matching v2 lock. Restore the original lock if necessary. The CLI requires
+an immutable pin matching the journal. This invocation may reconcile or retry
+only that replacement, including its linked preparation and scheduled hooks.
+It skips the normal graph. Permission is never stored. A second interruption
+in either phase requires a fresh decision.
+
+In `removed`, the installer has not entered. If the desired package appears
+in this gap, recovery blocks even on an exact version match. Writing an
+installation boundary after observing the package would falsely claim an
+external install. Preserve the journal and investigate who owns the target.
+
+Recovery independently observes old and desired identities and
 resumes only a phase justified by those observations; unknown, broken,
 conflicting, or ambiguous states block. For legacy transactions, resource
 claims may be recovered from a matching preparation plan; if required claims
@@ -85,7 +105,7 @@ restart in `PostHookRunning` blocks rather than replaying an arbitrary hook
 whose outcome is unknown. A post-hook error leaves the new
 installation committed and does not trigger compensating removal.
 
-Ordinary state-tracked installs (no preparation journal) persist an
+State-tracked installs, including those with preparation journals, persist an
 installer-entry boundary in `install_attempts` before the first before-install
 hook that can run, and before the adapter when no hook ran. A hook is arbitrary
 code, so its effects are unknown even when it succeeds. The boundary is
@@ -116,9 +136,12 @@ candidate, including a failed prerequisite, is terminal for the tool instead of
 a fallback. A before-upgrade hook gets the same marker, but the replacement WAL
 is the durable boundary once it exists: creating that WAL deletes the marker in
 the same atomic save, so a crash after WAL creation cannot block the recovery
-that resolves it. Source/preparation transactions keep their preparation
-journal and do not get the separate hook marker, so a before-hook on a
-source-materializing candidate is governed by that journal, not by this rule.
+that resolves it. A preparation journal and an attempt serve different purposes.
+The journal retains the plan and claims. The attempt blocks automatic
+reconciliation until the installer or hook outcome has been inspected.
+For new prepared installations without a before-hook, one save publishes
+both the attempt and the committing phase. Older journals without an attempt
+continue to use identity reconciliation, as do acknowledged journals.
 Candidates with before-hooks are excluded from native batching; those
 boundaries are documented in `ADR-002` and the replacement section below.
 

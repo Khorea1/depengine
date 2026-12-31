@@ -198,7 +198,6 @@ func (ex *Executor) replaceCandidate(ac *candidateAttempt, result *ToolResult, r
 		return ex.failReplacement(ac, result, fmt.Errorf("verify exact replacement target: %w", err))
 	}
 	result.Status = StatusInstalled
-	result.InstallCommitted = true
 	result.PreinstallDone = ac.preHookRan
 	result.Method = ac.displayKind
 	result.MethodKind = ac.method.Kind
@@ -232,6 +231,7 @@ func (ex *Executor) replaceCandidate(ac *candidateAttempt, result *ToolResult, r
 		return ex.failReplacement(ac, result, fmt.Errorf("commit verified replacement install: %w", err))
 	}
 	replacementCommitted = true
+	result.InstallCommitted = true
 	if commitQuarantine != nil {
 		if err := commitQuarantine(); err != nil {
 			// The replacement is installed and recorded. A leftover backup is

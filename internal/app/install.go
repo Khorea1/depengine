@@ -103,6 +103,7 @@ func newInstallCmd() *cobra.Command {
 	f.BoolVar(installVerbose, "verbose", false, "deprecated compatibility flag; detailed output is already the default")
 	f.BoolVar(installJSON, "json", false, "shorthand for --format=json")
 	f.StringVar(installFormat, "format", "text", "output format: text or json")
+	f.String("resume-replacement", "", "resume only TOOL after verifying processes stopped and replacement effects are safe to retry")
 	f.StringVar(installOnly, "only", "", "only install specific tool")
 	f.StringVar(installSkip, "skip", "", "skip specific tools (comma-separated)")
 	f.StringVar(installProfile, "profile", "", "only install tools with any matching tag; comma-separated tags are unioned (e.g. minimal,desktop)")
@@ -467,6 +468,14 @@ func shouldWarnDeprecatedVerbose(cmd *cobra.Command) bool {
 // phase helpers above — flag resolution, header, executor build, lock,
 // execute, render, finish.
 func runInstall(cmd *cobra.Command, p installPlan, lg *slog.Logger) error {
+	resume, _ := cmd.Flags().GetString("resume-replacement")
+	if cmd.Flags().Changed("resume-replacement") {
+		if strings.TrimSpace(resume) == "" || strings.Contains(resume, ",") || p.dryRun || p.diagnose || p.only != "" || p.skip != "" || p.profile != "" {
+			lg.Error("--resume-replacement requires one tool and cannot be combined with selectors, dry-run or diagnose")
+			return exitWithCode(2)
+		}
+		p.only = resume
+	}
 	selectedLock, _ := cmd.Flags().GetString("lock")
 	p.lockPath = selectedLock
 	if p.bundle != "" && !p.frozen {
@@ -547,7 +556,11 @@ func runInstall(cmd *cobra.Command, p installPlan, lg *slog.Logger) error {
 		return err
 	}
 
-	if !p.dryRun {
+	if resume != "" && p.lockDocument == nil {
+		lg.Error("--resume-replacement requires the matching v2 lockfile")
+		return exitWithCode(3)
+	}
+	if !p.dryRun && resume == "" {
 		if _, err := state.SaveSnapshotContext(ctx); err != nil {
 			lg.Warn("could not save pre-install snapshot", "error", err)
 		}
@@ -558,7 +571,12 @@ func runInstall(cmd *cobra.Command, p installPlan, lg *slog.Logger) error {
 		lg.Debug("schema", "tools", len(s.Tools))
 	}
 
-	report, err := ex.Execute(ctx, s, clan)
+	var report *exec.ExecReport
+	if resume != "" {
+		report, err = ex.ResumeReplacement(ctx, s, clan, resume)
+	} else {
+		report, err = ex.Execute(ctx, s, clan)
+	}
 	if err != nil {
 		if report != nil {
 			renderInstallReport(report, p, cs)
@@ -575,6 +593,9 @@ func runInstall(cmd *cobra.Command, p installPlan, lg *slog.Logger) error {
 		recordInstallJournal(report, s)
 	}
 
+	if resume != "" {
+		return installExitForReport(report)
+	}
 	return finishInstallRun(ctx, report, p, s, lockPath, lk, lg, cs)
 }
 

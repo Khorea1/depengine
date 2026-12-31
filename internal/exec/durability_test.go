@@ -83,3 +83,48 @@ func TestReplacementIndeterminateCommitDoesNotRestoreQuarantine(t *testing.T) {
 		t.Fatalf("installed version = %q", got)
 	}
 }
+
+func TestFailedPreparedFinalizationCannotCommitThroughReport(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	ctx := context.Background()
+	schema := sourceBackedSchema()
+	tool := schema.Tools["demo"]
+	method := tool.Methods[0]
+	ex := New()
+	WithRunner(&run.FakeRunner{})(ex)
+	WithAdapters(&testMockAdapter{kindValue: "cargo"})(ex)
+	WithSchemaInfo("schema.toml", time.Now())(ex)
+	locked, err := state.LoadLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := &sourcePreparationTransaction{locked: locked, key: "owner"}
+	defer func() { _ = tx.close() }()
+	if _, err := locked.BeginPreparation(tx.key, tx.plan); err != nil {
+		t.Fatal(err)
+	}
+	ac := &candidateAttempt{
+		tool: tool, method: method, displayKind: "cargo", toolCtx: ctx,
+		prepared: candidateSourcePreparation{tx: tx},
+	}
+	if err := ac.planInstallCommit(); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a stale finalizer. The durable journal is still valid.
+	tx.key = "stale"
+	result := ToolResult{Tool: tool.Name}
+	ex.finishInstalled(ac, &result)
+	if result.Status != StatusFailed || !tx.closed {
+		t.Fatalf("expected failed finalization and released state lock: %+v", result)
+	}
+	if err := ex.writeState(ctx, schema, &ExecReport{Tools: []ToolResult{result}}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := state.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, tracked := st.Tools[tool.Name]; tracked || st.InstallAttempts[tool.Name].Method != "cargo" || st.PreparationJournals["owner"].Status != plan.PreparationCommitting {
+		t.Fatalf("report bypassed failed finalization: %+v", st)
+	}
+}

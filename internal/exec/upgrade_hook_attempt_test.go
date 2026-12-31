@@ -284,3 +284,32 @@ func TestResolvedUpgradeChecksExactCandidateForArbitraryCode(t *testing.T) {
 		t.Fatalf("error=%v, want arbitrary-code refusal", err)
 	}
 }
+
+func TestPreparedUpgradeReleasesStateBeforeReport(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	previous := seedTrackedUpgrade(t, "1.0.0")
+	tool, resolved := upgradeToolAndPlan(t, true)
+	tool.Methods[0].Requires = []string{"helper"}
+	schema := &config.Schema{Tools: map[string]*config.Tool{
+		upgradeHookTool: tool,
+		"helper": {Name: "helper", DependencyOnly: true, Methods: []*config.MethodCandidate{
+			{Kind: "npm", Config: map[string]any{"pkg": "helper", "version": "1.0.0"}},
+		}},
+	}}
+	adapter := &replacementRecoveryAdapter{
+		executorAdapterV2Double: executorAdapterV2Double{testMockAdapter: testMockAdapter{kindValue: "npm"}},
+		installed:               map[string]string{upgradeHookTool: "1.0.0"},
+	}
+	ex := newUpgradeHookExecutor(t, &run.FakeRunner{}, adapter)
+	result, err := ex.ExecuteResolvedUpgradeCandidate(context.Background(), schema, "linux", tool, tool.Methods[0], resolved, previous)
+	if err != nil || result.Status != StatusInstalled {
+		t.Fatalf("prepared upgrade: %+v, %v", result, err)
+	}
+	st, err := depstate.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.InstallAttempts)+len(st.PreparationJournals)+len(st.ReplacementTransactions) != 0 || st.Tools[upgradeHookTool].Version != "2.0.0" || len(st.OwnedResources) != 1 {
+		t.Fatalf("incomplete prepared upgrade: %+v", st)
+	}
+}

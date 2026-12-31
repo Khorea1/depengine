@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"context"
 	"sync"
 
 	"github.com/Khorea1/depengine/internal/methodkind"
@@ -71,13 +72,25 @@ func exclusiveManagerKey(kind, clan, nativeManagerName string) (string, bool) {
 // returns the unlock function. Package managers with no shared lock (downloads,
 // builds, language package managers that support concurrent installs) get a
 // no-op unlock so they keep running in parallel.
-func (ex *Executor) lockExclusiveManager(kind, clan, nativeManagerName string) func() {
+func (ex *Executor) lockExclusiveManager(ctx context.Context, kind, clan, nativeManagerName string, tx *sourcePreparationTransaction) (func(), error) {
 	key, ok := exclusiveManagerKey(kind, clan, nativeManagerName)
 	if !ok {
-		return func() {}
+		return func() {}, nil
 	}
 	actual, _ := ex.managerLocks.LoadOrStore(key, &sync.Mutex{})
 	mu := actual.(*sync.Mutex)
+	if mu.TryLock() {
+		return mu.Unlock, nil
+	}
+	// An ordinary installer can hold the manager slot while saving its
+	// entry marker. Never wait for that slot with the state lock held.
+	if err := tx.suspend(); err != nil {
+		return nil, err
+	}
 	mu.Lock()
-	return mu.Unlock
+	if err := tx.resume(ctx); err != nil {
+		mu.Unlock()
+		return nil, err
+	}
+	return mu.Unlock, nil
 }

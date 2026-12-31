@@ -1217,8 +1217,18 @@ being installed if they are independent roots. Declare them as
 dependencies or requested explicitly.
 
 Candidate-only prerequisites are declared inside the method. They run lazily
-only if that candidate is reached, and a failure discards that candidate while
-allowing fallback:
+only if that candidate is reached. Read-only unavailability can exclude the
+candidate and allow fallback. If a prerequisite fails after entering its
+installer or hook with effects unresolved, each dependent stops instead.
+This also applies through transitive and shared prerequisites.
+
+A prepared install interrupted after installer entry can leave both an
+attempt and a preparation journal. Ensure the installer and its descendants
+have stopped, inspect and repair its effects, then use `depengine forget TOOL`
+to acknowledge the attempt. With a pending journal this preserves tracking
+and ownership. Run `install` with the original schema and matching lock to
+reconcile the journal. An absent or mismatched target can still block
+recovery. See the [state model](design/state-model.md).
 
 ```toml
 [tools.software-properties-common]

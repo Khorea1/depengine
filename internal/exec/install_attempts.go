@@ -2,6 +2,7 @@ package exec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -10,9 +11,19 @@ import (
 )
 
 // beginOrdinaryInstallAttempt persists the boundary BEFORE entering an external
-// installer. Source-prepared and replacement installs use their own journals.
+// installer when the caller does not already hold the state lock.
 // This marker deliberately makes no claims about the package inventory.
 func (ex *Executor) beginOrdinaryInstallAttempt(ctx context.Context, tool, method, kind string) error {
+	return ex.beginInstallAttempts(ctx, installEntry{tool: tool, method: method, kind: kind})
+}
+
+type installEntry struct {
+	tool, method, kind string
+}
+
+// One manager invocation needs one durable snapshot of all its members.
+// A collision must neither replace prior evidence nor publish a partial set.
+func (ex *Executor) beginInstallAttempts(ctx context.Context, entries ...installEntry) error {
 	if ex.schemaPath == "" {
 		return nil // state-less library execution has no crash-recovery contract
 	}
@@ -21,18 +32,33 @@ func (ex *Executor) beginOrdinaryInstallAttempt(ctx context.Context, tool, metho
 		return fmt.Errorf("persist install entry boundary: %w", err)
 	}
 	defer func() { _ = locked.Close() }()
-	st := locked.State()
-	if st.InstallAttempts == nil {
-		st.InstallAttempts = make(map[string]depstate.InstallAttempt)
-	}
-	if _, exists := st.InstallAttempts[tool]; exists {
-		return fmt.Errorf("install attempt %q is already unresolved", tool)
-	}
-	st.InstallAttempts[tool] = depstate.InstallAttempt{
-		Method: method, MethodKind: kind, StartedAt: time.Now().UTC().Format(time.RFC3339),
+	return persistInstallAttempts(locked, entries...)
+}
+
+func persistInstallAttempts(locked *depstate.LockedState, entries ...installEntry) error {
+	if err := stageInstallAttempts(locked.State(), entries...); err != nil {
+		return err
 	}
 	if err := locked.Save(); err != nil {
 		return fmt.Errorf("persist install entry boundary: %w", err)
+	}
+	return nil
+}
+
+// stageInstallAttempts lets a preparation commit publish its journal and
+// installer boundary in one save. Discard the snapshot on failure.
+func stageInstallAttempts(st *depstate.State, entries ...installEntry) error {
+	if st.InstallAttempts == nil {
+		st.InstallAttempts = make(map[string]depstate.InstallAttempt)
+	}
+	started := time.Now().UTC().Format(time.RFC3339)
+	for _, entry := range entries {
+		if _, exists := st.InstallAttempts[entry.tool]; exists {
+			return fmt.Errorf("install attempt %q is already unresolved", entry.tool)
+		}
+		st.InstallAttempts[entry.tool] = depstate.InstallAttempt{
+			Method: entry.method, MethodKind: entry.kind, StartedAt: started,
+		}
 	}
 	return nil
 }
@@ -83,4 +109,33 @@ func UnresolvedInstallAttemptError(st *depstate.State) error {
 	name := tools[0]
 	attempt := st.InstallAttempts[name]
 	return fmt.Errorf("unresolved install attempt for %q via %s (kind %s): previous installer may have changed the host without completing; ensure the previous installer and its child processes have stopped, inspect the physical installation and side effects, clean up manually if needed, then explicitly run 'depengine forget %s' to release the blocked attempt; no automatic retry or adoption", name, attempt.Method, attempt.MethodKind, name)
+}
+
+// planInstallCommit applies only to installs. Replacement owns its own WAL.
+// A completed pre-hook already left a marker, possibly before this transaction
+// was opened for method prerequisites.
+func (ac *candidateAttempt) planInstallCommit() error {
+	tx := ac.prepared.tx
+	if tx == nil {
+		return nil
+	}
+	if tx.locked == nil {
+		return fmt.Errorf("preparation state lock is not held")
+	}
+	st := tx.locked.State()
+	name := ac.tool.Name
+	if ac.hookAttemptPersisted {
+		a, ok := st.InstallAttempts[name]
+		if !ok || a.Method != ac.displayKind || a.MethodKind != ac.method.Kind {
+			return fmt.Errorf("missing or conflicting before-hook attempt for %q", name)
+		}
+	} else if err := stageInstallAttempts(st, installEntry{tool: name, method: ac.displayKind, kind: ac.method.Kind}); err != nil {
+		return err
+	}
+	err := ac.prepared.planCommit(ac.resources)
+	if err != nil && !ac.hookAttemptPersisted && !errors.Is(err, depstate.ErrPublicationIndeterminate) {
+		// Rollback may still save this snapshot. Only undo our unpublished edit.
+		delete(st.InstallAttempts, name)
+	}
+	return err
 }

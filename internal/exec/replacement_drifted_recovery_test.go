@@ -26,6 +26,7 @@ func TestVersionedReplacementRecoveryAfterInterruption(t *testing.T) {
 		{"planned, old version present", plan.ReplacementPlanned, "1.0.0", "1.0.0", 1, 1, false},
 		{"removing, old version present", plan.ReplacementRemoving, "1.0.0", "1.0.0", 1, 1, false},
 		{"removing, removal already completed", plan.ReplacementRemoving, "", "1.0.0", 0, 1, false},
+		{"removed, target appeared before installer entry", plan.ReplacementRemoved, "2.0.0", "1.0.0", 0, 0, true},
 		{"removed, target absent", plan.ReplacementRemoved, "", "1.0.0", 0, 1, false},
 		{"installing, target absent", plan.ReplacementInstalling, "", "1.0.0", 0, 1, false},
 		{"installing, target applied before crash", plan.ReplacementInstalling, "2.0.0", "1.0.0", 0, 0, false},
@@ -93,6 +94,12 @@ func TestVersionedReplacementRecoveryAfterInterruption(t *testing.T) {
 			WithAdapters(adapter)(ex)
 			WithSchemaInfo("schema.yaml", time.Time{})(ex)
 			rc := ex.newRunContext(context.Background(), schema, "")
+			if tt.phase == plan.ReplacementRemoving || tt.phase == plan.ReplacementInstalling {
+				if err := ex.recoverAndRecord(context.Background(), rc); err == nil || !strings.Contains(err.Error(), "--resume-replacement") || adapter.observations != 0 || len(adapter.removed)+len(adapter.order) != 0 {
+					t.Fatalf("unguarded recovery: %v", err)
+				}
+				rc.resumeReplacement = "demo"
+			}
 			err = ex.recoverAndRecord(context.Background(), rc)
 			if tt.blocked {
 				if err == nil || !strings.Contains(err.Error(), "ambiguous") {
@@ -105,8 +112,8 @@ func TestVersionedReplacementRecoveryAfterInterruption(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, ok := persisted.ReplacementTransactions["demo"]; !ok {
-					t.Fatal("lost unresolved WAL")
+				if tx, ok := persisted.ReplacementTransactions["demo"]; !ok || tx.Journal.Phase != tt.phase || persisted.Tools["demo"].Version != tt.oldVersion {
+					t.Fatal("recovery changed the unresolved WAL or ownership")
 				}
 				return
 			}

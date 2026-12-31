@@ -436,3 +436,21 @@ func TestHTTPSecretIsNotResolvedForDryRunOrUnreachedCandidate(t *testing.T) {
 		})
 	}
 }
+
+func TestCredentialFailureAfterHookStopsFallback(t *testing.T) {
+	schema := httpSecretSchema()
+	schema.Tools["demo"].PreInstall = []config.Hook{{Run: []string{"prehook"}}}
+	runner := &run.FakeRunner{}
+	ex := New()
+	WithAllowArbitraryCode()(ex)
+	WithRunner(runner)(ex)
+	WithSecretResolver(&httpCredentialResolver{err: secret.ErrSecretMissing})(ex)
+	WithAdapters(&testMockAdapter{kindValue: "http"}, statefulMockAdapter("cargo"))(ex)
+	report, err := ex.Execute(context.Background(), schema, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runner.Calls) != 1 || report.Failed != 1 || !report.Tools[0].fallbackStopped || !strings.Contains(report.Tools[0].Error, "secret missing") {
+		t.Fatalf("credential failure after hook: calls=%v results=%+v", runner.Calls, report.Tools)
+	}
+}

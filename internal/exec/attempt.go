@@ -588,23 +588,25 @@ func (ex *Executor) recheckPostPrepareAvailability(ac *candidateAttempt, result 
 // candidate and concrete transition selected by verification. The report flag
 // is recorded only after that same transition commits.
 func (ex *Executor) runCandidatePreinstall(ac *candidateAttempt, result *ToolResult) attemptOutcome {
-	// A before-hook is arbitrary code, so its effects are unknown even when it
-	// succeeds. Persist the same durable installer-entry boundary the adapter
-	// gets, so a later failure or retry cannot silently re-run the hook. Only
-	// candidates without a preparation journal are covered here; those
-	// journals already have their own recovery boundary. For upgrades the
-	// replacement WAL adopts and releases this marker when it is durably
-	// created, so recovery never sees a stale hook boundary for the same tool.
-	if !ex.dryRun && ex.schemaPath != "" && ac.prepared.tx == nil &&
+	// A preparation journal describes source mutations, not hook completion.
+	// Persist the hook boundary under the existing lock when one is held.
+	if !ex.dryRun && ex.schemaPath != "" &&
 		(ac.transition == plan.TransitionInstall || ac.transition == plan.TransitionUpgrade) {
 		hooks, err := ac.resolved.HookSchedule(ac.transition, plan.HookBefore)
 		if err != nil {
+			_ = ac.prepared.leaveCommitUnresolved()
 			ex.failCandidate(ac, result, fmt.Sprintf("resolve %s: %v", lifecycleHookPhase(ac.transition, plan.HookBefore), err))
 			return finishTool
 		}
 		if ex.anyHookWillRun(hooks) {
-			if attemptErr := ex.beginOrdinaryInstallAttempt(ac.toolCtx, ac.tool.Name, ac.displayKind, ac.method.Kind); attemptErr != nil {
-				ex.failCandidate(ac, result, attemptErr.Error())
+			if tx := ac.prepared.tx; tx != nil {
+				err = persistInstallAttempts(tx.locked, installEntry{tool: ac.tool.Name, method: ac.displayKind, kind: ac.method.Kind})
+			} else {
+				err = ex.beginOrdinaryInstallAttempt(ac.toolCtx, ac.tool.Name, ac.displayKind, ac.method.Kind)
+			}
+			if err != nil {
+				_ = ac.prepared.leaveCommitUnresolved()
+				ex.failCandidate(ac, result, err.Error())
 				return finishTool
 			}
 			ac.hookAttemptPersisted = true
@@ -619,10 +621,14 @@ func (ex *Executor) runCandidatePreinstall(ac *candidateAttempt, result *ToolRes
 		return proceed
 	}
 
+	// A failed first hook can have effects even when no hook completed.
+	result.fallbackStopped = !ex.dryRun
 	phase := lifecycleHookPhase(ac.transition, plan.HookBefore)
 	detail := fmt.Sprintf("%s: %v", phase, methodTimeoutError(context.Cause(preCtx), ex.toolTimeout, ex.methodTimeout, err))
-	if rollbackErr := ac.prepared.rollback(ac.toolCtx); rollbackErr != nil {
-		detail = fmt.Sprintf("%s; source rollback failed: %v", detail, rollbackErr)
+	// The failed hook may still be using the prepared source. Preserve
+	// the journal until the operator has inspected and acknowledged it.
+	if leaveErr := ac.prepared.leaveCommitUnresolved(); leaveErr != nil {
+		detail = fmt.Sprintf("%s; release preparation lock: %v", detail, leaveErr)
 	}
 	ex.failCandidate(ac, result, detail)
 	ex.logWarn(ac.toolCtx, phase, "tool", ac.tool.Name, "method", ac.displayKind, "error", detail)
@@ -659,19 +665,21 @@ func (ex *Executor) requireMethodPrerequisites(ac *candidateAttempt, result *Too
 		}
 	}
 	if err != nil {
-		rollbackErr := ac.prepared.rollback(ac.toolCtx)
 		detail := err.Error()
-		if rollbackErr != nil {
-			detail = fmt.Sprintf("%s; source rollback failed: %v", detail, rollbackErr)
-		}
-		// A prerequisite failure after a before-hook ran must not try another
-		// method: the hook already made effects unknown, and the next candidate
-		// would run its own potentially mutating before-hook.
-		if rollbackErr != nil || ac.preHookRan {
-			if ac.preHookRan && rollbackErr == nil {
+		// A failed prerequisite or hook may still be using the source.
+		// Defer compensation until inspection instead of racing its effects.
+		if ac.preHookRan || ac.hookAttemptPersisted || IsTerminalMethodError(err) {
+			_ = ac.prepared.leaveCommitUnresolved()
+			result.fallbackStopped = true
+			if ac.preHookRan {
 				detail += "; the before-install hook already ran, so no other method is tried"
 			}
 			ex.failCandidate(ac, result, detail)
+			return finishTool
+		}
+		if rollbackErr := ac.prepared.rollback(ac.toolCtx); rollbackErr != nil {
+			result.fallbackStopped = true
+			ex.failCandidate(ac, result, fmt.Sprintf("%s; source rollback failed: %v", detail, rollbackErr))
 			return finishTool
 		}
 		ex.skipCandidate(ac, result, "failed", detail)
@@ -691,22 +699,6 @@ func (ex *Executor) requireMethodPrerequisites(ac *candidateAttempt, result *Too
 	}
 	ac.attempt.PlanIntent = ac.reported
 	return proceed
-}
-
-// reconcileFailedOwnerCommit checks whether a failed installer nonetheless
-// committed its desired target. A negative observation cannot prove that no
-// unrelated effects occurred, so it never resolves the WAL as not applied.
-func (ex *Executor) reconcileFailedOwnerCommit(ac *candidateAttempt) (bool, error) {
-	if ac == nil || ac.prepared.tx == nil || ac.planIntent == nil || ac.adapter == nil {
-		return false, errors.New("owner commit recovery context is incomplete")
-	}
-	observation := ex.observeRecoveryCandidate(ac.toolCtx, ac.tool, ac.method, ac.planIntent, ac.adapter)
-	desired := projectVerificationIdentity(ac.method, ac.planIntent.Identity)
-	decision, err := ac.prepared.tx.locked.PreparationRecovery(ac.prepared.tx.key, ac.prepared.tx.plan, &desired, &observation)
-	if err != nil {
-		return false, err
-	}
-	return decision.Action == plan.RecoveryFinalizeCommit, nil
 }
 
 func (ex *Executor) failPostInstallVerification(ac *candidateAttempt, result *ToolResult, err error) attemptOutcome {
@@ -736,7 +728,13 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 	// The dependency graph may schedule two installs for the same package
 	// manager on one level. Serialize them here so --jobs never turns a valid
 	// plan into lock contention; other managers keep running in parallel.
-	unlockManager := ex.lockExclusiveManager(ac.method.Kind, ac.run.clan, ac.run.nativeManagerName)
+	unlockManager, lockErr := ex.lockExclusiveManager(ac.toolCtx, ac.method.Kind, ac.run.clan, ac.run.nativeManagerName, ac.prepared.tx)
+	if lockErr != nil {
+		_ = ac.prepared.leaveCommitUnresolved()
+		result.fallbackStopped = true
+		ex.failCandidate(ac, result, fmt.Sprintf("coordinate manager and preparation locks: %v", lockErr))
+		return finishTool
+	}
 	defer unlockManager()
 
 	ex.logDebug(ac.toolCtx, "tool", "tool", ac.tool.Name, "method", ac.displayKind, "status", "installing")
@@ -753,6 +751,12 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 	if credentialErr != nil {
 		methodCancel()
 		detail := credentialErr.Error()
+		if ac.preHookRan || ac.hookAttemptPersisted || len(ac.method.Requires) != 0 {
+			_ = ac.prepared.leaveCommitUnresolved()
+			result.fallbackStopped = true
+			ex.failCandidate(ac, result, detail)
+			return finishTool
+		}
 		if rollbackErr := ac.prepared.rollback(ac.toolCtx); rollbackErr != nil {
 			detail += "; source rollback failed"
 			ex.failCandidate(ac, result, detail)
@@ -766,6 +770,11 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 	// Replacement owns its own WAL ordering: remove old, commit prepared sources,
 	// then install the exact target. Ordinary installs persist commit intent here.
 	if ac.transition == plan.TransitionUpgrade {
+		// Replacement borrows a preparation lock through its final hook.
+		// Release it on every exit before finishRun reacquires state.
+		if tx := ac.prepared.tx; tx != nil {
+			defer func() { _ = tx.close() }()
+		}
 		outcome := ex.replaceCandidate(ac, result, runner, methodCtx)
 		methodCancel()
 		return outcome
@@ -774,7 +783,7 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 	// Persist the commit boundary before the adapter can mutate the target. If
 	// the install process dies after this point, recovery must reconcile the
 	// target instead of assuming candidate preparation is safe to undo.
-	if err := ac.prepared.planCommit(ac.resources); err != nil {
+	if err := ac.planInstallCommit(); err != nil {
 		methodCancel()
 		rollbackErr := resolveFailedPreparationCommit(err, ac.prepared.leaveCommitUnresolved, func() error {
 			return ac.prepared.rollback(ac.toolCtx)
@@ -850,12 +859,6 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 	}
 
 	if ac.prepared.tx != nil {
-		if !ac.prepared.prerequisite && len(ac.prepared.tx.plan.Prepare) == 0 && len(ac.prepared.tx.plan.CommitUses) > 0 {
-			committed, probeErr := ex.reconcileFailedOwnerCommit(ac)
-			if probeErr == nil && committed {
-				return ex.finishInstalled(ac, result)
-			}
-		}
 		result.fallbackStopped = true
 		_ = ac.prepared.leaveCommitUnresolved()
 		ex.failCandidate(ac, result, fmt.Sprintf("install failed after transactional preparation: %v; %s", err, unresolvedCommitMessage))
@@ -1006,6 +1009,10 @@ func (ex *Executor) finishInstalled(ac *candidateAttempt, result *ToolResult) at
 		}
 	}
 	if finalizeErr != nil {
+		// The end-of-run writer must not bypass the failed atomic transition
+		// by claiming resources or clearing its installer marker.
+		result.InstallCommitted = false
+		result.fallbackStopped = true
 		result.Status = StatusFailed
 		result.Error = finalizeErr.Error()
 		result.Duration = time.Since(ac.toolStart).String()
