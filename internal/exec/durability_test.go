@@ -31,6 +31,64 @@ func TestFailedPreparationCommitDoesNotCompensateIndeterminatePublication(t *tes
 	}
 }
 
+func TestFailedPreparationCommitPreservesPriorEffects(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		hook     bool
+		requires []string
+	}{
+		{name: "before hook", hook: true},
+		{name: "method prerequisite", requires: []string{"helper"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			ctx := context.Background()
+			schema := sourceBackedSchema()
+			tool := schema.Tools["demo"]
+			method := tool.Methods[0]
+			method.Requires = tc.requires
+			ex := New()
+			WithRunner(&run.FakeRunner{})(ex)
+			WithSchemaInfo("schema.toml", time.Now())(ex)
+			locked, err := state.LoadLocked()
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx := &sourcePreparationTransaction{locked: locked, key: "owner"}
+			defer func() { _ = tx.close() }()
+			if _, err := locked.BeginPreparation(tx.key, tx.plan); err != nil {
+				t.Fatal(err)
+			}
+			if tc.hook {
+				if err := persistInstallAttempts(locked, installEntry{tool: tool.Name, method: "cargo", kind: "cargo"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ac := &candidateAttempt{
+				tool: tool, method: method, displayKind: "cargo", toolCtx: ctx,
+				run: ex.newRunContext(ctx, schema, ""), prepared: candidateSourcePreparation{tx: tx},
+				hookAttemptPersisted: tc.hook, preHookRan: tc.hook,
+				resources: []plan.ResourceUse{{}},
+			}
+			result := ToolResult{Tool: tool.Name}
+			ex.installCandidate(ac, &result)
+			if result.Status != StatusFailed || !result.fallbackStopped || !tx.closed {
+				t.Fatalf("expected blocked failure and released lock: %+v", result)
+			}
+			st, err := state.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := st.PreparationJournals["owner"]; !ok {
+				t.Fatal("preparation journal was rolled back after prior effects")
+			}
+			if tc.hook && st.InstallAttempts[tool.Name].Method != "cargo" {
+				t.Fatal("before-hook attempt was lost")
+			}
+		})
+	}
+}
+
 func TestReplacementIndeterminateCommitDoesNotRestoreQuarantine(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	const name = "demo"
