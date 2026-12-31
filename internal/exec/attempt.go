@@ -785,13 +785,19 @@ func (ex *Executor) installCandidate(ac *candidateAttempt, result *ToolResult) a
 	// target instead of assuming candidate preparation is safe to undo.
 	if err := ac.planInstallCommit(); err != nil {
 		methodCancel()
-		rollbackErr := resolveFailedPreparationCommit(err, ac.prepared.leaveCommitUnresolved, func() error {
-			return ac.prepared.rollback(ac.toolCtx)
-		})
-		detail := err.Error()
-		if rollbackErr != nil {
-			detail = fmt.Sprintf("%s; source rollback failed: %v", detail, rollbackErr)
+		var cleanupErr error
+		if ac.preHookRan || ac.hookAttemptPersisted || len(ac.method.Requires) != 0 {
+			cleanupErr = ac.prepared.leaveCommitUnresolved()
+		} else {
+			cleanupErr = resolveFailedPreparationCommit(err, ac.prepared.leaveCommitUnresolved, func() error {
+				return ac.prepared.rollback(ac.toolCtx)
+			})
 		}
+		detail := err.Error()
+		if cleanupErr != nil {
+			detail = fmt.Sprintf("%s; preparation cleanup failed: %v", detail, cleanupErr)
+		}
+		result.fallbackStopped = true
 		ex.skipCandidate(ac, result, "failed", detail)
 		result.Status = StatusFailed
 		result.Error = detail
