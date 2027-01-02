@@ -90,6 +90,61 @@ func TestExactReplacementMethodRequiresPersistedIdentity(t *testing.T) {
 	}
 }
 
+func TestReplacementConsentCheckedBeforeElevation(t *testing.T) {
+	for _, resume := range []bool{false, true} {
+		name := "ordinary install"
+		if resume {
+			name = "resume without transaction"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			method := &config.MethodCandidate{Kind: "npm", Config: map[string]any{"pkg": "demo", "version": "2.0.0"}}
+			tool := &config.Tool{Name: "demo", Methods: []*config.MethodCandidate{method}}
+			schema := &config.Schema{Tools: map[string]*config.Tool{"demo": tool}}
+			if !resume {
+				desired, err := candidatePlanIntentErr(tool, method)
+				if err != nil {
+					t.Fatal(err)
+				}
+				projection, err := plan.ProjectLock(*desired)
+				if err != nil {
+					t.Fatal(err)
+				}
+				previous := state.ToolState{Method: "npm", MethodKind: "npm", Version: "1.0.0", Config: map[string]any{"pkg": "demo", "version": "1.0.0"}}
+				persistReplacementAtInstalling(t, "demo", previous, projection, "", "", nil, nil)
+			}
+			installs := 0
+			adapter := &elevationMockAdapter{
+				testMockAdapter: testMockAdapter{kindValue: "npm", installFunc: func(string) error {
+					installs++
+					return nil
+				}},
+				required: true,
+			}
+			runner := &elevationTrackingRunner{}
+			ex := New()
+			WithRunner(runner)(ex)
+			WithAdapters(adapter)(ex)
+			WithSchemaInfo("schema.yaml", time.Time{})(ex)
+
+			var err error
+			want := "--resume-replacement"
+			if resume {
+				_, err = ex.ResumeReplacement(context.Background(), schema, "", "demo")
+				want = `no interrupted removal or installation for "demo"`
+			} else {
+				_, err = ex.Execute(context.Background(), schema, "")
+			}
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("error = %v, want %q", err, want)
+			}
+			if runner.starts != 0 || installs != 0 || len(runner.Calls) != 0 {
+				t.Fatalf("unexpected effects: elevation starts=%d installs=%d commands=%v", runner.starts, installs, runner.Calls)
+			}
+		})
+	}
+}
+
 func TestExecutorRecoversReplacementTransactionsInSortedOrder(t *testing.T) {
 	t.Run("removed", func(t *testing.T) { testReplacementSet(t, false) })
 	t.Run("installing", func(t *testing.T) { testReplacementSet(t, true) })

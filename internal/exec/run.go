@@ -224,16 +224,49 @@ func (ex *Executor) startElevation(ctx context.Context, rc *runContext) (func(),
 	if ex.dryRun || !ex.needsElevation(rc) || !ok {
 		return nil, nil
 	}
-	// A blocked restart must not request credentials. Keep the check in
+	// A blocked restart must not request credentials. Keep both checks in
 	// recoverAndRecord too: the interactive prompt can take arbitrary time.
 	if err := ex.blockUnresolvedInstallAttempts(ctx); err != nil {
 		return nil, fmt.Errorf("ordinary install recovery: %w", err)
+	}
+	if err := ex.blockReplacementRecoveryBeforeElevation(ctx, rc); err != nil {
+		return nil, fmt.Errorf("replacement recovery: %w", err)
 	}
 	stop, err := session.StartElevationSession(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("elevation: %w", err)
 	}
 	return stop, nil
+}
+
+func (ex *Executor) blockReplacementRecoveryBeforeElevation(ctx context.Context, rc *runContext) error {
+	if ex.dryRun || ex.schemaPath == "" {
+		return nil
+	}
+	locked, err := depstate.LoadLockedContext(ctx)
+	if err != nil {
+		return fmt.Errorf("load replacement recovery state: %w", err)
+	}
+	defer func() { _ = locked.Close() }()
+
+	transactions := locked.State().ReplacementTransactions
+	if name := rc.resumeReplacement; name != "" {
+		if !replacementNeedsConsent(transactions[name].Journal.Phase) {
+			return fmt.Errorf("no interrupted removal or installation for %q", name)
+		}
+		return nil
+	}
+	first := ""
+	for name, tx := range transactions {
+		if replacementNeedsConsent(tx.Journal.Phase) && (first == "" || name < first) {
+			first = name
+		}
+	}
+	if first != "" {
+		phase := transactions[first].Journal.Phase
+		return fmt.Errorf("replacement %q interrupted during %s: %s", first, phase, replacementGuidance(first, phase))
+	}
+	return nil
 }
 
 // recoverAndRecord resolves any durable candidate-preparation transaction
